@@ -168,7 +168,7 @@ beforeEach(() => {
   env.jump = { start: vi.fn(), notice: "", dismissNotice: vi.fn(), onScrollToIndexFailed: vi.fn() };
   env.level = { level: "all", default: "all", explicit: false };
   env.w = {
-    company: "c", selected: "r", foreground: true, policyEpoch: 0, device: "d", call: null, actionError: "",
+    company: "c", selected: "r", foreground: true, onScreen: true, policyEpoch: 0, device: "d", call: null, actionError: "",
     session: { user: { id: "me" }, companies: [] }, conversations: [room], select: vi.fn(), refresh: vi.fn(),
     clearActionError: vi.fn(), invalidatePrivateViews: vi.fn(),
     work: { me: { id: "me", role: "member" }, people: [{ id: "aditi", name: "Aditi Rao" }], tasks: [] },

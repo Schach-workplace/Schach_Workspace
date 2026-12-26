@@ -7,15 +7,15 @@ import UnknownAddress from "../../app/+not-found";
 import { UnknownAddressTold } from "./unknownAddress";
 
 const env = vi.hoisted(() => ({
-  canGoBack: vi.fn(), back: vi.fn(), replace: vi.fn(), say: vi.fn(), workspace: { foreground: true },
+  canGoBack: vi.fn(), back: vi.fn(), replace: vi.fn(), say: vi.fn(), workspace: { onScreen: true },
 }));
 vi.mock("expo-router", () => ({ router: env }));
 vi.mock("../../ui/Message", () => ({ useMessage: () => env.say }));
 vi.mock("./WorkspaceProvider", () => ({ useWorkspace: () => env.workspace }));
 
 let root: Root;
-const show = (foreground: boolean, page = false) => {
-  env.workspace = { foreground };
+const show = (onScreen: boolean, page = false) => {
+  env.workspace = { onScreen };
   act(() => root.render(<StrictMode>{page ? <UnknownAddress /> : null}<UnknownAddressTold /></StrictMode>));
 };
 beforeEach(() => {

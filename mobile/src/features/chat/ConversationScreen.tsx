@@ -115,6 +115,7 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
     conversation: w.selected,
     userId,
     foreground: w.foreground,
+    onScreen: w.onScreen,
     policyEpoch: w.policyEpoch,
   };
   const messageFormat = useMessageFormat(w.company, userId);
@@ -135,7 +136,7 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
     position,
     hasEntries: entries.length > 0,
   });
-  const threads = useThread({ guard, foreground: w.foreground, onFailed: history.sourceFailed });
+  const threads = useThread({ guard, foreground: w.foreground, onScreen: w.onScreen, onFailed: history.sourceFailed });
   // Without the target of the link: it would open a thread for a message that is not loaded, this page loads up to it
   const jump = useMessageJump({
     guard,

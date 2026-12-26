@@ -14,7 +14,10 @@ export interface OpenChat {
   company: string;
   conversation: string;
   userId: string;
+  /** The data may show, also while the person is away for a short time. */
   foreground: boolean;
+  /** The app is really on the screen: only then something counts as read. Without it: the same as foreground. */
+  onScreen?: boolean;
   /** Changes with the access of this person. */
   policyEpoch?: number;
 }

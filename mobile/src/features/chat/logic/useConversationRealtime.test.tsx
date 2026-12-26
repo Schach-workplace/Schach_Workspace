@@ -99,6 +99,17 @@ it("reads the chat when it opens, and not in the background", async () => {
   expect(history.reload).toHaveBeenCalledOnce();
 });
 
+it("stays connected during a short absence, and reads once after the return", async () => {
+  const live = fakeLease();
+  await show();
+  await act(async () => root.render(<Probe chat={{ ...CHAT, onScreen: false }} />));
+  expect(history.leave).not.toHaveBeenCalled();
+  expect(live.release).not.toHaveBeenCalled();
+  expect(history.reload).not.toHaveBeenCalled();
+  await act(async () => root.render(<Probe chat={{ ...CHAT, onScreen: true }} />));
+  expect(history.reload).toHaveBeenCalledOnce();
+});
+
 it("asks every 15 seconds without a live connection, also who has seen what", async () => {
   await show();
   await wait(POLL_MS * 2);

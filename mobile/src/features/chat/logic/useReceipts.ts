@@ -2,7 +2,7 @@
 //
 // Received and read stay apart. Received: the message is on this phone. Read: the newest messages are
 // really on the screen, the list stands at its end and the app is in the foreground.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { FlatList } from "react-native";
 import {
   parseReceipts,
@@ -167,7 +167,7 @@ export function useReceipts<Entry extends ListEntry>({
   position,
   hasEntries,
 }: ReceiptsOptions<Entry>) {
-  const { company, conversation: selected, userId, foreground } = chat;
+  const { company, conversation: selected, userId, foreground, onScreen = foreground } = chat;
   const root = chatPath(chat);
   const { conversation, members, mine, messages, accessKey } = history;
 
@@ -232,7 +232,7 @@ export function useReceipts<Entry extends ListEntry>({
   /** Tells the server what was read, if the newest message is really on the screen. */
   async function acknowledge() {
     const sequence = position.seen();
-    if (!isAlive() || !foreground || sequence <= Math.max(readSentRef.current, mine?.readSequence ?? 0)) return;
+    if (!isAlive() || !onScreen || sequence <= Math.max(readSentRef.current, mine?.readSequence ?? 0)) return;
     readSentRef.current = sequence;
     try {
       await client.request(root + "/read", "POST", { sequence });
@@ -244,6 +244,11 @@ export function useReceipts<Entry extends ListEntry>({
       else history.failed(e as Error);
     }
   }
+  // Back in the app the list tells nothing new: what came in the meantime and stands on the screen is read now.
+  const backOnScreen = useEffectEvent(() => void acknowledge());
+  useEffect(() => {
+    if (onScreen) backOnScreen();
+  }, [onScreen]);
   // A list keeps the first handler for the visible lines: it must reach the newest state from there.
   const viewRef = useRef<(entries: Entry[]) => void>(() => {});
   useLayoutEffect(() => {

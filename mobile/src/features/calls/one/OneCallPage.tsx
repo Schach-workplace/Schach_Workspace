@@ -162,7 +162,7 @@ export function OneCallPage({ person, facts, ringing, requests, tools, onEnd }: 
 
   if (ringing) {
     const picture = own && stage.refs.get(own.key);
-    const live = w.foreground && own?.hasVideo && picture && isTrackReference(picture) && picture.publication.track ? picture : null;
+    const live = w.onScreen && own?.hasVideo && picture && isTrackReference(picture) && picture.publication.track ? picture : null;
     return (
       <RingingScreen
         person={person}
@@ -192,7 +192,7 @@ export function OneCallPage({ person, facts, ringing, requests, tools, onEnd }: 
           <RecordingLine recording={tools.recording} />
         </View>
         <PresentingLayer
-          presenter={{ name: person.name, trackRef: w.foreground ? stage.refs.get(screen.key) : undefined }}
+          presenter={{ name: person.name, trackRef: w.onScreen ? stage.refs.get(screen.key) : undefined }}
           watchers={0}
           onStop={() => {}}
           stopping={false}
@@ -219,7 +219,7 @@ export function OneCallPage({ person, facts, ringing, requests, tools, onEnd }: 
             person={person}
             myName={w.session?.user.name}
             stage={stage}
-            foreground={w.foreground}
+            foreground={w.onScreen}
             facing={room.facing}
             reconnecting={reconnecting}
             onOwnCamera={() => void media.toggleCamera()}

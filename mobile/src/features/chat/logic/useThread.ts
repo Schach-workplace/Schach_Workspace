@@ -32,11 +32,13 @@ const isGone = (e: unknown) => (e as { status?: number } | null)?.status === 404
 export interface ThreadOptions {
   guard: SourceGuard;
   foreground: boolean;
+  /** Really on the screen: only then the thread counts as read. */
+  onScreen?: boolean;
   /** One thread or message could not be read. */
   onFailed: (e: Error) => void;
 }
 
-export function useThread({ guard, foreground, onFailed }: ThreadOptions) {
+export function useThread({ guard, foreground, onScreen = foreground, onFailed }: ThreadOptions) {
   const { root, engineRef } = guard;
   const [thread, setThread] = useState<ThreadView<Message> | null>(null);
   const [olderBusy, setOlderBusy] = useState(false);
@@ -143,7 +145,7 @@ export function useThread({ guard, foreground, onFailed }: ThreadOptions) {
   // T022.02: viewing replies advances the thread read position (only for
   // replies actually loaded); other devices hear of it through read sync.
   const reportRead = useEffectEvent(() => {
-    if (!thread || !summary || summary.rootId !== thread.root.id || !foreground) return;
+    if (!thread || !summary || summary.rootId !== thread.root.id || !onScreen) return;
     const target = threadReadTarget(summary, thread.messages, readSentRef.current);
     if (!target) return;
     readSentRef.current = target;
@@ -160,7 +162,7 @@ export function useThread({ guard, foreground, onFailed }: ThreadOptions) {
   });
   useEffect(() => {
     reportRead();
-  }, [thread?.messages, summary?.readSequence, summary?.rootId, foreground]);
+  }, [thread?.messages, summary?.readSequence, summary?.rootId, onScreen]);
 
   async function loadOlder() {
     const view = thread;

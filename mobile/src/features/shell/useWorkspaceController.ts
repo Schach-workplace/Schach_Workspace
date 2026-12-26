@@ -36,7 +36,8 @@ import { isAnswer } from "./connection";
 import { LastCompany, companyToOpen } from "./lastCompany";
 import type { SignInReason } from "../auth/useSignIn";
 import type { AppMessage } from "./messages";
-import { isSystemAsking, onSystemAnswer } from "./systemQuestion";
+import { AWAY_LIMIT_MS } from "../../../../shared/awayTime";
+import { isSystemAsking } from "./systemQuestion";
 import { usePush, type AlertButtonResult } from "../notifications/usePush";
 import type {
   CallConnection,
@@ -66,8 +67,6 @@ const accessFailureOf = (error: unknown): AccessFailure | null => {
 };
 /** Every 15 seconds would write the same data again and again. */
 const KEEP_EVERY_MS = 60_000;
-const COVER_GRACE_MS = 1500; // after the answer the phone needs a moment to bring the app back
-const COVER_LIMIT_MS = 60_000; // longer than this, the access is checked again
 // SecureStore is loaded here already, so the start does not wait for an import.
 const lastCompany = new LastCompany({
   get: (key) => SecureStore.getItemAsync(key),
@@ -111,7 +110,11 @@ export function useWorkspaceController() {
   const [foreground, setForeground] = useState(
     AppState.currentState === "active",
   );
+  /** The app is on the screen of the phone. After a short absence `foreground` stays true, this does not. */
+  const [awake, setAwake] = useState(AppState.currentState === "active");
+  const awakeRef = useRef(awake);
   const [authorized, setAuthorized] = useState(false);
+  const authorizedRef = useRef(false);
   const [accessFailure, setAccessFailure] = useState<AccessFailure | null>(null);
   const [restoring, setRestoring] = useState(true);
   const [call, setCall] = useState<CallConnection | null>(null);
@@ -148,6 +151,7 @@ export function useWorkspaceController() {
     foreground,
   });
   useLayoutEffect(() => {
+    authorizedRef.current = authorized;
     currentScope.current = { company, sessionId: session?.user.id, foreground };
     setCaptureContext({
       serverOrigin: client.endpoint,
@@ -315,7 +319,8 @@ export function useWorkspaceController() {
         generation !== client.generation
       )
         return;
-      setAuthorized(false);
+      // No answer or an error of the server says nothing about the access: what is on the page stays. A refusal clears
+      // everything below.
       restoreFailure.current = (e as Error).message;
       setError((e as Error).message);
       if (e instanceof NativeApiError && [401, 403, 404].includes(e.status)) {
@@ -592,51 +597,41 @@ export function useWorkspaceController() {
       setWork(null);
       setInbox([]);
     };
-    // When a permission question came over the app. The person is still here, so the page stays
-    let coveredAt = 0;
-    let coverTimer: ReturnType<typeof setTimeout> | undefined;
-    const stopAnswer = onSystemAnswer(() => {
-      clearTimeout(coverTimer);
-      // Answered, but the app does not come back: the person went to another app during the question
-      if (coveredAt)
-        coverTimer = setTimeout(() => {
-          if (!coveredAt) return;
-          coveredAt = 0;
-          left();
-        }, COVER_GRACE_MS);
-    });
+    // Owner, 26 December 2026: after a short absence the page is still there and nothing loads again. The access is
+    // checked behind it, and a person who lost it loses the data at once. After a longer absence everything is cleared.
+    let awayAt = 0;
+    let awayTimer: ReturnType<typeof setTimeout> | undefined;
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state !== "active" && isSystemAsking()) {
-        coveredAt ||= Date.now();
+      awakeRef.current = state === "active";
+      setAwake(awakeRef.current);
+      if (!awakeRef.current) {
+        if (awayAt) return; // iOS says "inactive" first, then "background"
+        if (!authorizedRef.current && !isSystemAsking()) return left();
+        awayAt = Date.now();
+        awayTimer = setTimeout(left, AWAY_LIMIT_MS);
         return;
       }
-      if (state === "active" && coveredAt) {
-        const away = Date.now() - coveredAt;
-        coveredAt = 0;
-        clearTimeout(coverTimer);
-        if (away <= COVER_LIMIT_MS) return;
-        left();
-      }
-      if (state !== "active") left();
-      else {
-        currentScope.current.foreground = true;
-        setForeground(true);
-        if (!client.token) return;
-        void showSavedEvent();
-        void restoreEvent()
-          .then(() => refreshEvent())
-          .then(() => {
-            if (Platform.OS === "android" && currentScope.current.foreground)
-              return recoverCamera();
-          })
-          .catch((e) => setError(e.message));
-      }
+      clearTimeout(awayTimer);
+      // The phone can stop the timer while the app sleeps
+      if (awayAt && Date.now() - awayAt >= AWAY_LIMIT_MS) left();
+      awayAt = 0;
+      const stayed = currentScope.current.foreground;
+      currentScope.current.foreground = true;
+      setForeground(true);
+      if (!client.token) return;
+      if (!stayed) void showSavedEvent();
+      void restoreEvent()
+        .then(() => refreshEvent())
+        .then(() => {
+          if (Platform.OS === "android" && currentScope.current.foreground)
+            return recoverCamera();
+        })
+        .catch((e) => setError(e.message));
     });
     return () => {
       client.onPolicyChange = undefined;
       client.openCompany = () => "";
-      stopAnswer();
-      clearTimeout(coverTimer);
+      clearTimeout(awayTimer);
       subscription.remove();
     };
   }, [forgetDevice]);
@@ -662,7 +657,7 @@ export function useWorkspaceController() {
       .then(() => refreshEvent())
       .then(succeeded, failed);
     const timer = setInterval(() => {
-      if (!pendingRefresh.current)
+      if (!pendingRefresh.current && awakeRef.current)
         void (
           sessionAuthorized.current
             ? refreshEvent()
@@ -773,9 +768,10 @@ export function useWorkspaceController() {
     setCompany(id);
   }
   // T024: durable drafts and the offline queue of this company and user.
-  useOfflineQueue(company, session?.user.id ?? "", foreground && authorized, work?.me.role === "viewer");
+  const onScreen = foreground && authorized && awake;
+  useOfflineQueue(company, session?.user.id ?? "", onScreen, work?.me.role === "viewer");
   // T026.03: the icon badge follows reads and returns to the foreground.
-  useAppBadgeSync(company, session?.user.id ?? "", foreground && authorized);
+  useAppBadgeSync(company, session?.user.id ?? "", onScreen);
   return {
     session,
     company,
@@ -793,7 +789,10 @@ export function useWorkspaceController() {
     inbox,
     // Only session navigation can use appActive. Company data stays behind foreground.
     appActive: foreground && !!session && !session.passwordChangeRequired,
+    /** Company data may show. Stays true while the person is away for a short time. */
     foreground: foreground && authorized,
+    /** As `foreground`, but only while the app is really on the screen: ringing, video, marking as read. */
+    onScreen,
     /** The first reading of the company data failed: the page says it and has Try again. */
     accessFailure: foreground && !authorized ? accessFailure : null,
     /** Saved data of this phone, only until the server has answered. */

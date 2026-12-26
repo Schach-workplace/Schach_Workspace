@@ -85,7 +85,7 @@ function ConnectedRoom({ children, ...options }: ActiveCallOptions & { children:
       {/* T032.04: phone calls, Siri, audio focus, background and rotation. */}
       <NativeCallInterruptions
         kind={state.video ? "video" : kind}
-        foreground={w.foreground}
+        foreground={w.onScreen}
         minimized={minimized}
         reporter={helpers.reporter}
         controller={helpers.interruptions}

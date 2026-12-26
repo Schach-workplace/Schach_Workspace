@@ -23,7 +23,7 @@ function StageCall() {
   const w = useWorkspace();
   const { connection, company, setStageSources } = useCallRoom();
   const { id, conversationId = "" } = connection.call;
-  const stage = useStage({ company, conversation: conversationId, callId: id, foreground: w.foreground, onSources: setStageSources });
+  const stage = useStage({ company, conversation: conversationId, callId: id, foreground: w.onScreen, onSources: setStageSources });
   return <Running stage={stage} />;
 }
 

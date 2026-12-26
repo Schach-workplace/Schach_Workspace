@@ -1,7 +1,7 @@
 // M7-T01.4: hears that something changed in the open chat and lets the history read it. The live
 // connection carries only numbers and kinds, never a text: the messages are always read from the server.
 // Every 15 seconds the chat also asks by itself, so that nothing is missed without a live connection.
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { Platform } from "react-native";
 import { offlineStore } from "../../../../../shared/communication/offline";
 import type { RealtimeHint, RealtimeSync } from "../../../../../shared/communication/realtime";
@@ -47,12 +47,22 @@ export interface RealtimeOptions {
 }
 
 export function useConversationRealtime({ chat, history, onReceipts }: RealtimeOptions) {
-  const { company, conversation, userId, foreground } = chat;
+  const { company, conversation, userId, foreground, onScreen = foreground } = chat;
   const root = chatPath(chat);
   const reload = useEffectEvent(() => history.reload());
   const refetch = useEffectEvent(() => history.refetch());
   const leave = useEffectEvent(() => history.leave());
   const receiptsChanged = useEffectEvent(() => onReceipts());
+
+  // Back after a short absence: the chat is still there. Only what is new is read, and nothing is built again.
+  const wasAway = useRef(false);
+  useEffect(() => {
+    if (!onScreen) wasAway.current = foreground;
+    else if (wasAway.current) {
+      wasAway.current = false;
+      reload();
+    }
+  }, [onScreen, foreground]);
 
   // T024: a queued send the server just stored appears in the open room.
   useEffect(

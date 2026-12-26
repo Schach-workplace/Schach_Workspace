@@ -165,6 +165,7 @@ beforeEach(() => {
     company: "company",
     policyEpoch: 0,
     foreground: true,
+    onScreen: true,
     device: "device",
     call: null,
     work: { me: { role: "member" }, people: [] },

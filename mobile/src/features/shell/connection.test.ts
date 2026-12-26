@@ -187,3 +187,23 @@ describe("words and limits", () => {
     expect(readLimit("PUT")).toBeNull();
   });
 });
+
+describe("the person was in another app", () => {
+  const awake = (at: number, away: number): ConnectionEvent => ({ type: "awake", at, away });
+  it("does not count the time asleep, so nothing flickers when it works again", () => {
+    const back = run("android", answer(0), { type: "liveLost", at: 2000 }, noAnswer(3000), awake(60_000, 59_000));
+    expect(title(back, 60_000)).toBe("");
+    const works = connectionStep(back, answer(60_400));
+    expect(connectionView(works, 60_400).kind).toBe("none");
+    expect(connectionView(works, 64_000).kind).toBe("none");
+  });
+  it("tells it some seconds after the return when it still does not work", () => {
+    const back = run("android", phone(0, wifi), noAnswer(3000), awake(60_000, 59_000));
+    expect(title(back, 62_900)).toBe("");
+    expect(title(back, 63_000)).toBe("We cannot reach Workplace");
+  });
+  it("still shows trouble that the person had seen before", () => {
+    const s = run("android", phone(0, nothing), awake(60_000, 50_000));
+    expect(title(s, 60_000)).toBe("No internet");
+  });
+});

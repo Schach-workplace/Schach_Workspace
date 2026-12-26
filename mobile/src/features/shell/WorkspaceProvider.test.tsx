@@ -14,6 +14,7 @@ import {
   rememberMessageCapabilities,
 } from "../../../../shared/communication/messageCapabilities";
 import { offlineStore } from "../../../../shared/communication/offline";
+import { AWAY_LIMIT_MS } from "../../../../shared/awayTime";
 import { SAVED_DATA_DAYS_MS, savedData } from "./savedData";
 import { askSystem } from "./systemQuestion";
 
@@ -239,7 +240,7 @@ it("keeps a running call and asks for the interrupted photo after Android return
   const call = { token: "fixture", url: "wss://fixture.invalid", call: { id: "call", kind: "audio", version: 1 } };
   await act(async () => otherPage.setCall(call));
   expect(newPage.call).toBe(call);
-  await act(async () => env.state("background"));
+  await goAway();
   expect(newPage.work).toBeNull();
   expect(newPage.call).toBe(call);
   expect(env.recovered).toBe(0);
@@ -272,6 +273,11 @@ const serverAllows = (offlineStorage: "device" | "memory") =>
 const goTo = async (state: "background" | "active") => {
   await act(async () => env.state(state));
   await settle();
+};
+/** Longer than the time in which the page stays. */
+const goAway = async () => {
+  await goTo("background");
+  await act(async () => vi.advanceTimersByTimeAsync(AWAY_LIMIT_MS));
 };
 function gate() {
   let open!: () => void;
@@ -376,18 +382,18 @@ describe("a permission question of the phone lies over the app", () => {
     await goTo("background");
     question.answer.open();
     await act(async () => question.asked);
-    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    await act(async () => vi.advanceTimersByTimeAsync(AWAY_LIMIT_MS));
     expect(newPage.foreground).toBe(false);
     expect(newPage.work).toBeNull();
     expect(client.generation).toBeGreaterThan(generation);
   });
 
-  it("checks the access again when the question stood there for more than a minute", async () => {
+  it("checks the access again when the question stood there for longer than an absence may last", async () => {
     await nextPoll();
     const { generation } = client;
     const question = askPhone();
     await goTo("background");
-    vi.setSystemTime(Date.now() + 61_000);
+    vi.setSystemTime(Date.now() + AWAY_LIMIT_MS + 1000);
     await goTo("active");
     expect(client.generation).toBeGreaterThan(generation);
     expect(newPage.foreground).toBe(true);
@@ -395,11 +401,89 @@ describe("a permission question of the phone lies over the app", () => {
     await act(async () => question.asked);
   });
 
-  it("clears everything as before when no question is open", async () => {
+});
+
+// Owner, 26 December 2026: "it should not show offline and online again, and not fetch when the data did not change"
+describe("the person leaves the app", () => {
+  it("still has everything after a short absence, and checks the access behind it", async () => {
+    await nextPoll();
+    const { work } = newPage;
+    const { generation } = client;
+    await goTo("background");
+    expect(newPage.work).toBe(work);
+    expect(newPage.foreground).toBe(true);
+    // Nothing rings, plays or counts as read meanwhile
+    expect(newPage.onScreen).toBe(false);
+    await act(async () => vi.advanceTimersByTimeAsync(AWAY_LIMIT_MS - 1000));
+    const before = sessionReads();
+    const check = gate();
+    sessionGate = check.closed;
+    await goTo("active");
+    expect(newPage.work).toBe(work);
+    expect(newPage.foreground).toBe(true);
+    expect(newPage.onScreen).toBe(true);
+    expect(newPage.saved).toBeNull();
+    expect(client.generation).toBe(generation);
+    title = "Changed meanwhile";
+    check.open();
+    await settle();
+    expect(sessionReads()).toBe(before + 1);
+    expect(newPage.work?.tasks[0]?.title).toBe("Changed meanwhile");
+  });
+
+  it("asks the server nothing while the person is away", async () => {
     await nextPoll();
     await goTo("background");
+    const calls = vi.mocked(client.request).mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(vi.mocked(client.request).mock.calls.length).toBe(calls);
+  });
+
+  it("clears everything after five minutes", async () => {
+    await nextPoll();
+    const { generation } = client;
+    await goAway();
     expect(newPage.foreground).toBe(false);
     expect(newPage.work).toBeNull();
+    expect(client.generation).toBeGreaterThan(generation);
+  });
+
+  it("clears everything on the return when the phone had stopped the clock", async () => {
+    await nextPoll();
+    await goTo("background");
+    vi.setSystemTime(Date.now() + AWAY_LIMIT_MS);
+    const check = gate();
+    sessionGate = check.closed;
+    await goTo("active");
+    expect(newPage.work).toBeNull();
+    expect(newPage.foreground).toBe(false);
+    check.open();
+    await settle();
+    expect(newPage.foreground).toBe(true);
+  });
+
+  it("loses the data at once when the access has ended meanwhile", async () => {
+    await nextPoll();
+    await goTo("background");
+    const refused = Promise.reject(new NativeApiError(401, "unauthorized", "Signed out."));
+    refused.catch(() => {});
+    sessionGate = refused;
+    await goTo("active");
+    expect(newPage.session).toBeNull();
+    expect(newPage.work).toBeNull();
+    expect(newPage.foreground).toBe(false);
+  });
+
+  it("keeps the page when the server does not answer after the return", async () => {
+    await nextPoll();
+    const { work } = newPage;
+    await goTo("background");
+    const noAnswer = Promise.reject(new NativeApiError(0, "network", "No answer."));
+    noAnswer.catch(() => {});
+    sessionGate = noAnswer;
+    await goTo("active");
+    expect(newPage.work?.company.id).toBe(work?.company.id);
+    expect(newPage.foreground).toBe(true);
   });
 });
 
@@ -413,7 +497,7 @@ it("shows the saved data with its time after the return, until the server has an
   // Never money.
   expect([...files.values()].join()).not.toContain("987654");
 
-  await goTo("background");
+  await goAway();
   expect(newPage.saved).toBeNull();
   title = "Changed meanwhile";
   const check = gate();
@@ -579,7 +663,7 @@ it("writes nothing before the server allows it, and deletes everything when it d
 it("leaves nothing after sign-out, also when the phone reads slowly", async () => {
   serverAllows("device");
   await nextPoll();
-  await goTo("background");
+  await goAway();
   vi.spyOn(client, "logout").mockImplementation(async () => {
     client.token = "";
     return { confirmed: true };

@@ -17,7 +17,7 @@ export function AskAlertsSheet() {
   const w = useWorkspace();
   const say = useMessage();
   const userId = w.session?.user.id ?? "";
-  const calm = w.foreground && !!w.company && !!w.device && !w.call;
+  const calm = w.onScreen && !!w.company && !!w.device && !w.call;
   const [askFor, setAskFor] = useState(""); // the person who gets the question
   const [busy, setBusy] = useState(false);
 

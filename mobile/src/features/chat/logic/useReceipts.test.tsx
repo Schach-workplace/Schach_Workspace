@@ -134,6 +134,16 @@ it("sends nothing in the background, and nothing that is read already", async ()
   expect(reads()).toEqual([]);
 });
 
+it("marks what came during a short absence as read on the return, not before", async () => {
+  await show();
+  await show({ onScreen: false });
+  await see(row(2));
+  await scroll(0);
+  expect(reads()).toEqual([]);
+  await show({ onScreen: true });
+  expect(reads()).toEqual([2]);
+});
+
 it("tries again after a failure, and asks for the chat when the mark is refused", async () => {
   await show();
   env.client.request.mockRejectedValueOnce(Object.assign(Error("Refused."), { status: 403 }));

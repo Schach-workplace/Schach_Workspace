@@ -36,7 +36,7 @@ export function CallMini({ share, onLeave }: CallMiniProps) {
 
   if (hidden) return null;
   const state = miniState({ ...room, word: facts?.word, clock, problem: media.problem });
-  const video = room.video && w.foreground;
+  const video = room.video && w.onScreen;
   // In a group the others go on without me: Leave instead of End
   const group = session || w.conversations.find((chat) => chat.id === conversationId)?.kind !== "dm";
   const presents = !!share.banner;

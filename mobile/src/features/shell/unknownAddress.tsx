@@ -22,14 +22,14 @@ export function unknownAddressOpened() {
 
 /** Says it once, as soon as the company data shows again. Stands beside the pages. */
 export function UnknownAddressTold() {
-  const { foreground } = useWorkspace();
+  const { onScreen } = useWorkspace();
   const say = useMessage();
   const opened = useSyncExternalStore(subscribe, () => openedAt, () => 0);
   useEffect(() => {
-    if (!foreground || !openedAt) return;
+    if (!onScreen || !openedAt) return;
     const inTime = Date.now() - openedAt < TOO_LATE_MS;
     openedAt = 0;
     if (inTime) say(unknownAddressMessage);
-  }, [opened, foreground, say]);
+  }, [opened, onScreen, say]);
   return null;
 }

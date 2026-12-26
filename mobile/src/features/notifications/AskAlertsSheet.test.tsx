@@ -11,6 +11,7 @@ const env = vi.hoisted(() => ({
   say: vi.fn(),
   w: {
     foreground: true,
+    onScreen: true,
     company: "c",
     device: "device",
     call: null as object | null,
@@ -73,7 +74,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   env.store.clear();
   env.permission = { granted: false, canAskAgain: true };
-  Object.assign(env.w, { foreground: true, company: "c", device: "device", call: null, session: { user: { id: "asha" } } });
+  Object.assign(env.w, { foreground: true, onScreen: true, company: "c", device: "device", call: null, session: { user: { id: "asha" } } });
   host = document.createElement("div");
   document.body.appendChild(host);
 });

@@ -75,7 +75,7 @@ const press = (label: string) => act(async () => find(label)!.click());
 
 beforeEach(() => {
   vi.clearAllMocks();
-  env.w = { foreground: true, conversations: [{ id: "r", kind: "dm" }] };
+  env.w = { foreground: true, onScreen: true, conversations: [{ id: "r", kind: "dm" }] };
   env.media = { microphoneOn: true, problem: "", toggleMicrophone };
   env.facts = { word: "", answeredAt: Date.now() - 252_000 };
   env.room = {

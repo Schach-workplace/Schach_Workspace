@@ -83,8 +83,15 @@ function start(): () => void {
     })
     .catch(() => {});
   // The phone tells nothing while the app sleeps.
+  let leftAt = 0;
   const app = AppState.addEventListener("change", (now) => {
-    if (now === "active") askPhone();
+    if (now !== "active") {
+      leftAt ||= Date.now();
+      return;
+    }
+    if (leftAt) report({ type: "awake", at: Date.now(), away: Date.now() - leftAt });
+    leftAt = 0;
+    askPhone();
   });
   client.onContact = ({ status, ms, read }) => {
     const at = Date.now();

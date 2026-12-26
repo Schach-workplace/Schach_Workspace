@@ -139,9 +139,9 @@ function Host({ native }: { native: IosCallKitNative }) {
   // VoIP registration: once per signed-in device (rotations arrive as events).
   const userId = w.session?.user.id;
   useEffect(() => {
-    if (!userId || !w.device || !w.foreground) return;
+    if (!userId || !w.device || !w.onScreen) return;
     void coordinator.current?.registerVoip(w.device, userId);
-  }, [userId, w.device, w.foreground]);
+  }, [userId, w.device, w.onScreen]);
 
   // The app's own call drives CallKit (Leave ends it; started calls report).
   // The app's call is set only after the server accepted it (start + token),
@@ -158,7 +158,7 @@ function Host({ native }: { native: IosCallKitNative }) {
   // CallKit too (the VoIP push may be late), never by a second screen.
   const company = w.company;
   const device = w.device;
-  const polling = presents && w.foreground && !!company && !!device && !activeCallId;
+  const polling = presents && w.onScreen && !!company && !!device && !activeCallId;
   useEffect(() => {
     if (!polling) return;
     let current = true;

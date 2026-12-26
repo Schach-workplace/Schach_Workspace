@@ -42,7 +42,9 @@ export type ConnectionEvent =
   | { type: "noAnswer"; at: number }
   | { type: "tryAgain"; at: number }
   | { type: "liveLost"; at: number }
-  | { type: "liveBack"; at: number };
+  | { type: "liveBack"; at: number }
+  /** The person is back in the app after this many milliseconds. */
+  | { type: "awake"; at: number; away: number };
 
 export interface ConnectionState {
   platform: PhonePlatform;
@@ -133,6 +135,13 @@ export function connectionStep(state: ConnectionState, event: ConnectionEvent): 
     case "liveBack": {
       const s = { ...state, liveDown: false };
       return state.troubleSince !== null && state.offSince === null && !state.noAnswer ? solved(s, at) : s;
+    }
+    case "awake": {
+      // The phone closes connections while the app sleeps. That time is no trouble that the person has seen, so it does
+      // not count: the strip shows only when it still does not work some seconds after the return.
+      const left = at - event.away;
+      const later = (time: number | null) => (time === null ? null : time > left ? at : time + event.away);
+      return { ...state, troubleSince: later(state.troubleSince), offSince: later(state.offSince), backAt: null };
     }
   }
 }

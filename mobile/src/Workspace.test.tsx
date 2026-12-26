@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { useRamInput } from "./ramInput";
 import { WorkspaceProvider, useWorkspace } from "./features/shell/WorkspaceProvider";
+import { AWAY_LIMIT_MS } from "../../shared/awayTime";
 import { client } from "./client";
 import { clearAllDrafts, readDraft, writeDraft } from "./conversationDrafts";
 const env = vi.hoisted(() => ({
@@ -178,6 +179,9 @@ it("provider hides fetched history on background but retains selected conversati
   expect(w.selected).toBe("a");
   expect(readDraft(scope).body).toBe("private authored");
   await act(async () => env.state("background"));
+  // After a short absence the page is still there (owner, 26 December 2026); after a longer one it is hidden
+  expect(w.foreground).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(AWAY_LIMIT_MS));
   expect(w.foreground).toBe(false);
   expect(w.work).toBeNull();
   expect(
@@ -251,6 +255,7 @@ it("authorizes foreground promptly after delayed session restore", async () => {
     );
     expect(w.foreground).toBe(true);
     await act(async () => env.state("background"));
+    await act(async () => vi.advanceTimersByTimeAsync(AWAY_LIMIT_MS));
     delaySession = true;
     await act(async () => env.state("active"));
     expect(w.foreground).toBe(false);

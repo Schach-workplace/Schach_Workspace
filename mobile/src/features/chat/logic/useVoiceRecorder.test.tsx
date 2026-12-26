@@ -51,6 +51,15 @@ const env = vi.hoisted(() => {
     },
   };
 });
+const app = vi.hoisted(() => ({ tell: (_state: string) => {} }));
+vi.mock("react-native", () => ({
+  AppState: {
+    addEventListener: (_type: string, listener: (state: string) => void) => {
+      app.tell = listener;
+      return { remove: () => {} };
+    },
+  },
+}));
 vi.mock("expo-audio", () => ({
   AudioModule: { requestRecordingPermissionsAsync: async () => ({ granted: env.state.granted }) },
   RecordingPresets: { HIGH_QUALITY: {} },
@@ -169,4 +178,18 @@ it("deletes a note that is thrown away or left behind", async () => {
   await act(async () => root.unmount());
   expect(env.log.slice(-2)).toEqual(["stop", "delete"]);
   expect(onRecorded).not.toHaveBeenCalled();
+});
+
+it("waits while the person is in another app, and goes on in the same note", async () => {
+  await toggle();
+  await act(async () => app.tell("background"));
+  expect(state.recording).toBe(true);
+  expect(state.paused).toBe(true);
+  expect(env.state.recording).toBe(false);
+  await act(async () => app.tell("active"));
+  expect(state.paused).toBe(true);
+  await act(async () => state.goOn());
+  expect(state.paused).toBe(false);
+  await toggle();
+  expect(onRecorded).toHaveBeenCalledOnce();
 });

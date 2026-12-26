@@ -10,9 +10,10 @@ import {
 } from "expo-audio";
 import { File } from "expo-file-system";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { AppState } from "react-native";
 import { CALL_AUDIO_PLAY, CALL_AUDIO_RECORD, callHoldsAudio, stopForCall } from "../../../callAudio";
 import { client } from "../../../client";
-import { askSystem } from "../../shell/systemQuestion";
+import { askSystem, isSystemAsking } from "../../shell/systemQuestion";
 
 /** Told together with `denied`: the new page shows a card for the settings instead. */
 export const MICROPHONE_DENIED = "Microphone access is disabled.";
@@ -101,6 +102,19 @@ export function useVoiceRecorder({ previewUri, admit, onRecorded, onProblem }: V
       if (alive.current) onProblem(e.message);
     });
 
+  // The phone gives no sound to an app that is not on the screen, and nobody expects to be recorded there. The note waits.
+  const waitForReturn = useEffectEvent(() => {
+    if (isSystemAsking() || !recorder.isRecording) return;
+    recorder.pause();
+    paused.current = true;
+    setState("paused");
+  });
+  useEffect(() => {
+    const app = AppState.addEventListener("change", (now) => {
+      if (now === "background") waitForReturn();
+    });
+    return () => app.remove();
+  }, []);
   // T041: a call takes the audio. A recording in progress ends and is kept.
   const stopAudio = useEffectEvent(async () => {
     if (recorder.isRecording || paused.current) {

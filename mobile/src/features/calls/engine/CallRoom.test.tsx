@@ -172,7 +172,7 @@ async function render(current: CallConnection | null, page = "call") {
     company: "c",
     device: "phone",
     call: current,
-    foreground: true,
+    foreground: true, onScreen: true,
     session: { user: { id: "me" } },
     conversations: [{ id: "a", kind: "group", title: "Alpha" }],
     setCall,

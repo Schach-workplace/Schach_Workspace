@@ -52,7 +52,7 @@ export function useIncomingCalls() {
   const alive = useRef(true);
   const inCall = !!w.call;
   // T030: a call that the phone's own call screen is ringing is answered there, not twice.
-  const ring = w.foreground && !inCall ? (asking ?? calls.find((call) => !nativelyRinging(call.id))) : undefined;
+  const ring = w.onScreen && !inCall ? (asking ?? calls.find((call) => !nativelyRinging(call.id))) : undefined;
 
   useEffect(() => {
     alive.current = true;
@@ -62,7 +62,7 @@ export function useIncomingCalls() {
   }, []);
 
   useEffect(() => {
-    if (!w.foreground || !w.device || inCall) return;
+    if (!w.onScreen || !w.device || inCall) return;
     let current = true;
     let pending = false;
     async function poll() {
@@ -105,7 +105,7 @@ export function useIncomingCalls() {
       for (const stop of stops) stop();
       lease?.release();
     };
-  }, [w.foreground, w.company, w.device, inCall]);
+  }, [w.onScreen, w.company, w.device, inCall]);
 
   useRingTone(ring && !busy ? "ringing" : null, ring?.id ?? "");
 
