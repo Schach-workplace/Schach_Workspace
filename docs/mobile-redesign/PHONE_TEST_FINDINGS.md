@@ -171,3 +171,17 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 13:49 `calls/incoming` (founder, emulator): Assert that id: call-ended is visible... FAILED / Assertion is false: id: call-ended is visible. Run `20261226-134612-M13-T02-incoming-390`
 - 13:52 `calls/voice-room` (founder, emulator): Two people are in the room... FAILED / Assertion is false: false is true. Run `20261226-134949-M13-T02-voice-room-390`
 - 13:57 `calls/mic-blocked` (founder, emulator): Tap on id: chat-audio-call... FAILED / Run flow when id: call-ringing is not visible... FAILED. Run `20261226-135222-M13-T02-mic-blocked-390`
+- 14:09 `chat/two-people` (ceo, emulator): Assert that "(.* mentioned you/You were mentioned in .*).*" is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-140708-M13-T02-two-people-390`
+- 14:12 `chat/two-people` (founder, emulator): Assert that "${'.*: .*Please look at the slab ' + QA_RUN + '.*'}" is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-140924-M13-T02-two-people-390`
+- 14:19 `home/home-lists` (founder, emulator): Assert that id: workload-week is visible... FAILED / Assertion is false: id: workload-week is visible. Run `20261226-141741-M13-T02-home-lists-390`
+- 14:21 `meetings/list` (admin, emulator): Assert that id: meeting-row is visible... FAILED / Assertion is false: id: meeting-row is visible. Run `20261226-141957-M13-T02-list-390`
+- 14:35 `meetings/recording` (founder, emulator): Assert that "This meeting is being recorded" is visible... FAILED / Assertion is false: "This meeting is being recorded" is visible. Run `20261226-143140-M13-T02-recording-390`
+- 14:37 `home/overview` (founder, emulator): Assert that "Needs attention" is visible... FAILED / Assertion is false: "Needs attention" is visible. Run `20261226-143528-M13-T02-overview-390`
+- 14:40 `reports/questions` (founder, emulator): Assert that id: task-overview is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-143801-M13-T02-questions-390`
+- 14:47 `tasks/create-approval` (founder, emulator): Assert that "Recurrence, Weekly.*" is visible... FAILED / Assertion is false: "Recurrence, Weekly.*" is visible. Run `20261226-144426-M13-T02-create-approval-390`
+- 14:49 `tasks/create-lost-answer` (founder, emulator): Assert that ".*Task created.*" is visible... FAILED / Assertion is false: ".*Task created.*" is visible. Run `20261226-144727-M13-T02-create-lost-answer-390`
+- 14:52 `tasks/links` (founder, emulator): Assert that id: task-links is visible... FAILED / Assertion is false: id: task-links is visible. Run `20261226-144953-M13-T02-links-390`
+- 14:58 `finance/read-receipt` (ananya, emulator): Assert that id: receipt-result is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-145455-M13-T02-read-receipt-390`
+- 15:00 `finance/duplicates` (finance, emulator): Assert that "Same vendor, amount and date[.].*" is visible... FAILED / Assertion is false: "Same vendor, amount and date[.].*" is visible. Run `20261226-145825-M13-T02-duplicates-390`
+- 15:02 `tasks/complete-reopen` (member, emulator): Assert that id: status-cancelled is visible... FAILED / Assertion is false: id: status-cancelled is visible. Run `20261226-150022-M13-T02-complete-reopen-390`
+- 15:18 `tasks/log-time` (dev, emulator): Assert that "Time saved.*2.5 hours.*" is visible... FAILED / Assertion is false: "Time saved.*2.5 hours.*" is visible. Run `20261226-151526-M13-T02-log-time-390`
