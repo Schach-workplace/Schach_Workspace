@@ -182,6 +182,28 @@ it("counts new messages while the reader looks at older ones", async () => {
   expect(scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
 });
 
+it("goes to my own new message, also when I read older ones", async () => {
+  await show();
+  act(() => position.arrived(2));
+  await layOut();
+  await act(async () => receipts.list.onScrollBeginDrag());
+  await scroll(500);
+  act(() => position.arrived(3)); // from somebody else: stays here
+  expect(position.newCount).toBe(1);
+  scrollToOffset.mockClear();
+  await act(async () => position.arrived(4, true));
+  expect(position.newCount).toBe(0);
+  await layOut();
+  expect(scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
+});
+
+it("stays with a message from a link when the first read ends with my own message", async () => {
+  await show({}, "", "m1");
+  act(() => position.arrived(4, true));
+  await layOut();
+  expect(scrollToOffset).not.toHaveBeenCalled();
+});
+
 it("asks for older messages once for each oldest message, and only while scrolling up", async () => {
   history.hasMore = true;
   await show();

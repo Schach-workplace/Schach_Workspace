@@ -54,6 +54,14 @@ export function useReadPosition<Entry extends ListEntry>(chat: OpenChat, target 
     sizeRef.current.content = 0;
   }, [root, foreground, target]);
 
+  function toNewest() {
+    followRef.current = true;
+    draggedRef.current = false;
+    movingOlderRef.current = false;
+    atEndRef.current = true;
+    setNewCount(0);
+  }
+
   return {
     listRef,
     newCount,
@@ -62,10 +70,13 @@ export function useReadPosition<Entry extends ListEntry>(chat: OpenChat, target 
       followRef.current = false;
       movingOlderRef.current = false;
     },
-    /** The newest number in the list after a read. */
-    arrived(latest: number) {
+    /** The newest number in the list after a read. Own: this person wrote it, so the list goes to it. */
+    arrived(latest: number, own = false) {
       const added = latest - newestRef.current;
-      if (newestRef.current > 0 && !followRef.current && added > 0) setNewCount((n) => n + added);
+      if (newestRef.current > 0 && !followRef.current && added > 0) {
+        if (own) toNewest();
+        else setNewCount((n) => n + added);
+      }
       newestRef.current = latest;
     },
     reset() {
@@ -116,13 +127,7 @@ export function useReadPosition<Entry extends ListEntry>(chat: OpenChat, target 
       askedOlderRef.current = oldest;
       return true;
     },
-    toNewest() {
-      followRef.current = true;
-      draggedRef.current = false;
-      movingOlderRef.current = false;
-      atEndRef.current = true;
-      setNewCount(0);
-    },
+    toNewest,
     view(entries: readonly Entry[]) {
       viewedRef.current = Math.max(0, ...entries.map((entry) => entry.sequence ?? 0));
     },

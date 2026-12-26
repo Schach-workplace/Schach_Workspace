@@ -112,7 +112,13 @@ it("loads the chat with its people, rights and calls", async () => {
   expect(history.calls).toHaveLength(1);
   expect(history.hasMore).toBe(true);
   expect(events.applied).toHaveBeenCalledWith(10);
-  expect(position.arrived).toHaveBeenLastCalledWith(10);
+  expect(position.arrived).toHaveBeenLastCalledWith(10, false);
+});
+
+it("tells the list when the newest message is my own", async () => {
+  server.rows = [...server.rows.slice(0, -1), { ...server.rows.at(-1)!, senderId: "me" }];
+  await reload();
+  expect(position.arrived).toHaveBeenLastCalledWith(10, true);
 });
 
 it("adds older pages and new messages without doubles", async () => {

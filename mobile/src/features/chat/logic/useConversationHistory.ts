@@ -59,8 +59,8 @@ export interface HistoryOptions {
   position: {
     /** The reader looks at older messages: do not jump to the newest one. */
     lookBack(): void;
-    /** The newest number in the list. */
-    arrived(latest: number): void;
+    /** The newest number in the list, and if this person wrote it. */
+    arrived(latest: number, own: boolean): void;
     reset(): void;
   };
   /** The access of this person changed: what other pages hold of it must go too. */
@@ -152,7 +152,8 @@ export function useConversationHistory({ chat, guard, position, onBoundary }: Hi
         (ids, fromNew) => {
           if (!valid()) return;
           eventsRef.current.sourcesChanged(ids, fromNew);
-          position.arrived(created.messages.at(-1)?.sequence ?? 0);
+          const newest = created.messages.at(-1);
+          position.arrived(newest?.sequence ?? 0, newest?.senderId === userId);
           setMessages([...created.messages]);
           setHasMore(created.hasMore);
           const replyId = readDraft(draftScope).replyToId;
