@@ -182,19 +182,20 @@ const choose = async (...names: string[]) => {
   await press("Done");
 };
 
-describe("a group", () => {
+describe("with several people", () => {
   it("names what is missing, then makes one meeting for a double tap", async () => {
     await show();
     expect(note()).toContain("People are missing");
     await choose("Aditi Rao", "Neha Kapoor");
     expect(note()).toContain("Title is missing");
     await type("Meeting title", "Slab pour planning");
-    expect(note()).toContain("Meeting chat is missing");
+    // Nothing more is missing: the app knows the chat
+    expect(note()).not.toContain("missing");
     await press("Meeting chat");
+    expect(find("Chat with only these people")).toBeDefined();
     // Only the chat in which both are
     expect(find("Phoenix Tower")).toBeDefined();
     expect(find("Site team")).toBeUndefined();
-    expect(find("New group chat with these people")).toBeUndefined();
     await press("Phoenix Tower");
     await press("Tomorrow");
     expect(note()).toContain("Fri 25 Dec, 11:45 am, 30 min");
@@ -212,7 +213,7 @@ describe("a group", () => {
   it("sends nothing while something is missing or the time is over", async () => {
     await show();
     await press("Schedule meeting");
-    expect(said()).toMatchObject({ kind: "missing", title: "3 things are missing or wrong", detail: "Choose at least one person." });
+    expect(said()).toMatchObject({ kind: "missing", title: "2 things are missing or wrong", detail: "Choose at least one person." });
     await choose("Aditi Rao");
     await type("Meeting title", "Slab pour planning");
     await press("Starts");
@@ -223,12 +224,11 @@ describe("a group", () => {
     expect(sent()).toEqual([]);
   });
 
-  it("offers a new group chat when no chat has all of them, and makes it with the meeting", async () => {
+  it("makes the chat with the meeting when these people have none, and nobody has to choose it", async () => {
     await show();
     await choose("Aditi Rao", "Dev Kulkarni");
     await type("Meeting title", "Slab pour planning");
-    await press("Meeting chat");
-    await press("New group chat with these people");
+    expect(find("Meeting chat")!.getAttribute("aria-label")).toContain("Chat with only these people");
     expect(sent()).toEqual([]);
     await press("Schedule meeting", 2);
     expect(sent().map(([path]) => path)).toEqual(["/companies/c/conversations", "/companies/c/meetings"]);
@@ -246,23 +246,56 @@ describe("a group", () => {
     expect(sent()).toEqual([]);
   });
 
-  it("asks before a group becomes one person", async () => {
+  it("takes the chat that these people have already", async () => {
     await show();
     await choose("Aditi Rao", "Neha Kapoor");
-    vi.setSystemTime(Date.now() + 1000); // not the same tap as before
-    await press("One to one");
-    expect(find("Sheet Meet with one person?")).toBeDefined();
-    await press("Keep the group");
-    expect(find("People")!.getAttribute("aria-label")).toContain("Aditi Rao, Neha Kapoor");
+    await type("Meeting title", "Slab pour planning");
+    await press("Schedule meeting");
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0][1]).toMatchObject({ conversationId: "tower", inviteeIds: ["aditi", "neha"] });
+  });
+
+  it("changes between one and several people without a question", async () => {
+    await show({ conversation: "aditi-dm" });
+    await choose("Neha Kapoor");
+    expect(title()).toBe("");
+    expect(find("Meeting chat")).toBeDefined();
+    await choose("Neha Kapoor");
+    expect(title()).toBe("Call with Aditi Rao");
+    await press("Schedule meeting");
+    expect(sent()[0][1]).toMatchObject({ conversationId: "aditi-dm", inviteeIds: ["aditi"] });
+  });
+
+  it("keeps the group chat where the form was opened, also with one person", async () => {
+    await show({ conversation: "site" });
+    await choose("Aditi Rao");
+    await type("Meeting title", "Slab pour planning");
+    await press("Schedule meeting");
+    expect(sent().map(([, body]) => body)).toEqual([expect.objectContaining({ conversationId: "site", inviteeIds: ["aditi"] })]);
+  });
+
+  it("looks for another chat when the people change after the meeting was refused", async () => {
+    await show();
+    await choose("Aditi Rao", "Neha Kapoor");
+    await type("Meeting title", "Slab pour planning");
+    answers = (path) => {
+      if (path.endsWith("/conversations")) return { id: "made" };
+      throw new Error("Connection lost");
+    };
+    await press("Schedule meeting");
+    await choose("Dev Kulkarni");
+    expect(host.textContent).not.toContain("Not all chosen people are in this chat.");
+    await press("Schedule meeting");
+    expect(sent().at(-1)![1]).toMatchObject({ conversationId: "made", inviteeIds: ["aditi", "neha", "dev"] });
   });
 });
 
-describe("one to one", () => {
+describe("with one person", () => {
   it("fills in the title and uses the private chat", async () => {
     await show();
-    await press("One to one");
-    await press("Person");
-    await press("Aditi Rao");
+    expect(host.textContent).not.toContain("One to one");
+    await choose("Aditi Rao");
+    expect(find("Meeting chat")).toBeUndefined();
     expect(title()).toBe("Call with Aditi Rao");
     await press("Schedule meeting");
     expect(sent().map(([, body]) => body)).toEqual([
@@ -273,9 +306,7 @@ describe("one to one", () => {
   it("makes the private chat when there is none, and starts now", async () => {
     await show({ startNow: true });
     expect(find("Starts")).toBeUndefined();
-    await press("One to one");
-    await press("Person");
-    await press("Neha Kapoor");
+    await choose("Neha Kapoor");
     expect(note()).toContain("Starts now, 30 min");
     await press("Start meeting");
     expect(sent()[0]).toEqual(["/companies/c/conversations", { kind: "dm", public: false, participantIds: ["neha"] }]);
@@ -288,7 +319,7 @@ describe("one to one", () => {
   it("is filled in from a private chat", async () => {
     await show({ conversation: "aditi-dm" });
     expect(title()).toBe("Call with Aditi Rao");
-    expect(find("Person")!.getAttribute("aria-label")).toContain("Aditi Rao");
+    expect(find("People")!.getAttribute("aria-label")).toContain("Aditi Rao");
     expect(env.held).toBe(false);
   });
 });

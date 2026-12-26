@@ -64,6 +64,7 @@ tags: [meetings, now, android]
 - assertVisible: ${QA_CHAT_WITH}
 - assertNotVisible: ${QA_CHAT_WITHOUT}
 - takeScreenshot: NewMeeting-chat
+- assertVisible: 'Chat with only these people.*'
 - tapOn: ${QA_CHAT_WITH}
 - assertVisible: '.*, 30 min'
 - takeScreenshot: NewMeeting

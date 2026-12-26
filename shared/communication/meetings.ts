@@ -102,6 +102,7 @@ export interface MeetingRoom {
   id: string;
   title: string;
   kind: string;
+  public?: boolean;
   peerId?: string;
   peerName?: string;
 }

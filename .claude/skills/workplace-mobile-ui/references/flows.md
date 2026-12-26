@@ -64,7 +64,7 @@ Voice, video, one to one, group. States: calling, ringing, talking, weak network
 - After the call: Call again, Send a message.
 
 ## Meetings
-List: tap the row for details (or the chat for one to one), small Join, link icon to share. Invitations ask "Will you go?" Yes, Maybe, No. Before joining: camera preview, microphone, camera, sound, test. New meeting: one to one or group, people, title, when (one time, repeats, now), day, start, length, reminder, video or audio, chat. After: what was agreed, next steps with Make task, recording, transcript.
+List: tap the row for details (or the chat for one to one), small Join, link icon to share. Invitations ask "Will you go?" Yes, Maybe, No. Before joining: camera preview, microphone, camera, sound, test. New meeting: one form for one person or many, without the question "one to one or group" (owner, 26 December 2026): people, title, when (one time, repeats, now), day, start, length, reminder, video or audio. With one person it uses the private chat, with more people the chat with exactly these people; from two people on another chat can be chosen. After: what was agreed, next steps with Make task, recording, transcript.
 
 ## Guests from outside
 Pictures: `HostLink.jpg`, `HostKnock.jpg`, `Guest*.jpg`.

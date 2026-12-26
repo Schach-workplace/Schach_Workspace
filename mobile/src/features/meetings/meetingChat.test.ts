@@ -1,7 +1,8 @@
 // C-MEET-02: the right offer for the chosen people, and nobody is dropped.
 import { beforeEach, expect, it, vi } from "vitest";
 import { NativeApiError } from "../../client";
-import { chatsWithAll, directChat, groupTitle, makeDirectChat, makeGroupChat } from "./meetingChat";
+import { groupTitle } from "../../../../shared/communication/meetingPeople";
+import { chatForPeople, chatsWithAll, directChat } from "./meetingChat";
 
 const env = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("../../client", () => ({
@@ -20,6 +21,7 @@ const rooms = [
   { id: "closed", kind: "group", title: "Closed" },
 ];
 const members: Record<string, object[]> = {
+  pair: [{ userId: "me" }, { userId: "aditi" }, { userId: "neha" }],
   tower: [{ userId: "me" }, { userId: "aditi" }, { userId: "neha" }],
   design: [{ userId: "me" }, { userId: "aditi" }, { userId: "neha", active: false }],
 };
@@ -53,24 +55,43 @@ it("says that it does not know when a chat could not be read", async () => {
   await expect(chatsWithAll("c", rooms, ["aditi"], new Map())).rejects.toThrow("Offline");
 });
 
-it("makes a chat with exactly the chosen people", async () => {
-  env.request.mockResolvedValue({ id: "new" });
-  expect(await makeDirectChat("c", "neha")).toBe("new");
-  const people = [{ id: "aditi", name: "Aditi Rao" }, { id: "dev", name: "Dev Kulkarni" }];
-  expect(await makeGroupChat("c", people, rooms, false)).toBe("new");
-  expect(env.request.mock.calls).toEqual([
-    ["/companies/c/conversations", "POST", { kind: "dm", public: false, participantIds: ["neha"] }],
-    ["/companies/c/conversations", "POST", {
-      kind: "group", title: "Aditi Rao, Dev Kulkarni", public: false, participantIds: ["aditi", "dev"],
-    }],
-  ]);
+const CHATS = "/companies/c/conversations";
+const aditi = { id: "aditi", name: "Aditi Rao" };
+const neha = { id: "neha", name: "Neha Kapoor" };
+const dev = { id: "dev", name: "Dev Kulkarni" };
+const posts = () => env.request.mock.calls.filter(([, method]) => method === "POST");
+/** The server has these chats and makes "new". */
+const server = (list: object[]) =>
+  env.request.mockImplementation(async (path: string, method?: string) => {
+    if (method === "POST") return { id: "new" };
+    return path === CHATS ? { conversations: list } : { members: members[path.split("/").at(-1)!] };
+  });
+
+it("takes the private chat with one person", async () => {
+  server(rooms);
+  expect(await chatForPeople("c", [neha])).toBe("new");
+  expect(env.request.mock.calls).toEqual([[CHATS, "POST", { kind: "dm", public: false, participantIds: ["neha"] }]]);
+});
+
+it("takes the group chat with exactly these people, never one with others in it or an open one", async () => {
+  server(rooms.slice(0, 3));
+  expect(await chatForPeople("c", [aditi, neha])).toBe("tower");
+  expect(posts()).toEqual([]);
+  expect(await chatForPeople("c", [aditi, dev])).toBe("new");
+  expect(posts()).toEqual([[CHATS, "POST", {
+    kind: "group", title: "Aditi Rao, Dev Kulkarni", public: false, participantIds: ["aditi", "dev"],
+  }]]);
+  server([{ id: "pair", kind: "group", title: "Open", public: true }]);
+  expect(await chatForPeople("c", [aditi, neha])).toBe("new");
 });
 
 it("does not make a second chat when only the answer was lost", async () => {
-  env.request.mockResolvedValue({ conversations: [...rooms, { id: "made", kind: "group", title: "Aditi Rao, Dev Kulkarni" }] });
-  const people = [{ id: "aditi", name: "Aditi Rao" }, { id: "dev", name: "Dev Kulkarni" }];
-  expect(await makeGroupChat("c", people, rooms, true)).toBe("made");
-  expect(env.request.mock.calls).toEqual([["/companies/c/conversations"]]);
+  server([{ id: "design", kind: "channel", title: "Design" }]);
+  env.request.mockResolvedValueOnce({ conversations: [] }).mockRejectedValueOnce(new Error("Connection lost"));
+  await expect(chatForPeople("c", [aditi, neha])).rejects.toThrow("Connection lost");
+  server([{ id: "pair", kind: "group", title: "Aditi Rao, Neha Kapoor" }]);
+  expect(await chatForPeople("c", [aditi, neha])).toBe("pair");
+  expect(posts()).toHaveLength(1);
 });
 
 it("keeps the title of a new chat short", () => {

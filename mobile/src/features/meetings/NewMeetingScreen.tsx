@@ -1,4 +1,4 @@
-// M9-T06: New meeting: with one person or a group, one time, repeating or now. What is written is kept until the
+// M9-T06: New meeting: one form for one person or many (owner, 26 December 2026), one time, repeating or now. What is written is kept until the
 // meeting is made, and the same form is sent with the same key, so a second try never makes a second meeting.
 import { router, usePreventRemove } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -23,7 +23,7 @@ import { useConnection } from "../shell/useConnection";
 import { useAsksItself } from "../shell/unsavedForm";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { WorkData } from "../shell/workspaceTypes";
-import { answerLost, directChat, makeDirectChat, makeGroupChat } from "./meetingChat";
+import { answerLost, chatForPeople, directChat } from "./meetingChat";
 import { MeetingChatField } from "./MeetingChatField";
 import { MeetingFields } from "./MeetingFields";
 import { meetingIssues } from "./meetingFormCheck";
@@ -37,11 +37,6 @@ const PAGE = { page: "/meeting/new", title: "New meeting", offlineTitle: "A new 
 const CHAT_FAILED = "The chats did not load. Check your internet, then try again.";
 const AUTO_TITLE = /^Call with /; // the app wrote it, so it may change it
 
-type Company = "one" | "group";
-const WITH: readonly { value: Company; label: string }[] = [
-  { value: "one", label: "One to one" },
-  { value: "group", label: "Group" },
-];
 const WHEN = (["one_time", "recurring", "instant"] satisfies MeetingKind[]).map((value) => ({
   value,
   label: whenWords[value],
@@ -113,44 +108,33 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
   const { form, set, rooms, roster, refusal } = meeting;
 
   // --- Who, and in which chat -------------------------------------------------------------------------------
-  const [chosen, setChosen] = useState<Company | null>(null); // null: the chat says it
   const chatKind = (rooms ?? w.conversations ?? []).find(({ id }) => id === form.conversationId)?.kind;
-  const one = chosen ? chosen === "one" : chatKind === "dm";
-  const [makeNew, setMakeNew] = useState(false);
-  const [onlyOne, setOnlyOne] = useState(false); // asks before several people become one
+  const group = !!chatKind && chatKind !== "dm";
+  const one = !group && form.inviteeIds.length === 1;
+  const found = useRef(""); // the chat that the app found or made for these people. Other people get another chat
   const people = work.people
     .filter(({ id, active }) => active && id !== me)
     .map(({ id, name, title }) => ({ id, name, detail: title || undefined }));
-  const autoTitle = !form.title.trim() || AUTO_TITLE.test(form.title);
-  function withOne(id: string) {
-    const name = people.find((person) => person.id === id)?.name;
+  /** "": it is found or made when the meeting is sent. */
+  const chatFor = (ids: readonly string[]) => (ids.length === 1 ? directChat(rooms ?? [], ids[0]) : "");
+  function choose(inviteeIds: string[]) {
+    const stays = group && form.conversationId !== found.current; // the person chose this chat
+    const name = inviteeIds.length === 1 && !stays ? people.find(({ id }) => id === inviteeIds[0])?.name : undefined;
     set({
-      inviteeIds: id ? [id] : [],
-      conversationId: id ? directChat(rooms ?? [], id) : "",
-      ...(autoTitle ? { title: name ? `Call with ${name}` : "" } : {}),
+      inviteeIds,
+      ...(stays ? {} : { conversationId: chatFor(inviteeIds) }),
+      ...(!form.title.trim() || AUTO_TITLE.test(form.title) ? { title: name ? `Call with ${name}` : "" } : {}),
     });
-    setChosen("one");
-    setMakeNew(false);
-  }
-  function withGroup() {
-    setChosen("group");
-    set({ conversationId: "", ...(autoTitle ? { title: "" } : {}) });
   }
 
   // --- What is missing or wrong -----------------------------------------------------------------------------
   const issues = meetingIssues(form, now);
   if (!form.inviteeIds.length)
-    issues.unshift(
-      one
-        ? { field: "people", note: "Person is missing", error: "Choose the person.", missing: true }
-        : { field: "people", note: "People are missing", error: "Choose at least one person.", missing: true },
-    );
+    issues.unshift({ field: "people", note: "People are missing", error: "Choose at least one person.", missing: true });
   const noChat = !form.conversationId || (!!rooms && !meeting.labels.has(form.conversationId));
   if (meeting.roomError || roster.error)
     issues.push({ field: "chat", note: "The chats did not load", error: CHAT_FAILED, missing: true });
-  else if (!one && !makeNew && noChat)
-    issues.push({ field: "chat", note: "Meeting chat is missing", error: "Choose the chat of the meeting.", missing: true });
-  else if (!one && !makeNew && meeting.unavailable)
+  else if (group && meeting.unavailable)
     issues.push({
       field: "chat",
       note: "Somebody is not in the chat",
@@ -171,9 +155,10 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
     };
   }, []);
   const making = useRef(false);
-  const lost = useRef(false); // a new group chat may be there, but no answer came
   const [chatBusy, setChatBusy] = useState(false);
-  const loading = !!form.conversationId && !makeNew && (roster.loading || (!rooms && !meeting.roomError));
+  const loading =
+    (!!form.conversationId && roster.loading) ||
+    ((!!form.conversationId || !!form.inviteeIds.length) && !rooms && !meeting.roomError);
   const busy = meeting.busy || chatBusy || !!made;
 
   async function send() {
@@ -182,7 +167,7 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
       say({ kind: "failed", title: "No internet", detail: "Your text stays here. Try again when you are online." });
       return;
     }
-    if (one ? !noChat && !meeting.unavailable : !makeNew) {
+    if (!noChat && !meeting.unavailable) {
       await meeting.submit();
       return;
     }
@@ -190,19 +175,14 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
     making.current = true;
     setChatBusy(true);
     try {
-      const invited = people.filter(({ id }) => form.inviteeIds.includes(id));
-      const room = one
-        ? await makeDirectChat(company, form.inviteeIds[0])
-        : await makeGroupChat(company, invited, rooms ?? [], lost.current);
-      lost.current = false;
+      const room = await chatForPeople(company, people.filter(({ id }) => form.inviteeIds.includes(id)));
       if (!alive.current) return;
+      found.current = room;
       set({ conversationId: room });
-      setMakeNew(false);
       meeting.retryRooms();
       void Promise.resolve(w.refresh()).catch(() => {}); // the list of chats says itself when it did not load
       await meeting.submit(room);
     } catch (error) {
-      lost.current ||= answerLost(error);
       say({
         kind: "failed",
         title: "The chat for the meeting was not made",
@@ -278,27 +258,11 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
                 spokenLabel: "Start a new meeting",
                 onPress: () => {
                   meeting.discard();
-                  setChosen(null);
-                  setMakeNew(false);
                   reset();
                 },
               }}
             />
           ) : null}
-          <View>
-            <Text style={styles.label}>Who is it with?</Text>
-            <ChoiceSwitch
-              label="Who is it with?"
-              options={WITH}
-              value={one ? "one" : "group"}
-              onChange={(next) => {
-                if ((next === "one") === one) return;
-                if (next === "group") withGroup();
-                else if (form.inviteeIds.length > 1) setOnlyOne(true);
-                else withOne(form.inviteeIds[0] ?? "");
-              }}
-            />
-          </View>
           <MeetingFields
             form={form}
             set={set}
@@ -308,31 +272,18 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
             phoneZone={phoneZone}
             companyZone={work.company.timezone || phoneZone}
             people={
-              one ? (
-                <PersonPicker
-                  key="one"
-                  label="Person"
-                  required
-                  people={people}
-                  value={form.inviteeIds}
-                  onChange={([id = ""]) => withOne(id)}
-                  help="The meeting belongs to your private chat with this person."
-                  error={errors.people}
-                />
-              ) : (
-                <PersonPicker
-                  key="group"
-                  label="People"
-                  required
-                  multiple
-                  people={people}
-                  value={form.inviteeIds}
-                  onChange={(inviteeIds) => set({ inviteeIds })}
-                  placeholder="Add people"
-                  icon={icons.invite}
-                  error={errors.people}
-                />
-              )
+              <PersonPicker
+                label="People"
+                required
+                multiple
+                people={people}
+                value={form.inviteeIds}
+                onChange={choose}
+                placeholder="Add people"
+                icon={icons.invite}
+                help={one ? "The meeting belongs to your private chat with this person." : undefined}
+                error={errors.people}
+              />
             }
             when={
               <View>
@@ -346,22 +297,21 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
               <ChoiceSwitch label="Type" options={TYPE} value={form.callKind} onChange={(callKind) => set({ callKind })} />
             </View>
             <View ref={(view) => onPlace("chat", view)} collapsable={false} style={styles.chat}>
-              {one ? null : (
+              {!group && form.inviteeIds.length < 2 ? null : (
                 <MeetingChatField
                   company={company}
                   rooms={rooms}
                   labels={meeting.labels}
                   people={form.inviteeIds}
                   value={form.conversationId}
-                  makeNew={makeNew}
                   error={errors.chat}
                   onOpen={() => {
                     readAgain();
                     return !meeting.roomError;
                   }}
                   onChange={(room) => {
-                    set({ conversationId: room });
-                    setMakeNew(!room);
+                    found.current = "";
+                    set({ conversationId: room || chatFor(form.inviteeIds) });
                   }}
                 />
               )}
@@ -373,18 +323,6 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
         </View>
       </ScrollView>
 
-      <ConfirmSheet
-        open={onlyOne}
-        title="Meet with one person?"
-        detail="The chosen people are taken off. Then you choose one person."
-        confirmLabel="One to one"
-        cancelLabel="Keep the group"
-        onConfirm={() => {
-          setOnlyOne(false);
-          withOne("");
-        }}
-        onClose={() => setOnlyOne(false)}
-      />
       <ConfirmSheet
         open={!!leaving}
         title="Leave this form?"

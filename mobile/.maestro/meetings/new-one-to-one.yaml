@@ -22,9 +22,15 @@ tags: [meetings, before-release, android]
     visible:
       id: new-meeting
     timeout: 15000
-- tapOn: 'One to one'
-- tapOn: 'Person, required, .*'
+# One form for one person or many
+- assertNotVisible: 'One to one'
+- tapOn: 'People, required, .*'
+- scrollUntilVisible:
+    element: "${QA_PERSON + '.*'}"
+    direction: DOWN
+    timeout: 60000
 - tapOn: "${QA_PERSON + '.*'}"
+- tapOn: 'Done'
 - assertVisible: "${'Call with ' + QA_PERSON}"
 - scrollUntilVisible:
     element: 'Now'
