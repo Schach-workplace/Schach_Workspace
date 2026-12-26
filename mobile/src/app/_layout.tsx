@@ -10,6 +10,7 @@ import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import { View } from "react-native";
 import { router, Stack, usePathname } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { messagesShown } from "../features/shell/messagesShown";
 import { WorkspaceProvider, useWorkspace } from "../features/shell/WorkspaceProvider";
 import { ActiveCall } from "../CallRuntime";
 import { IncomingCallHost } from "../features/calls/incoming/IncomingCallHost";
@@ -60,9 +61,10 @@ export default function Layout() {
 
 /** One message card for all pages (M2-T03). */
 function AppMessages({ scope, enabled, children }: { scope: string | null; enabled: boolean; children: ReactNode }) {
+  const shown = messagesShown(useWorkspace());
   // In the background and while the access is checked no message shows, and an old one goes away
   return (
-    <MessageProvider scope={enabled ? scope : null}>
+    <MessageProvider scope={shown ? scope : null}>
       <Feedback scope={scope} enabled={enabled}>{children}</Feedback>
       <CompanySwitched />
       <AccessChanged />

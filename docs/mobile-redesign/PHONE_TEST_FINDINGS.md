@@ -246,5 +246,12 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 182 Website, search at the top: it finds only tasks. The app also finds people, projects, chats and messages. Open.
 - 18:59 `auth/join` (harish@example.test, emulator): Assert that "You already have an account[.] Sign in to answer[.]" is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-185755-M13-T02-join-390`
 - 19:01 `auth/no-company` (harish@example.test, emulator): Assert that "Invitation declined" is visible... FAILED / Assertion is false: "Invitation declined" is visible. Run `20261226-185941-M13-T02-no-company-390`
-- 183 `auth/no-company`: after Decline the card is gone, but the message "Invitation declined" was not seen in 15 seconds. Cause open; record it on the new build.
+- 183 `auth/no-company`: a person without a company never saw a message ("Invitation declined"), because messages waited for the access check of a company. Repaired; needs the next build. The invitation itself was declined correctly.
 - 184 Website, expense tools: a chosen receipt or statement was thrown away, and its upload stopped, when the person looked at another tab. Repaired: only after 5 minutes. The confirmations before an export still have to be given again; that is on purpose.
+- 19:31 `help/browse` (founder, emulator): FAILED. Run `20261226-193112-M13-T02-browse-360-large`
+- 19:38 `help/browse` (founder, emulator): Scrolling DOWN until id: help-join-as-a-guest is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... FAILED / FAILED. Run `20261226-193413-M13-T02-browse-360-large`
+- 19:44 `help/browse` (founder): Tap on id: sign-in-password... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261226-194135-M13-T02-browse-360-large`
+- 19:48 `tasks/complete-reopen` (member): Assert that id: sign-in-submit is not visible... FAILED / Run sign-in-fresh.yaml when true is true... FAILED. Run `20261226-194420-M13-T02-complete-reopen-390`
+- 19:48 `auth/no-company` (harish@example.test, emulator): Assert that "Invitation declined" is visible... FAILED / Assertion is false: "Invitation declined" is visible. Run `20261226-194721-M13-T02-no-company-390`
+- Help center in the app, 26 December: `help/find-answer` and `help/browse` pass on the emulator (also without internet, and 360 wide with 200 % text) and on the Realme XT.
+- `tasks/complete-reopen` on the Realme XT: the member's password was changed by `account/change-password` before. Fresh data, then again.
