@@ -47,12 +47,17 @@ tags: [calls, now, android]
     id: call-camera
 - assertVisible:
     id: call-present
-- tapOn: 'Mic on[.] Turn microphone off'
+# The notice stays only for some seconds
+- tapOn:
+    text: 'Mic on[.] Turn microphone off'
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible: 'Your microphone is off[.] Aditi cannot hear you[.]'
     timeout: 5000
 - takeScreenshot: CallOne-mic-off
-- tapOn: Turn on
+- tapOn:
+    text: Turn on
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible: 'Mic on[.] Turn microphone off'
     timeout: 5000

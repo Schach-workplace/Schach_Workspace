@@ -48,11 +48,7 @@ tags: [calls, before-release, android]
           timeout: 20000
       - takeScreenshot: ChatOneInCall-move
       - tapOn: 'Move here, .*'
-      - runFlow:
-          when:
-            visible: 'While using the app'
-          commands:
-            - tapOn: 'While using the app'
+      - runFlow: ../subflows/allow-devices.yaml
       - extendedWaitUntil:
           visible: '[0-9]+:[0-9][0-9], 3 people'
           timeout: 30000

@@ -68,7 +68,11 @@ vi.mock("react-native", async () => {
     Modal: ({ visible, children }: { visible?: boolean; children?: ReactNode }) =>
       visible ? createElement("section", { role: "dialog" }, children) : null,
     Platform: { ...web.Platform, OS: "android" },
-    AccessibilityInfo: { addEventListener: () => ({ remove() {} }), isReduceMotionEnabled: async () => true },
+    AccessibilityInfo: {
+      addEventListener: () => ({ remove() {} }),
+      isReduceMotionEnabled: async () => true,
+      getRecommendedTimeoutMillis: async (time: number) => time,
+    },
   };
 });
 

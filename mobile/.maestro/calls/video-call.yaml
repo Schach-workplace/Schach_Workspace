@@ -22,14 +22,7 @@ tags: [calls, now, android]
     timeout: 20000
 - tapOn:
     id: chat-video-call
-- repeat:
-    times: 2
-    commands:
-      - runFlow:
-          when:
-            visible: 'While using the app'
-          commands:
-            - tapOn: 'While using the app'
+- runFlow: ../subflows/allow-devices.yaml
 - extendedWaitUntil:
     visible:
       id: call-ringing
@@ -44,14 +37,17 @@ tags: [calls, now, android]
     visible: 'Aditi Rao, .*camera on.*'
     timeout: 20000
 - takeScreenshot: VideoOne
+# A video never stands still, and the notice stays only for some seconds
 - tapOn:
     id: call-camera
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible: 'Your camera is off[.] Aditi sees your initials[.]'
     timeout: 5000
 - takeScreenshot: VideoMyCameraOff
 - tapOn:
     id: video-own
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible: 'Video on[.] Turn camera off'
     timeout: 10000
