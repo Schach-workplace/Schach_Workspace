@@ -168,7 +168,7 @@ it("puts the newest reaction on the tile of the person who sent it", async () =>
 it("tells a problem above the reactions, so that no button moves while the person taps", async () => {
   await show();
   env.request.mockImplementation(async (_path: string, method?: string) => {
-    if (method === "POST") throw Object.assign(new Error("x"), { code: "reaction_rate_limited", status: 429 });
+    if (method === "POST") throw new Error("Wait a few seconds.");
     return state;
   });
   await press("React: Applause");
