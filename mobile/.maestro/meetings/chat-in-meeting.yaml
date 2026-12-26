@@ -26,7 +26,12 @@ tags: [meetings, now, android]
       - tapOn:
           id: meeting-approve
           index: 0
-- tapOn: Close
+# A tap can come when the guest is in already and the sheet got smaller: then it closes the sheet
+- runFlow:
+    when:
+      visible: Close
+    commands:
+      - tapOn: Close
 - tapOn:
     id: meeting-chat
 - extendedWaitUntil:
