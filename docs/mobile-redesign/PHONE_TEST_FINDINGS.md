@@ -331,3 +331,6 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 23:39 `chat/viewer-read-only` (viewer, emulator): Long press on id: chat-message-.*... FAILED / Element not found: Id matching regex: chat-message-.*. Run `20261226-233833-M13-T02-viewer-read-only-390`
 - `tasks/log-time`, 23:36: a fault of the test. The time was stored once (2.5 hours, 23 December), but the test looked for title and detail of the message as one text. Corrected. Repeat.
 - PASS `meetings/viewer` (23:38).
+- 23:42 `meetings/new-one-to-one` (founder, emulator): Assert that ".*Join.*" is visible... FAILED / Assertion is false: ".*Join.*" is visible. Run `20261226-233948-M13-T02-new-one-to-one-390`
+- `meetings/new-one-to-one`, 23:41: a fault of the test. The meeting started, and the phone asked for the microphone. The test answers now. Repeat.
+- `chat/viewer-read-only`, 23:39: the app was right (read only, no calls), the group of the test had no message. One is there now. Repeat.

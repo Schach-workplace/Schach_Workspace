@@ -46,6 +46,8 @@ tags: [meetings, before-release, android]
     notVisible:
       id: new-meeting
     timeout: 20000
+# The page of the microphone and camera comes first, and the phone asks
+- runFlow: ../subflows/allow-devices.yaml
 - extendedWaitUntil:
     visible: '.*Join.*'
     timeout: 20000
