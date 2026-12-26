@@ -152,6 +152,12 @@ The test goes on when something fails. Every failure is written here first. Afte
 | 141 | `meetings/viewer` | The page says This meeting is not available. The test waits for the words not available any more | Test | Open: compare with the agreed wording, then correct the test |
 | 142 | `chat/viewer-read-only` | The chat of the viewer has no messages, so the test finds none to press | Test | Open: the test data need a message that the viewer may see |
 | 143 | `meetings/new-one-to-one` | The installed app is older than the one form (0104eff1) | Test | Waits for the next app build |
+| 144 | `tasks/create-lost-answer` | After one lost answer the app counts as offline (isOffline is true for off with server, after 3 s), so Try again says No internet although the phone is online. The task was saved once, no second one was made | App | Open: Try again must send when only the server gave no answer; check the other forms with isOffline too |
+| 145 | `people/person` | The message was saved (database), but hideKeyboard went back to the person page because no keyboard was open | Test | Open: remove hideKeyboard after sending, repeat |
+| 146 | `tasks/open-from-alert` | The sheet of the alert opened instead of the task. Probably the test pressed the three dots, whose label also holds the title | Test | Open: press the row itself, repeat |
+| 147 | `chat/list-states` | Nora has four channels in the test data, so No chats yet cannot show | Test | Open: use a person without chats |
+| 148 | `finance/bank` | The page opened the line Sample bank interest instead of NEFT travel desk Ahmedabad | Test | Open: cause not checked yet |
+| 149 | `chat/linked-work` | Pressing the second task in Tasks and projects did not open the task within 15 seconds | App | Open: cause not known, can be the app |
 
 ## New failures, not looked at yet
 
@@ -184,9 +190,10 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 14:37 `home/overview` (founder, emulator): Assert that "Needs attention" is visible... FAILED / Assertion is false: "Needs attention" is visible. Run `20261226-143528-M13-T02-overview-390`
 - 14:40 `reports/questions` (founder, emulator): Assert that id: task-overview is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-143801-M13-T02-questions-390`
 - 14:47 `tasks/create-approval` (founder, emulator): Assert that "Recurrence, Weekly.*" is visible... FAILED / Assertion is false: "Recurrence, Weekly.*" is visible. Run `20261226-144426-M13-T02-create-approval-390`
-- 14:49 `tasks/create-lost-answer` (founder, emulator): Assert that ".*Task created.*" is visible... FAILED / Assertion is false: ".*Task created.*" is visible. Run `20261226-144727-M13-T02-create-lost-answer-390`
 - 14:52 `tasks/links` (founder, emulator): Assert that id: task-links is visible... FAILED / Assertion is false: id: task-links is visible. Run `20261226-144953-M13-T02-links-390`
 - 14:58 `finance/read-receipt` (ananya, emulator): Assert that id: receipt-result is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-145455-M13-T02-read-receipt-390`
 - 15:00 `finance/duplicates` (finance, emulator): Assert that "Same vendor, amount and date[.].*" is visible... FAILED / Assertion is false: "Same vendor, amount and date[.].*" is visible. Run `20261226-145825-M13-T02-duplicates-390`
 - 15:02 `tasks/complete-reopen` (member, emulator): Assert that id: status-cancelled is visible... FAILED / Assertion is false: id: status-cancelled is visible. Run `20261226-150022-M13-T02-complete-reopen-390`
-- 15:41 `people/person` (founder, emulator): Assert that "${'.*' + QA_TEXT + '.*'}" is visible... FAILED / Assertion is false: ".*Hello 1798274854.*" is visible. Run `20261226-153915-M13-T02-person-390`
+- 15:50 `inbox/item-actions` (founder, emulator): Scrolling DOWN until "${QA_EXPENSE_TITLE + ", Until tomorrow, 9:00 am, .*"}" is visible with speed 40, visibility percentage 100%, timeout 40000 ms, with centering enabled... FAILED / Run flow when true is true... FAILED. Run `20261226-154743-M13-T02-item-actions-390`
+- 15:54 `meetings/no-internet` (kabir, emulator): Scrolling DOWN until id: meeting-answer-accepted is visible with speed 40, visibility percentage 100%, timeout 60000 ms, with centering enabled... FAILED / FAILED. Run `20261226-155232-M13-T02-no-internet-390`
+- 16:38 `home/home-large-text` (founder, emulator): Scrolling DOWN until id: home-join is visible with speed 40, visibility percentage 100%, timeout 40000 ms, with centering enabled... FAILED / FAILED. Run `20261226-163655-M13-T02-home-large-text-390-large`
