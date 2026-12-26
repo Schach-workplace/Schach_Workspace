@@ -52,13 +52,16 @@ export function TopBar({
   const titleStyle = beside || call ? text.cardTitle : large ? text.tabTitle : text.screenTitle;
   // Beside a picture or over a call the bar must stay low. The whole name stands in the details
   const mostLines = beside || call ? 2 : undefined;
+  // A task may have 200 letters: without an end they fill the whole page, and nothing of the task is left to see.
+  // Four large lines hold about as many words as the two lines of the normal size
+  const mostTitleLines = mostLines ?? 4;
   const words = (
     <>
       {before}
       <View style={styles.names}>
         <Text
           accessibilityRole="header"
-          numberOfLines={textSize.large ? mostLines : onTitle || call ? 1 : 2}
+          numberOfLines={textSize.large ? mostTitleLines : onTitle || call ? 1 : 2}
           // InboxLarge draws this title at 39, that is 1.5 times. It is larger than all other text also then.
           // In a chat three icons stand beside the name: larger than 1.5 a name such as "Phoenix" breaks in two
           maxFontSizeMultiplier={large || beside ? 1.5 : undefined} // check-ui-ok
