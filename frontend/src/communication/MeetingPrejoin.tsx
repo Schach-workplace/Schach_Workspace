@@ -30,6 +30,7 @@ import {
   terminalLobbyError,
   terminalLobbyText,
 } from '../../../shared/communication/meetingPrejoinLifecycle';
+import { canOfferHandoff } from '../../../shared/communication/callReconnect';
 import { businessAttemptGeneration } from '../../../shared/business/attempts';
 
 function errorText(e: unknown, fallback: string) {
@@ -45,6 +46,8 @@ export type MeetingJoin = {
   audioOnly: boolean;
   warning: string;
   startMuted?: boolean;
+  /** The person is in the meeting on another device and continues here. */
+  moveHere?: boolean;
 };
 
 export function MeetingPrejoin({
@@ -87,6 +90,7 @@ export function MeetingPrejoin({
   const [needsTest, setNeedsTest] = useState(false);
   const [asked, setAsked] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [elsewhere, setElsewhere] = useState(false);
   const entering = useRef(false);
   const asking = useRef(false);
   const active = useRef(true);
@@ -255,6 +259,7 @@ export function MeetingPrejoin({
               audioOnly: roomKind === 'audio' || !camera || !!check?.audioOnly,
               warning: check?.warning ?? '',
               ...(muted || check?.startMuted ? { startMuted: true } : {}),
+              ...(elsewhere ? { moveHere: true } : {}),
             },
             current,
           );
@@ -264,7 +269,13 @@ export function MeetingPrejoin({
           setAsked(false);
           const message = terminalLobbyError(e);
           if (message) stop(message);
-          else {
+          else if (e instanceof ApiError && canOfferHandoff(e.code) && !elsewhere) {
+            // Not an error: the devices are checked again, and the button moves the meeting.
+            setElsewhere(true);
+            setAttempt((n) => n + 1);
+            void load();
+          } else {
+            setElsewhere(false);
             setNeedsTest(true);
             setNotice(
               errorText(e, 'The meeting could not be joined. Test your devices again and retry.'),
@@ -290,6 +301,7 @@ export function MeetingPrejoin({
       withdrawal,
       muted,
       accessError,
+      elsewhere,
     ],
   );
 
@@ -506,7 +518,9 @@ export function MeetingPrejoin({
                 (accessError
                   ? 'Meeting access could not be checked.'
                   : you
-                    ? roomKind === 'audio' && you.state === 'none' && !lobby?.lobby.locked
+                    ? direct && elsewhere
+                      ? 'You are in this meeting on another device or in another tab.'
+                      : roomKind === 'audio' && you.state === 'none' && !lobby?.lobby.locked
                       ? 'Check your microphone, then join.'
                       : lobbyYouText(you, !!lobby?.lobby.locked)
                     : 'Checking meeting access…')}
@@ -534,7 +548,7 @@ export function MeetingPrejoin({
                 onClick={() => void (direct ? enter() : ask())}
               >
                 {direct
-                  ? 'Join now'
+                  ? elsewhere ? 'Move here' : 'Join now'
                   : you?.state === 'rejected' || you?.state === 'removed'
                     ? 'Ask again'
                     : 'Join meeting'}

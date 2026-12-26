@@ -311,6 +311,25 @@ it('invalidates a released preview after a failed start and retests before retry
   await waitFor(() => expect(joined).toHaveBeenCalledTimes(1));
 });
 
+it('offers to move the meeting here when the person is in it on another device', async () => {
+  request.mockImplementation(async (path: string) => (path.endsWith('/start') ? { callId: 'call-1' } : view('host')));
+  const onJoined = vi.fn().mockRejectedValueOnce(new ApiError('This call was answered on another of your devices.', 409, 'answered_elsewhere'));
+  const d = devices();
+  mount(d, onJoined);
+  const button = await screen.findByRole('button', { name: 'Join now' });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+  await screen.findByText('You are in this meeting on another device or in another tab.');
+  expect(screen.queryByRole('alert')).toBeNull();
+  const move = await screen.findByRole('button', { name: 'Move here' });
+  // The microphone and the camera are checked again without a press on Test again
+  await waitFor(() => expect((move as HTMLButtonElement).disabled).toBe(false));
+  expect(d.check).toHaveBeenCalledTimes(2);
+  fireEvent.click(move);
+  await waitFor(() => expect(onJoined).toHaveBeenCalledTimes(2));
+  expect(onJoined.mock.calls.map(([join]) => join.moveHere)).toEqual([undefined, true]);
+});
+
 it('uses an audio-only prejoin and carries muted entry into the call', async () => {
   request.mockImplementation(async (path: string) => path.endsWith('/start') ? { callId: 'call-1' } : view('host'));
   const d = devices();

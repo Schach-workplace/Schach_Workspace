@@ -98,6 +98,8 @@ const DO = {
     await button(/^join meeting$/i).click();
     // The check of microphone and camera comes first. Its button has the same name or "Join now" or "Ask to join"
     await page.getByRole("button", { name: /^(join now|join meeting|ask to join)$/i }).last().click();
+    // Somebody who was cut off a moment ago still has a place on the "other device"
+    await button(/^move here$/i).click({ timeout: 4000 }).catch(() => {});
     // Not inside yet when the host must let this person in
   },
   inside: async (seconds = "120") => button(/^leave meeting$/i).waitFor({ timeout: seconds * 1000 }),

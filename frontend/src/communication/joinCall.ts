@@ -20,6 +20,8 @@ export interface PlacedConnection extends CallConnection {
 }
 
 /**
+ * moveHere: the person is in the call on another device, or in a tab that was
+ * cut off, and chose to continue here.
  * extra: more fields of the main-room token request (T028 lifecycleReports).
  * The answer names the device it was issued to (deviceId, T033 renewals).
  */
@@ -29,9 +31,19 @@ export async function joinCall(
   callId: string,
   current?: () => boolean,
   extra?: Record<string, unknown>,
+  moveHere = false,
 ): Promise<PlacedConnection> {
   // Reuses this browser's registration.
   const deviceId = await registerWebDevice(userId);
+  // T033: the person's place moves from their other device to this one first.
+  // After that this browser joins like any other time, also a breakout room.
+  if (moveHere) {
+    if (current && !current()) throw new Error('The call is no longer open in this workspace.');
+    await request(`/calls/${encodeURIComponent(callId)}/handoff`, { deviceId, stage: true }).catch((error: unknown) => {
+      // The other place has ended meanwhile, so nothing is in the way.
+      if ((error as { code?: string } | null)?.code !== 'handoff_unavailable') throw error;
+    });
+  }
   let view: BreakoutView | null = null;
   const { connection, place } = await joinCallPlace<CallConnection>({
     current,

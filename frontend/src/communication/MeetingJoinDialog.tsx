@@ -97,14 +97,14 @@ export function MeetingJoinDialog({
     if (prejoinDismiss.current) prejoinDismiss.current();
     else onClose();
   }
-  async function join({ callId, audioOnly, warning, startMuted }: MeetingJoin, prejoinCurrent: () => boolean) {
+  async function join({ callId, audioOnly, warning, startMuted, moveHere }: MeetingJoin, prejoinCurrent: () => boolean) {
     const current = () => live.current && scopeRef.current === scope && prejoinCurrent();
     if (!current()) return false;
     if (hostRef.current?.active) throw new Error('Leave your current call before joining another meeting.');
     const granted = await consent(callId, () => {
       if (!current()) throw new Error('The meeting is no longer open in this workspace.');
       if (hostRef.current?.active) throw new Error('Leave your current call before joining another meeting.');
-      return joinCall(request, userId, callId, current, lifecycleReports);
+      return joinCall(request, userId, callId, current, lifecycleReports, moveHere);
     }, current);
     if (!current()) return false;
     const next = { ...granted, prejoin: { audioOnly, warning, ...(startMuted ? { startMuted: true } : {}) } };

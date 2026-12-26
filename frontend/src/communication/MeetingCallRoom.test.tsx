@@ -103,6 +103,19 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('moves the place of another device here before it joins, and joins also when that place is gone', async () => {
+  const extra = { lifecycleReports: true };
+  const join = () => joinCall(request, 'me', 'c1', undefined, extra, true);
+  answers['/calls/c1/handoff'] = () => ({});
+  expect(await join()).toMatchObject({ token: 'main-jwt', deviceId: 'device-1' });
+  expect(sent[0]).toEqual({ path: '/calls/c1/handoff', body: { deviceId: 'device-1', stage: true } });
+  expect(sent[1].path).toBe('/calls/c1/token');
+  answers['/calls/c1/handoff'] = () => { throw Object.assign(new Error('gone'), { code: 'handoff_unavailable' }); };
+  expect(await join()).toMatchObject({ token: 'main-jwt' });
+  answers['/calls/c1/handoff'] = () => { throw Object.assign(new Error('refused'), { code: 'forbidden' }); };
+  await expect(join()).rejects.toThrow('refused');
+});
+
 it('moves with the host’s decision, stays muted, and comes back', async () => {
   const onClose = await start();
   expect(sent[0]).toEqual({ path: '/calls/c1/token', body: { deviceId: 'device-1', breakouts: true } });
