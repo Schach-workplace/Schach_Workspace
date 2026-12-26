@@ -60,6 +60,7 @@ vi.mock("./features/calls/one/startCall", () => ({ startCallWithCard: vi.fn() })
 vi.mock("./features/calls/incoming/ConsentSheet", () => ({ ConsentSheet: () => null }));
 vi.mock("./features/calls/incoming/IncomingCallHost", () => ({ IncomingCallHost: () => null }));
 vi.mock("./reportClient", () => ({ initializeReportTemps: async () => {} }));
+vi.mock("expo-linking", () => ({ getLinkingURL: () => null, clearInitialURL: () => {} }));
 vi.mock("expo-font", () => ({ useFonts: () => env.fonts }));
 vi.mock("expo-splash-screen", () => ({ preventAutoHideAsync: async () => true, hide: env.hideSplash }));
 vi.mock("@expo-google-fonts/atkinson-hyperlegible-next/400Regular", () => ({ AtkinsonHyperlegibleNext_400Regular: 1 }));

@@ -17,6 +17,7 @@ import { IncomingCallHost } from "../features/calls/incoming/IncomingCallHost";
 import NativeCallHost from "../callsNative/NativeCallHost";
 import IosCallKitHost from "../callsNative/IosCallKitHost";
 import { client } from "../client";
+import { useLateLink } from "../lateLink";
 import { FirstPasswordScreen } from "../features/auth/FirstPasswordScreen";
 import { homePieces } from "../features/home/homeParts";
 import { AskAlertsSheet } from "../features/notifications/AskAlertsSheet";
@@ -150,6 +151,7 @@ function Opening({ children }: { children: ReactNode }) {
 function WorkspaceRoutes() {
   useRememberOpened();
   useOpenChat();
+  useLateLink();
   const { session, foreground, company, policyEpoch, reloadSession } = useWorkspace();
   const locked = !!session?.passwordChangeRequired;
   const scope = session ? JSON.stringify([session.user.id, company, policyEpoch]) : null;
