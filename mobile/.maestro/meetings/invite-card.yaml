@@ -21,6 +21,7 @@ tags: [meetings, before-release, android]
 - takeScreenshot: ChatMeetingCard
 - tapOn:
     id: meeting-card-join
+- runFlow: ../subflows/allow-devices.yaml
 - extendedWaitUntil:
     visible: '(Ready to join|Join|Join now).*'
     timeout: 20000

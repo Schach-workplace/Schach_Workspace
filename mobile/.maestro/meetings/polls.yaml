@@ -33,7 +33,7 @@ tags: [meetings, now, android]
 - tapOn: # one after the other without looking in between, or they are too slow for the limit
     text: 'React: Applause'
     repeat: 14
-    delay: 60
+    delay: 450 # the app ignores a second tap within 400 milliseconds
     retryTapIfNoChange: false
     waitToSettleTimeoutMs: 100
 - extendedWaitUntil:
