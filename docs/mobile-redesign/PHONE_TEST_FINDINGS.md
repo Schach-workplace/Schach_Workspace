@@ -328,3 +328,6 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 188 explained: **a letter could get lost in the chat and in the polls of a meeting.** The pages of a call are drawn one step after their owner, and the old text came back over the new letter. Repaired: `useOwnText.ts`. Needs the next app version, then fast typing 10 times.
 - 186 again (23:30) and explained: a link that comes while the app starts was dropped by React Native. Repaired: `mobile/src/lateLink.ts` hands it over once after the start. Needs the next app version, then `chat/two-people`.
 - PASS `calls/incoming` (23:27, old version), `chat/list-states`, `auth/no-company`.
+- 23:39 `chat/viewer-read-only` (viewer, emulator): Long press on id: chat-message-.*... FAILED / Element not found: Id matching regex: chat-message-.*. Run `20261226-233833-M13-T02-viewer-read-only-390`
+- `tasks/log-time`, 23:36: a fault of the test. The time was stored once (2.5 hours, 23 December), but the test looked for title and detail of the message as one text. Corrected. Repeat.
+- PASS `meetings/viewer` (23:38).

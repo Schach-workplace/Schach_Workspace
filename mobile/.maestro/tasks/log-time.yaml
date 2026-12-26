@@ -68,7 +68,8 @@ onFlowComplete:
     id: log-time-save
     waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
-    visible: 'Time saved.*2.5 hours.*'
+    # Title and detail of a message are two texts
+    visible: '2[.]5 hours on .*'
     timeout: 15000
 - takeScreenshot: MsgTime
 
@@ -112,7 +113,7 @@ onFlowComplete:
     id: log-time-save
     waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
-    visible: 'Time saved.*1 hour.*'
+    visible: '1 hour today[.]'
     timeout: 60000
 - scrollUntilVisible:
     element:
