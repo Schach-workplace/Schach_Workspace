@@ -108,7 +108,9 @@ try {
 
     Write-Host '3/3 Build (the first time takes long)'
     Set-Location android
-    & .\gradlew.bat "app:assemble$kind" -x lintVitalRelease --init-script "$PSScriptRoot\qa-build.init.gradle" "-PreactNativeArchitectures=$processor" --max-workers=4 --build-cache --console=plain
+    # People send this file to each other: with packed libraries it is about 25 MB smaller
+    $packed = $(if ($Staging) { 'true' } else { 'false' })
+    & .\gradlew.bat "app:assemble$kind" "-Pexpo.useLegacyPackaging=$packed" -x lintVitalRelease --init-script "$PSScriptRoot\qa-build.init.gradle" "-PreactNativeArchitectures=$processor" --max-workers=4 --build-cache --console=plain
     if ($LASTEXITCODE -ne 0) { Stop-Build 'the build failed, see the lines above' }
 }
 finally { Pop-Location }
