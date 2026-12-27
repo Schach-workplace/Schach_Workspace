@@ -107,8 +107,8 @@ export function registerMeetingRecapCases(it: any, expect: any, m: MeetingRecap)
 
   it("keeps no text of a stale, discarded or unknown recap", () => {
     const many = m.startReview(m.parseRecap(recapDraftAnswer({ draft: { ...recapDraftAnswer().recap.draft, actionItems: [] } }))!);
-    many.recipientIds = Array.from({ length: 201 }, (_, i) => "p" + i);
-    expect(m.reviewProblems(many)).toEqual(["Share with at most 200 people."]);
+    many.recipientIds = Array.from({ length: 501 }, (_, i) => "p" + i);
+    expect(m.reviewProblems(many)).toEqual(["Share with at most 500 people."]);
     for (const state of ["stale", "discarded", "somethingNew"]) {
       const recap = m.parseRecap({ recap: { ...recapApprovedAnswer().recap, ...recapDraftAnswer().recap, state, staleReason: "source_corrected", tasks: [{ state: "available", id: "t", title: "Kept task", status: "todo" }] } })!;
       expect(recap.state).toBe(state === "discarded" ? "discarded" : "stale");

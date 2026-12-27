@@ -146,7 +146,7 @@ func TestCallCapacityCountsMeetingGuests(t *testing.T) {
 
 // T038 x T041: the lobby never admits more people than the call can hold, so
 // people are refused in the lobby and not after admission. The meeting's own
-// limit (default 100) applies when it is the lower one.
+// limit (default 500) applies when it is the lower one.
 func TestMeetingLobbyFollowsTheCallCap(t *testing.T) {
 	f := newGuestFixture(t)
 	f.startCall()

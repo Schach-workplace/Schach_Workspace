@@ -134,6 +134,9 @@ var OnlineConstraints = []OnlineConstraint{
 	// Migration 127 lets a repeating task have a time of day: the deadline rule
 	// of migration 5 without its last condition.
 	{127, "tasks", "task_deadline_tuple"},
+	{129, "connect_meeting_lobbies", "connect_meeting_lobbies_capacity_check"},
+	{129, "connect_meeting_guest_links", "connect_meeting_guest_links_max_uses_check"},
+	{129, "connect_company_policies", "connect_company_policies_guest_link_max_uses_check"},
 }
 
 // OnlineConstraintState reports, per OnlineConstraints name, whether the

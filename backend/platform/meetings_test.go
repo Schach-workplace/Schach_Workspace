@@ -188,7 +188,7 @@ func TestMeetingAccessAndValidation(t *testing.T) {
 		"rule on one_time":   {"recurrence": map[string]any{"frequency": "daily", "interval": 1, "count": 2}},
 		"title":              {"title": "  "},
 		"instant with start": {"kind": "instant", "callKind": "video"},
-		"too many invitees":  {"inviteeIds": make([]string, 101)},
+		"too many invitees":  {"inviteeIds": make([]string, maxMeetingInvitees+1)},
 	} {
 		if st, b, _ := req(t, f.s, "POST", f.root+"/meetings", f.body(extra), f.ownerC); st != 422 && st != 503 {
 			t.Errorf("%s: %d %v", name, st, b)

@@ -552,8 +552,8 @@ func TestMeetingSeatReservationIsAtomic(t *testing.T) {
 		t.Fatal("host locked out by a full meeting", st)
 	}
 	// A seat frees when someone leaves; the capacity can be raised, not
-	// below 2 or above 150.
-	for _, bad := range []any{1, 151} {
+	// below 2 or above 500.
+	for _, bad := range []any{1, 501} {
 		if st, _, _ := req(t, f.s, "POST", f.lobbyPath()+"/settings", map[string]any{"occurrenceId": f.occurrence, "capacity": bad}, f.ownerC); st != 422 {
 			t.Fatalf("capacity %v: %d", bad, st)
 		}

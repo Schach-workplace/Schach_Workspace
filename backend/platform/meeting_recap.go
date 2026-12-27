@@ -1015,7 +1015,7 @@ func (s *Server) recapCheck(tx *gorm.DB, a *access, rc *recapScope, recap Connec
 	}
 	v.IntelligenceBasis.operation = meetingRecapOperation
 	if len(v.Summary) == 0 || len(v.Summary) > maxRecapSummary || len(v.Items) > maxRecapItems || len(v.RecipientIDs) > maxRecapReceivers {
-		return nil, nil, invalid("A recap needs 1 to 40 summary points, and has at most 40 action items and 200 recipients.")
+		return nil, nil, invalid("A recap needs 1 to 40 summary points, and has at most 40 action items and 500 recipients.")
 	}
 	for i := range v.Summary {
 		v.Summary[i].Text = strings.TrimSpace(v.Summary[i].Text)

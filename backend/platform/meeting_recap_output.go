@@ -27,7 +27,7 @@ const (
 	maxRecapTitle     = 240
 	maxRecapLine      = 2000
 	maxRecapItemText  = 4000
-	maxRecapReceivers = 200
+	maxRecapReceivers = 500 // everybody of the largest meeting
 )
 
 // IntelligenceRecapItem is one suggested action. It has no owner field.

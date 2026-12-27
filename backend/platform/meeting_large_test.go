@@ -192,15 +192,16 @@ func TestLargeMeetingFiveHundredAndNotOneMore(t *testing.T) {
 	f := newModerationFixture(t)
 	f.join(f.ownerC)
 	now := time.Now().UTC()
-	users, seats, entries, people := []User{}, []CommunicationCallParticipant{}, []ConnectMeetingLobbyEntry{}, []ConnectMeetingParticipant{}
+	users, members, seats, entries, people := []User{}, []Membership{}, []CommunicationCallParticipant{}, []ConnectMeetingLobbyEntry{}, []ConnectMeetingParticipant{}
 	for i := range 498 {
 		id := fmt.Sprintf("u-many-%03d", i)
 		users = append(users, User{ID: id, Name: fmt.Sprintf("Person %03d", i), Email: id + "@example.com"})
+		members = append(members, Membership{ID: newID("mem"), CompanyID: f.cid, UserID: id, EmployeeID: id, Role: "member", Active: true, Version: 1, AccessEpoch: 1})
 		seats = append(seats, CommunicationCallParticipant{CallID: f.call, UserID: id, CompanyID: f.cid, ConversationID: f.room, Version: 1, DeviceID: "d-" + id, State: participantMediaActive, CreatedAt: now, UpdatedAt: now})
 		entries = append(entries, ConnectMeetingLobbyEntry{ID: newID("mlbe"), CompanyID: f.cid, MeetingID: f.meeting, OccurrenceID: f.occurrence, ConversationID: f.room, UserID: id, State: lobbyAdmitted, Version: 1, CreatedAt: now})
 		people = append(people, ConnectMeetingParticipant{OccurrenceID: f.occurrence, PrincipalID: id, CompanyID: f.cid, MeetingID: f.meeting, ConversationID: f.room, PrincipalKind: principalMember, Role: meetingRoleParticipant, CallID: f.call, JoinedAt: &now, InCallAt: &now, Version: 1, UpdatedAt: now})
 	}
-	for _, rows := range []any{&users, &seats, &entries, &people} {
+	for _, rows := range []any{&users, &members, &seats, &entries, &people} {
 		if e := f.s.db.Session(&gorm.Session{SkipHooks: true}).CreateInBatches(rows, 40).Error; e != nil {
 			t.Fatal(e)
 		}

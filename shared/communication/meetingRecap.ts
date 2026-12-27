@@ -103,7 +103,7 @@ export interface RecapReview {
   recipientIds: string[];
 }
 
-export const MAX_RECAP_RECIPIENTS = 200;
+export const MAX_RECAP_RECIPIENTS = 500;
 const DEFAULT_LIMITS: RecapLimits = { segments: 200, characters: 19000, bytes: 60000 };
 export const RECAP_POLL_MS = 3000;
 
