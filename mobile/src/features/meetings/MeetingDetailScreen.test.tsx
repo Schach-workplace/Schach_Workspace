@@ -341,6 +341,8 @@ describe("the state of the meeting", () => {
     meeting = { ...base, occurrences: [date("o1", "2026-12-23")] };
     await show();
     expect(guests()).not.toBeNull();
+    await act(async () => guests()!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(opened()).toBe("guests");
     await act(async () => root.render(null));
     meeting = { ...base, state: "cancelled" };
     await show();

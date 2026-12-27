@@ -185,14 +185,6 @@ tags: [guests, meetings, before-release, android]
     timeout: 5000
 - tapOn:
     id: meeting-guests
-# A tap on a page that still moves is lost
-- runFlow:
-    when:
-      visible:
-        id: meeting-guests
-    commands:
-      - tapOn:
-          id: meeting-guests
 - extendedWaitUntil:
     visible: '${QA_GUEST_NO + ", guest, Not let in.*"}'
     timeout: 15000

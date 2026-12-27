@@ -233,6 +233,8 @@ function MeetingPage({ page, view, meeting, date, now, otherDate, initialPanel, 
   const isHost = meeting.organizerId === me;
   const recurring = meeting.kind === "recurring";
   const canManage = meeting.canManage && !cancelled && !ended;
+  // After the end the list still says who came, was not let in or was removed
+  const seesGuests = canManage || (ended && !cancelled && (isHost || meeting.canManage));
   const callKind = date.callKind ?? meeting.callKind;
   const when = spanWords(date, zone, now);
   const answer = date.response ?? "needs_action";
@@ -496,8 +498,7 @@ function MeetingPage({ page, view, meeting, date, now, otherDate, initialPanel, 
         })}
       </View>
       {recurring && !date.answers ? <Text style={styles.under}>Answers for the whole series.</Text> : null}
-      {/* After the end the list still says who came, was not let in or was removed */}
-      {canManage || (ended && !cancelled && (isHost || meeting.canManage)) ? (
+      {seesGuests ? (
         <View style={styles.guests}>
           <ListRow
             first
@@ -610,7 +611,7 @@ function MeetingPage({ page, view, meeting, date, now, otherDate, initialPanel, 
           onClose={close}
         />
       ) : null}
-      {sheet === "guests" && canManage ? (
+      {sheet === "guests" && seesGuests ? (
         <GuestListSheet company={company} meetingId={meeting.id} occurrenceId={date.id} onClose={close} />
       ) : null}
 
