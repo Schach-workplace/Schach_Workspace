@@ -1,0 +1,38 @@
+# E2E-GUEST-06, short part: after the end of a meeting its host still reads who came and who did not.
+# Needs QA_EMAIL (the host), QA_PASSWORD, QA_COMPANY, QA_MEETING and QA_DATE (a date that is over), and three guests of
+# that date: QA_GUEST (was removed), QA_GUEST_NO (was not let in) and QA_GUEST_LEFT (left).
+appId: ${QA_APP_ID}
+name: The guest list after a meeting
+tags: [guests, meetings, before-release, android]
+---
+- assertTrue:
+    condition: '${typeof QA_COMPANY === "string" && typeof QA_MEETING === "string" && typeof QA_DATE === "string" && typeof QA_GUEST === "string" && typeof QA_GUEST_NO === "string" && typeof QA_GUEST_LEFT === "string"}'
+    label: The values of the test data are set
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "meeting/" + encodeURIComponent(QA_MEETING) + "?company=" + encodeURIComponent(QA_COMPANY) + "&occurrence=" + encodeURIComponent(QA_DATE)}'
+- extendedWaitUntil:
+    visible: 'This meeting is over.*'
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: meeting-guests
+    direction: DOWN
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn:
+    id: meeting-guests
+- extendedWaitUntil:
+    visible: '${QA_GUEST_NO + ", guest, Not let in.*"}'
+    timeout: 15000
+- assertVisible: '${QA_GUEST + ", guest, Removed.*"}'
+- assertVisible: '${QA_GUEST_LEFT + ", guest, Left.*"}'
+- assertNotVisible: '.*, guest, (Waiting to join|In the meeting).*'
+- assertNotVisible: 'Reject .*|Remove .*|Approve .*'
+- takeScreenshot: Guest-list
+- tapOn: Close
+- extendedWaitUntil:
+    visible:
+      id: meeting-guests
+    timeout: 10000
