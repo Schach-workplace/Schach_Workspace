@@ -68,9 +68,13 @@ export function CallShareControl({
     const unpublished = (publication: { source?: string } | undefined) => {
       if (publication?.source === 'screen_share') controller.ended('system');
     };
+    // A connection that is built again comes back without the screen, also when the sharing had only begun.
+    const cut = () => controller.ended('system');
     room.on(DEVICE_ROOM_EVENTS.LocalTrackUnpublished, unpublished);
+    room.on(DEVICE_ROOM_EVENTS.Disconnected, cut);
     return () => {
       room.off(DEVICE_ROOM_EVENTS.LocalTrackUnpublished, unpublished);
+      room.off(DEVICE_ROOM_EVENTS.Disconnected, cut);
       // Leaving the call (or the company) ends the share.
       void controller.revoke();
     };

@@ -182,6 +182,8 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
       CALL_ROOM_EVENTS.Connected,
       () => {
         if (state.failure) return;
+        // Also after LiveKit gave up and the call joined again: then no "reconnected" comes
+        state.reconnecting = false;
         markConnected();
         emit();
       },

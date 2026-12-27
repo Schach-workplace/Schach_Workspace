@@ -113,6 +113,18 @@ it("stops from the notice of the phone, and says when the phone itself ended it"
   expect(share.state).toEqual({ status: "idle", notice: SHARE_NOTICES.ended });
 });
 
+it("says so when the connection breaks while the sharing starts, and can be tried again", async () => {
+  await show();
+  // LiveKit never answers this one: the connection was built again without the screen
+  env.setScreen.mockImplementationOnce(() => new Promise<void>(() => {}));
+  await act(async () => void share.controller.start());
+  expect(share.state.status).toBe("requesting");
+  await act(async () => env.room.get("disconnected")?.());
+  expect(share.state).toEqual({ status: "idle", notice: SHARE_NOTICES.ended });
+  await act(async () => share.controller.start());
+  expect(share.state.status).toBe("sharing");
+});
+
 it("has no button without the right, and takes a running share back with the right", async () => {
   await show();
   await act(async () => share.controller.start());

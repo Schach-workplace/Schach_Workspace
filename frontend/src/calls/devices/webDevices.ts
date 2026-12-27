@@ -15,6 +15,7 @@ export const DEVICE_ROOM_EVENTS = {
   MediaDevicesError: 'mediaDevicesError',
   LocalTrackPublished: 'localTrackPublished',
   LocalTrackUnpublished: 'localTrackUnpublished',
+  Disconnected: 'disconnected',
 } as const;
 
 export const WEB_DEVICE_STORAGE_KEY = 'schach.workspace.callDevices';

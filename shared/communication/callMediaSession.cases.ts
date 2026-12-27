@@ -282,6 +282,16 @@ export function registerCallMediaSessionCases(
     expect(again.camera.calls).toEqual([]);
   });
 
+  it("no longer says reconnecting when a new connection of the same room is up", () => {
+    const t = setup("video");
+    t.room.emit(CALL_ROOM_EVENTS.Connected);
+    t.room.emit(CALL_ROOM_EVENTS.Reconnecting);
+    expect(t.last()).toMatchObject({ reconnecting: true });
+    // LiveKit gave up, and the call joined again with a new grant: there is no "reconnected"
+    t.room.emit(CALL_ROOM_EVENTS.Connected);
+    expect(t.last()).toMatchObject({ connected: true, reconnecting: false });
+  });
+
   it("mounts a session for a monitor and releases it on cleanup", () => {
     const fake = fakeRoom();
     const control: { current?: any } = {};

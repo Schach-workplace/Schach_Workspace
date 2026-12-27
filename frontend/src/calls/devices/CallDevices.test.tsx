@@ -231,6 +231,18 @@ it('publishes nothing when the picker is refused, and stops a share under the pe
   expect(screen.getByText('Screen sharing stopped.')).toBeTruthy();
 });
 
+it('can share again when the connection broke while the sharing had only begun', async () => {
+  const share = env.room.localParticipant.setScreenShareEnabled;
+  share.mockImplementationOnce(() => new Promise(() => {}));
+  render(<CallShareControl kind="video" connected />);
+  fireEvent.click(screen.getByRole('button', { name: 'Share screen' }));
+  await screen.findByRole('button', { name: 'Choose what to share…' });
+  act(() => env.room.emit('disconnected'));
+  expect(screen.getByText('Screen sharing stopped.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Share screen' }));
+  await screen.findByRole('status');
+});
+
 it('ends a share when the call disconnects or the view goes away', async () => {
   const share = env.room.localParticipant.setScreenShareEnabled;
   const { rerender, unmount } = render(<CallShareControl kind="video" connected />);

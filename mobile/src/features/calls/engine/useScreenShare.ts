@@ -147,7 +147,10 @@ export function useScreenShare({ kind, publish, connected }: ScreenShareOptions)
     const unpublished = (publication: { source?: string } | undefined) => {
       if (publication?.source === Track.Source.ScreenShare) controller.ended("system");
     };
+    // A connection that is built again comes back without the screen, also when the sharing had only begun
+    const cut = () => controller.ended("system");
     room?.on?.("localTrackUnpublished", unpublished);
+    room?.on?.("disconnected", cut);
     const offStop = onCallMediaEvent("onShareStopRequested", () => void controller.stop());
     const offBroadcast = onCallMediaEvent("onBroadcast", (event: { state?: string }) => {
       if (event?.state === "started") broadcast.current?.resolve();
@@ -161,6 +164,7 @@ export function useScreenShare({ kind, publish, connected }: ScreenShareOptions)
     });
     return () => {
       room?.off?.("localTrackUnpublished", unpublished);
+      room?.off?.("disconnected", cut);
       offStop();
       offBroadcast();
       // A picker still open: no 60 s timer left behind, nothing published later.
