@@ -161,6 +161,7 @@ func TestHoldWinsAgainstConcurrentPurge(t *testing.T) {
 	for _, scope := range []string{"company", "room"} {
 		t.Run(scope+" hold first", func(t *testing.T) {
 			f := newRetentionFixture(t)
+			f.s.opts.MessageRetentionDays = 365 // a deployment that does not keep messages forever
 			room := f.room("group")
 			id := f.aged(room, "m", "m", 400)
 			done := time.Now().UTC().AddDate(0, 0, -100)
@@ -227,6 +228,7 @@ func TestHoldWinsAgainstConcurrentPurge(t *testing.T) {
 		// disappears after the hold has answered.
 		t.Run(scope+" purge first", func(t *testing.T) {
 			f := newRetentionFixture(t)
+			f.s.opts.MessageRetentionDays = 365 // a deployment that does not keep messages forever
 			room := f.room("group")
 			id := f.aged(room, "m", "m", 400)
 			inside, proceed := make(chan struct{}), make(chan struct{})
@@ -241,7 +243,11 @@ func TestHoldWinsAgainstConcurrentPurge(t *testing.T) {
 				_, e := f.s.purgeRetentionItem(t.Context(), src, retentionItem{ID: id, CompanyID: f.cid, ConversationID: room}, time.Now())
 				purge <- e
 			}()
-			<-inside
+			select {
+			case <-inside:
+			case e := <-purge:
+				t.Fatalf("the purge ended without purging: %v", e)
+			}
 			body := map[string]any{"reason": "x"}
 			if scope == "room" {
 				body["conversationId"] = room
