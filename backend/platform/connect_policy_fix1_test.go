@@ -132,6 +132,7 @@ func TestHoldReleaseConfirmationIsBound(t *testing.T) {
 // I1: with overlapping holds the preview says what still protects content.
 func TestOverlappingHoldsAreNamed(t *testing.T) {
 	f := newRetentionFixture(t)
+	f.s.opts.MessageRetentionDays = 365 // a deployment that does not keep messages forever
 	room := f.room("group")
 	f.aged(room, "m", "m", 400)
 	place := func(body map[string]any) string {

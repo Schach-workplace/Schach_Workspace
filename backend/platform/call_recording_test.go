@@ -1219,7 +1219,9 @@ func TestMigration96ConstraintsAndDownUp(t *testing.T) {
 	up, _ := os.ReadFile("../migrations/96_call_recordings.up.sql")
 	noticeDown, _ := os.ReadFile("../migrations/110_meeting_recording_notice.down.sql")
 	noticeUp, _ := os.ReadFile("../migrations/110_meeting_recording_notice.up.sql")
-	for _, sql := range [][]byte{noticeDown, down, up, down, up, noticeUp} {
+	expiryDown, _ := os.ReadFile("../migrations/128_recording_expiry_notice.down.sql")
+	expiryUp, _ := os.ReadFile("../migrations/128_recording_expiry_notice.up.sql")
+	for _, sql := range [][]byte{expiryDown, noticeDown, down, up, down, up, noticeUp, expiryUp} {
 		if e := f.s.db.Exec(string(sql)).Error; e != nil {
 			t.Fatal(e)
 		}

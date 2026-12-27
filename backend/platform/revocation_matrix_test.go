@@ -348,6 +348,7 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	s.opts.MediaStore, s.opts.MediaScanner = files, cleanTestScanner{}
 	// T047: small parts so the actor's pending upload spans two of them.
 	s.opts.MediaPartBytes = 16
+	s.opts.MessageRetentionDays = 365 // so that retention_write lengthens; a shorter time needs a confirmation
 	f.push = &matrixPush{}
 	s.opts.PushSender = f.push
 	s.useRealtime(options)
