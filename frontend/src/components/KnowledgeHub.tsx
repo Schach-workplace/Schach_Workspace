@@ -680,7 +680,7 @@ function Review({
           size="workspace"
           className="button button-primary"
           disabled={
-            action.busy || (!confirmed && !action.attempt) || shown.reason.trim().length < 10
+            action.busy || (!confirmed && !action.attempt) || !shown.reason.trim()
           }
         >
           {action.attempt ? 'Retry original review' : 'Submit independent review'}

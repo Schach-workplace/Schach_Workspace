@@ -241,7 +241,7 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 177 Possible security gap: "Registered devices" / "My devices" shows phones, and only browsers that joined a call. Another signed-in browser cannot be seen or signed out there (changing the password does it). Open, important.
 - 178 Server, iPhone calls (`call_voip.go`): switching off "Messages" seems to stop calls from ringing too. Look at it with the iPhone build. Open.
 - 179 Website, task: "Load latest version" throws typed changes away without a question. Repaired 27 December: it asks first (task).
-- 180 Website, guide review: it needs 10 letters of reason; the server and the app take any reason. Open, small.
+- 180 Website, guide review: it needs 10 letters of reason; the server and the app take any reason. Repaired 27 December: any reason is enough.
 - 181 Names: "Workspace" on the website and "Workplace" in the app; Snooze / Remind me later, Void / Cancelled, Changes requested / Rejected, Local assistance / AI help, Audit exports / Activity record. One word for one thing would help. The owner decides.
 - 182 Website, search at the top: it finds only tasks. The app also finds people, projects, chats and messages. Open.
 - 18:59 `auth/join` (harish@example.test, emulator): Assert that "You already have an account[.] Sign in to answer[.]" is visible... FAILED / Run flow when true is true... FAILED. Run `20261226-185755-M13-T02-join-390`
