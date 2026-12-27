@@ -37,9 +37,12 @@ import { demoPassword, FOLDER, readJson } from "./seed/store.mjs";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
 
-/** The beep of the browser is too short to count as speaking. This sound has syllables, as a voice has. */
+/**
+ * The beep of the browser is too short to count as speaking. This sound has syllables, as a voice has, and a pause of
+ * 1.5 seconds in every five: the media server tells only changes, so nobody who comes later hears of a voice that never stops.
+ */
 function talkFile() {
-  const file = path.join(tmpdir(), "workplace-e2e-talk.wav");
+  const file = path.join(tmpdir(), "workplace-e2e-talk-2.wav");
   if (fs.existsSync(file)) return file;
   const rate = 48000;
   const count = rate * 10;
@@ -54,7 +57,7 @@ function talkFile() {
     phase += (2 * Math.PI * (140 + 25 * Math.sin(2 * Math.PI * 0.7 * time))) / rate;
     let wave = 0;
     for (let tone = 1; tone <= 14; tone++) wave += Math.sin(phase * tone) / tone;
-    const syllable = 0.25 + 0.75 * Math.sin(Math.PI * 4 * time) ** 2;
+    const syllable = time % 5 < 3.5 ? 0.25 + 0.75 * Math.sin(Math.PI * 4 * time) ** 2 : 0;
     data.writeInt16LE(Math.round(9000 * wave * syllable), 44 + at * 2);
   }
   fs.writeFileSync(file, data);
