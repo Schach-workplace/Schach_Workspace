@@ -11,10 +11,13 @@
 # The app id is com.schachengineers.workspace.qa, so the real app on the phone stays as it is.
 # The server address in the build is the fault switch on this computer (adb reverse), never the real server.
 # Exit codes: 0 fine, 1 stopped. Windows PowerShell 5.1, ASCII only.
-param([switch]$CopyOnly, [switch]$FromCommit, [switch]$Standalone, [switch]$Release, [switch]$Emulator, [string]$Staging)
+param([switch]$CopyOnly, [switch]$FromCommit, [switch]$Standalone, [switch]$Release, [switch]$Emulator, [string]$Staging, [int]$Live)
 # -Staging https://address: the app for the phones of the team, for the test server at that address. Own app id
 # (com.schachengineers.workspace.staging), HTTPS only. mobile\src\stagingOrigin.js refuses the real server.
-if ($Staging) { $Release = $true }
+# -Live 5: the app for the live server with the real app id and this version code, which must be higher than the one that
+# people have. The file is NOT ready to share: sign it with the key of the live app first (docs/deploy/PRODUCTION_RELEASE.md).
+if ($Staging -and $Live) { Write-Host 'STOPPED: choose -Staging or -Live'; exit 1 }
+if ($Staging -or $Live) { $Release = $true }
 if ($Release) { $Standalone = $true }
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'tools.ps1')
@@ -64,6 +67,18 @@ if ($Staging) {
     $env:TEMP = $own
     $env:TMP = $own
 }
+elseif ($Live) {
+    if (-not $env:GOOGLE_SERVICES_JSON) { Stop-Build 'GOOGLE_SERVICES_JSON is missing, so no phone would get a notification' }
+    $env:EXPO_PUBLIC_STAGING_BUILD = $null
+    $env:EXPO_PUBLIC_STAGING_SERVER_URL = $null
+    $env:EXPO_PUBLIC_QA_BUILD = $null
+    $env:EXPO_PUBLIC_SERVER_URL = 'https://work.schachengineers.com'
+    $env:EAS_BUILD_PROFILE = 'production'
+    $own = 'D:\SchachMobileQA\live-temp'
+    $null = New-Item -ItemType Directory -Force -Path $own
+    $env:TEMP = $own
+    $env:TMP = $own
+}
 else {
     $env:EXPO_PUBLIC_STAGING_BUILD = $null
     $env:EXPO_PUBLIC_STAGING_SERVER_URL = $null
@@ -96,7 +111,7 @@ try {
             if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
         }
         $null = New-Item -ItemType Directory -Force -Path $manifest
-        if ($Staging) { Remove-Item -LiteralPath "$manifest\AndroidManifest.xml" -Force -ErrorAction SilentlyContinue }
+        if ($Staging -or $Live) { Remove-Item -LiteralPath "$manifest\AndroidManifest.xml" -Force -ErrorAction SilentlyContinue }
         else { Set-Content -LiteralPath "$manifest\AndroidManifest.xml" -Encoding ASCII -Value '<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"><application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic" /></manifest>' }
     }
     elseif ($Standalone) {
@@ -109,8 +124,9 @@ try {
     Write-Host '3/3 Build (the first time takes long)'
     Set-Location android
     # People send this file to each other: with packed libraries it is about 25 MB smaller
-    $packed = $(if ($Staging) { 'true' } else { 'false' })
-    & .\gradlew.bat "app:assemble$kind" "-Pexpo.useLegacyPackaging=$packed" -x lintVitalRelease --init-script "$PSScriptRoot\qa-build.init.gradle" "-PreactNativeArchitectures=$processor" --max-workers=4 --build-cache --console=plain
+    $packed = $(if ($Staging -or $Live) { 'true' } else { 'false' })
+    $number = @($(if ($Live) { "-Pandroid.injected.version.code=$Live" }) | Where-Object { $_ })
+    & .\gradlew.bat "app:assemble$kind" @number "-Pexpo.useLegacyPackaging=$packed" -x lintVitalRelease --init-script "$PSScriptRoot\qa-build.init.gradle" "-PreactNativeArchitectures=$processor" --max-workers=4 --build-cache --console=plain
     if ($LASTEXITCODE -ne 0) { Stop-Build 'the build failed, see the lines above' }
 }
 finally { Pop-Location }

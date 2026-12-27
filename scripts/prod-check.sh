@@ -16,8 +16,13 @@ hex64() { [[ "$1" =~ ^[0-9A-Fa-f]{64}$ ]]; }
 need() { if [ -n "$(value "$1")" ]; then ok "$1 is set"; else bad "$1 is empty: $2"; fi; }
 want() { if [ -n "$(value "$1")" ]; then ok "$1 is set"; else note "$1 is empty: $2"; fi; }
 as_owner() { local o; o=$(stat -c %U .git); if [ "$o" != "$(id -un)" ] && [ "$(id -u)" = 0 ]; then runuser -u "$o" -- env GIT_TERMINAL_PROMPT=0 git -C "$ROOT" "$@"; else GIT_TERMINAL_PROMPT=0 git -C "$ROOT" "$@"; fi; }
-FILES=(-f compose.yaml -f compose.production.yaml); [ -f deploy/livekit.yaml ] && FILES+=(-f deploy/compose.livekit.yaml)
-[ -f .env.minio ] && FILES=(--env-file .env --env-file .env.minio "${FILES[@]}" -f deploy/compose.minio.yaml)
+conf() { sed -n "s/^$1=//p" /etc/schach-deploy.conf 2>/dev/null | tail -n1 | sed -E "s/^[\"'](.*)[\"']$/\1/"; }
+# The same Compose files as scripts/deploy.sh
+list=$(conf COMPOSE_FILES); envs=$(conf COMPOSE_ENV_FILES); FILES=()
+if [ -z "$list" ]; then list="compose.yaml compose.production.yaml"; [ -f deploy/livekit.yaml ] && list="$list deploy/compose.livekit.yaml"; fi
+if [ -z "$envs" ]; then envs=.env; [[ "$list" == *compose.minio.yaml* ]] && envs=".env .env.minio"; fi
+for f in $envs; do FILES+=(--env-file "$f"); done
+for f in $list; do FILES+=(-f "$f"); done
 dc() { docker compose "${FILES[@]}" "$@"; }
 
 echo "== 1 Server"
