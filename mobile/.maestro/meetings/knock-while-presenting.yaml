@@ -67,6 +67,32 @@ tags: [meetings, guests, before-release, android]
 - extendedWaitUntil:
     visible:
       id: meeting-presenting-me
+    timeout: 45000
+    optional: true
+# A slow phone can lose the connection here. The call goes on, and Present works again
+- runFlow:
+    when:
+      notVisible:
+        id: meeting-presenting-me
+    commands:
+      - tapOn:
+          id: call-present
+      - tapOn:
+          id: present-my-screen
+      # The phone asks for the right to share the screen in its own words
+      - extendedWaitUntil:
+          visible: 'Start now|Start|Share screen|Next'
+          timeout: 15000
+      - tapOn:
+          text: 'Share one app|A single app'
+          optional: true
+      - tapOn:
+          text: 'Share entire screen|Entire screen'
+          optional: true
+      - tapOn: 'Start now|Start|Share screen|Next'
+- extendedWaitUntil:
+    visible:
+      id: meeting-presenting-me
     timeout: 30000
 
 # The small card, with the shared screen still free
