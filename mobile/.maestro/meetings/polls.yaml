@@ -12,22 +12,15 @@ tags: [meetings, now, android]
       id: meeting-one-to-one
     timeout: 60000
 
-# The emoji stands on my tile and goes away
-- tapOn:
-    id: call-more
-# It stays for 4 seconds, and the video never stands still: do not wait for a still picture
-- tapOn:
-    text: 'React: Applause'
-    waitToSettleTimeoutMs: 50
-    retryTapIfNoChange: false
-- pressKey: back # closes the sheet, faster than looking for Close
+# An emoji stands on the tile for 4 seconds, but one look of Maestro at a running video takes up to 20. So the other
+# person sends it again and again for a while (partner step react), and it is gone after that.
 - extendedWaitUntil:
-    visible: 'You: Applause'
-    timeout: 4000
+    visible: '.*: Applause'
+    timeout: 120000
 - takeScreenshot: MeetingReaction
 - extendedWaitUntil:
-    notVisible: 'You: Applause'
-    timeout: 10000
+    notVisible: '.*: Applause'
+    timeout: 120000
 - tapOn:
     id: call-more
 - tapOn: # one after the other without looking in between, or they are too slow for the limit

@@ -11,6 +11,7 @@
 //   join                  joins the running call of the open chat
 //   phone:<name>          waits until this person is in the meeting too (up to 10 minutes)
 //   screen:on|off         waits until another person shares a screen, or stopped
+//   react:<name>=<seconds>  sends a reaction again and again (default 60 seconds), after click:hands,~reactions
 //   vote:<answer>         answers the poll of a meeting as soon as it is there
 //   when:<name>           clicks a button as soon as it is there (up to 10 minutes)
 //   await:<text>          waits for a text (up to 10 minutes)
@@ -173,6 +174,15 @@ const DO = {
   await: async (text) => page.getByText(new RegExp(text, "i")).first().waitFor({ timeout: 600_000 }),
   phone: async (name) => button(new RegExp(`^pin ${name}`, "i")).waitFor({ timeout: 600_000 }),
   screen: async (state) => button(/^pin (?!your).*screen$/i).waitFor({ state: state === "off" ? "hidden" : "visible", timeout: 600_000 }),
+  // A reaction stays for 4 seconds only: send it again and again, so that the other person can see it
+  react: async (words) => {
+    const [name, seconds = "60"] = words.split("=");
+    const until = Date.now() + seconds * 1000;
+    while (Date.now() < until) {
+      await button(new RegExp(`^react: ${name}`, "i")).click();
+      await page.waitForTimeout(2500);
+    }
+  },
   vote: async (answer) => page.getByRole("radio", { name: new RegExp(`^${answer}`, "i") }).first().click({ timeout: 600_000 }),
   see: async (text) => page.getByText(new RegExp(text, "i")).first().waitFor({ timeout: 90_000 }),
   gone: async (text) => page.getByText(new RegExp(text, "i")).first().waitFor({ state: "hidden", timeout: 90_000 }),
