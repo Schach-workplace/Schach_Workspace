@@ -15,6 +15,12 @@ gradle.beforeProject { project ->
             }
         }
     }
+    def code = System.getenv('WORKPLACE_VERSION_CODE')
+    if (project.path == ':app' && code) {
+        project.pluginManager.withPlugin('com.android.application') {
+            project.extensions.getByName('androidComponents').finalizeDsl { android -> android.defaultConfig.versionCode = code as int }
+        }
+    }
     ['com.android.application', 'com.android.library'].each { plugin ->
         project.pluginManager.withPlugin(plugin) {
             project.extensions.getByName('androidComponents').finalizeDsl { android ->

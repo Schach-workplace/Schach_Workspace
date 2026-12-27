@@ -99,15 +99,15 @@ Large meetings need a load test on the real server first: `docs/connect-2.0/lab/
 | Server (`EXPO_PUBLIC_SERVER_URL`) | `https://work.schachengineers.com`, built into the app |
 | `EXPO_PUBLIC_STAGING_BUILD`, `EXPO_PUBLIC_QA_BUILD` | must **not** be set |
 | Firebase (`GOOGLE_SERVICES_JSON`) | the file with the client `com.schachengineers.workspace`; never in Git |
-| Signature | **the same key as the live app that people have now.** With another key the phone refuses the update, and Google Play refuses later versions |
-| Version code | higher than 4, the number of the last live app (`ff62049-v4`) |
+| Signature | the key `CN=Workplace, O=Schach Engineers`, made on 28 December 2026 (SHA-256 starts with `94:25:DC:8B`). **From build 5 on always this key.** Apps up to build 4 had another key: people remove them once before they install build 5 |
+| Version code | higher than the last one that people have; build 5 is from 28 December 2026 |
 | Size | processor `arm64-v8a` only and packed libraries, about 36 MB instead of 144 MB. Very old 32-bit phones cannot install it |
 
 **Early access for the development team**
 
 1. Release the server first (sections 1 to 5).
-2. Build the app from the commit that is on `main`, sign it with the key above, and check the signature.
-3. Install it over the old app on one phone: the person must stay signed in, and nothing may be lost.
+2. Build the app: `scripts/mobile-e2e/build-android.ps1 -Live <version code>` with `GOOGLE_SERVICES_JSON` set. Sign the file with the key above (`apksigner`), and check the signature.
+3. Install it on one phone over the version before it: the person must stay signed in, and nothing may be lost. (Build 5 is the exception, see Signature.)
 4. Give it to the development team. They work on the **live** server with real data, so they must not make test entries there. Tests belong on the test server with the test app.
 5. Collect problems in one list, repair them, test them on the test server, then release again.
 
