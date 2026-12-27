@@ -2,6 +2,7 @@
 // Pure: useInbox brings the answers of the server, InboxScreen the time. A new kind needs one row here.
 import type { AttentionView } from "../../../../shared/attention/types";
 import { conversationDisplayName } from "../../../../shared/communication/identity";
+import { RECORDING_EXPIRING_KIND } from "../../../../shared/communication/callRecording";
 import type { NotificationItem, NotificationReason } from "../../../../shared/communication/notifications";
 import { formatExactMoney } from "../../../../shared/finance/money";
 import { workspaceRoleLabels } from "../../../../shared/workspaceNavigation";
@@ -26,6 +27,9 @@ export type WorkUpdate = {
   kind?: string;
   taskId?: string;
   expenseId?: string;
+  /** The chat, and the date of the meeting, of a recording that will be deleted. */
+  conversationId?: string;
+  occurrenceId?: string;
   read?: boolean;
   createdAt?: string;
 };
@@ -50,6 +54,7 @@ export type InboxMoment = HomeMoment & {
 export type InboxRoute =
   | AttentionRoute
   | { pathname: "/team-requests" | "/(tabs)/project-list"; params: { company: string; view?: "from" } }
+  | { pathname: "/meetings"; params: { company: string; view: "recordings"; chat: string; occurrence?: string } }
   | {
       pathname: "/meeting/[id]";
       params: { company: string; id: string; occurrence: string; panel?: "lobby" };
@@ -141,7 +146,8 @@ const ANSWER_KINDS = {
     icon: "finance",
     word: "Match",
     title: () => "Match a bank line",
-    lines: () => [line("finance", "Bank statement")],
+    // "NEFT travel desk · INR 1200.00": which line it is. An older server does not say it.
+    lines: ({ summary }) => [line("finance", firstWords(withMoney(summary)) || "Bank statement")],
   }),
 } satisfies Partial<Record<AttentionView["kind"], ItemInfo>>;
 
@@ -205,6 +211,8 @@ function money(amountMinor: number, currency: string): string {
 }
 /** An amount inside the words of the server: "EXP-0020 · Training week · INR 520000.00". */
 const EXACT_AMOUNT = /\b([A-Z]{3}) (\d+)\.(\d{2})\b/g;
+const withMoney = (words?: string) =>
+  words?.replace(EXACT_AMOUNT, (exact, currency, whole, part) => money(Number(whole) * 100 + Number(part), currency) || exact);
 /** The loaded expense, or the summary of a newer server: "INR 12500.00". */
 function amountOf(item: InboxItem, { expenses }: InboxMoment): string {
   const expense = expenses.find(({ id }) => id === item.sourceId);
@@ -271,6 +279,7 @@ const WORK_KINDS = {
   finance: { icon: "expense", tone: "grey" },
   blocker: { icon: "blocked", tone: "red" },
   milestone: { icon: "priority", tone: "grey" }, // the flag
+  recording_expiring: { icon: "record", tone: "red" },
 } as const satisfies Record<string, Look>;
 type WorkKind = keyof typeof WORK_KINDS;
 
@@ -326,6 +335,11 @@ const LIST_OF_KIND: Record<string, { pathname: "/team-requests" | "/(tabs)/proje
 function updateRoute(one: WorkUpdate, company: string): InboxRoute | undefined {
   if (one.expenseId) return attentionRoute(company, "expense", one.expenseId);
   if (one.taskId) return attentionRoute(company, "task", one.taskId);
+  if (kindOf(one) === RECORDING_EXPIRING_KIND && one.conversationId)
+    return {
+      pathname: "/meetings",
+      params: { company, view: "recordings", chat: one.conversationId, ...(one.occurrenceId ? { occurrence: one.occurrenceId } : {}) },
+    };
   const page = own(LIST_OF_KIND, kindOf(one));
   // What this person asked for stands under "From us", not under "For us"
   const mine = page?.pathname === "/team-requests" && one.title.startsWith("Your ");
@@ -339,7 +353,7 @@ function workRow(one: WorkUpdate, moment: InboxMoment): InboxRow {
     own<Look>(WORK_KINDS, kind) ??
     { icon: one.expenseId ? "expense" : one.taskId ? "tasks" : "inbox", tone: "grey" };
   let { title } = one;
-  let detail = firstWords(one.body?.replace(EXACT_AMOUNT, (words, currency, whole, part) => money(Number(whole) * 100 + Number(part), currency) || words));
+  let detail = firstWords(withMoney(one.body));
   // "Vikram Shah marked T-12 as blocked · Review the causes"
   const blocked = kind === "blocker" ? /^(.+) marked \S+ as blocked · (.+)$/.exec(detail) : null;
   if (blocked) {

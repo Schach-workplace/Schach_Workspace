@@ -33,3 +33,19 @@ func TestFinanceAssistanceAttentionScopes(t *testing.T) {
 		t.Fatal(fmt.Sprint("revoked source ", st))
 	}
 }
+
+func TestStatementRowLabelTellsTheLinesApart(t *testing.T) {
+	for _, one := range []struct {
+		row  FinanceStatementRow
+		want string
+	}{
+		{FinanceStatementRow{Description: " NEFT travel desk ", Reference: "R1", CompanyCurrency: "INR", SignedAmountMinor: -120050}, "NEFT travel desk · INR 1200.50"},
+		{FinanceStatementRow{Description: "Bank interest", CompanyCurrency: "INR", SignedAmountMinor: 4205}, "Bank interest · INR 42.05 received"},
+		{FinanceStatementRow{Reference: "UTR 88", CompanyCurrency: "INR", SignedAmountMinor: -100}, "UTR 88 · INR 1.00"},
+		{FinanceStatementRow{CompanyCurrency: "INR", SignedAmountMinor: -100}, "INR 1.00"},
+	} {
+		if got := statementRowLabel(one.row); got != one.want {
+			t.Errorf("got %q, want %q", got, one.want)
+		}
+	}
+}

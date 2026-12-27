@@ -130,6 +130,14 @@ describe("work items", () => {
     expect(words()).toEqual(["Ananya Nair"]);
   });
 
+  it("says which bank line it is", () => {
+    const words = (summary?: string) =>
+      rows({ items: [item("reconciliation_review", "finance_reconciliation", "x", { summary })] }).answer[0].lines.map(({ text }) => text);
+    expect(words("NEFT travel desk · INR 1200.50")).toEqual(["NEFT travel desk · ₹1,200.50"]);
+    expect(words("Bank interest · INR 42.05 received")).toEqual(["Bank interest · ₹42.05 received"]);
+    expect(words("")).toEqual(["Bank statement"]);
+  });
+
   it("does not take the moment of a reminder for the deadline", () => {
     const words = (sourceId: string) =>
       rows({ items: [item("deadline", "task", sourceId, { dueAt: "2026-12-20T00:00:00Z" })] }).updates[0].lines[0].text;
@@ -190,6 +198,18 @@ describe("updates about work", () => {
     // The server names neither the milestone nor the project
     for (const kind of ["milestone", undefined])
       expect(look(work(title, { kind, taskId: "" }))).toEqual([icon, tone, "/(tabs)/project-list"]);
+  });
+
+  it("opens the recordings of the meeting, or of the chat, that a notice is about", () => {
+    const notice = { kind: "recording_expiring", taskId: "", conversationId: "room" };
+    const [meeting, call] = rows({
+      updates: [
+        work("A recording will be deleted soon", { ...notice, occurrenceId: "occ" }),
+        work("A recording will be deleted soon", notice),
+      ],
+    }).updates.map(({ route }) => route);
+    expect(meeting).toEqual({ pathname: "/meetings", params: expect.objectContaining({ view: "recordings", chat: "room", occurrence: "occ" }) });
+    expect(call?.params).not.toHaveProperty("occurrence");
   });
 
   it("gives a result its own shape", () => {

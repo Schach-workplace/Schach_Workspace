@@ -5,6 +5,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -72,12 +73,30 @@ func projectFinanceAttention(tx *gorm.DB, a *access, item AttentionItem, replay 
 			}
 		}
 		v.Title = "Review statement association"
+		v.Summary = statementRowLabel(row)
 		v.SourceVersion = row.Version
 		v.Link = "#finance?company=" + url.QueryEscape(a.Company.ID) + "&tool=reconciliation&import=" + url.QueryEscape(row.ImportID) + "&row=" + url.QueryEscape(row.ID)
 	default:
 		return v, missing()
 	}
 	return v, nil
+}
+
+// statementRowLabel names one bank line, so that a person can tell the lines
+// in the Inbox apart: "NEFT travel desk · INR 1200.00".
+func statementRowLabel(row FinanceStatementRow) string {
+	words := strings.TrimSpace(row.Description)
+	if words == "" {
+		words = strings.TrimSpace(row.Reference)
+	}
+	amount := moneyLabel(row.CompanyCurrency, -row.SignedAmountMinor)
+	if row.SignedAmountMinor > 0 {
+		amount = moneyLabel(row.CompanyCurrency, row.SignedAmountMinor) + " received"
+	}
+	if words == "" {
+		return amount
+	}
+	return words + " · " + amount
 }
 func syncFinanceExtractionAttention(tx *gorm.DB, j FinanceAssistanceJob, revision int64) error {
 	return ensureAttentionItem(tx, AttentionItem{CompanyID: j.CompanyID, RecipientID: j.RequesterID, SourceKind: "finance_extraction", SourceID: j.ID, SourceRevision: revision, Kind: "receipt_review", OccurrenceKey: fmt.Sprintf("%s:%d", j.ID, revision)})
