@@ -321,9 +321,9 @@ export const callsHelp: readonly HelpArticle[] = [
       open: "connect",
       steps: [
         "Start or join the call.",
-        "Press **Record call** in the call.",
+        "Press **More** in the call, then **Record call**.",
         "Tell the people that you record. They see the recording sign the whole time.",
-        "Press **Stop recording** when you have what you need.",
+        "Press **More**, then **Stop recording**, when you have what you need.",
       ],
     },
     app: {
@@ -339,6 +339,7 @@ export const callsHelp: readonly HelpArticle[] = [
     tips: [
       "Recordings can be played by the host, the people who were in the call and company admins.",
       "The recording is not ready at once. It appears in the list of recordings a little later.",
+      "A recording is kept 10 days, unless your company chose another time. You get a notice before it is deleted.",
       "On a stage the recording starts only after everybody who is in it agreed.",
     ],
     problems: [
@@ -350,9 +351,9 @@ export const callsHelp: readonly HelpArticle[] = [
   {
     id: "watch-a-recording",
     topic: "calls",
-    title: "Watch or delete a recording",
-    summary: "Play the recording of a call that you were in, and see until when it is kept.",
-    words: ["recordings", "play", "playback", "replay", "delete recording", "listen"],
+    title: "Watch, save or delete a recording",
+    summary: "Play the recording of a call that you were in, and save it before it is deleted.",
+    words: ["recordings", "play", "playback", "replay", "delete recording", "listen", "download", "save", "deleted soon"],
     who: "The host, the people who were in the call while it was recorded, and company admins.",
     web: {
       where: ["Connect", "Conversation actions", "Call tools"],
@@ -361,6 +362,7 @@ export const callsHelp: readonly HelpArticle[] = [
         "Open **Connect** and open the chat of the call.",
         "Press **Conversation actions**, then **Call tools**.",
         "Find the recording in the list and press play.",
+        "To keep it, press **Download**. The file is saved on your computer.",
         "To remove it, press **Delete** and then **Delete permanently**.",
       ],
     },
@@ -371,12 +373,14 @@ export const callsHelp: readonly HelpArticle[] = [
         "Open the chat of the call in **Chat** and tap its name at the top.",
         "Tap **Recordings**.",
         "Tap the recording to play it.",
+        "To keep it, tap **More** at the recording, then **Save to this phone**, and choose a folder.",
         "To remove it, tap **More** at the recording, then **Delete**.",
       ],
     },
     tips: [
       "Only the person who asked for the recording can delete it. A deleted recording cannot be brought back.",
-      "The recording shows until when it is kept. After that it is deleted by itself.",
+      "A recording is kept 10 days, unless your company chose another time. The list shows how many days are left.",
+      "Three days before, your Inbox tells you that a recording will be deleted soon. Press the notice to open the recording.",
       "Company admins find all recordings in the app under Meetings, Past, Company recordings, and on the website at the bottom of Calendar.",
     ],
     related: ["record-a-call"],

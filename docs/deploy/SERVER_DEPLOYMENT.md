@@ -122,11 +122,11 @@ PEOPLE_CREDENTIAL_RETRY_KEYS_JSON={"prod-2026":"<64 hex characters>"}
 
 # Chat media limits
 COMMUNICATION_MEDIA_LIMIT_BYTES=26214400
-COMMUNICATION_USER_QUOTA_BYTES=524288000
+COMMUNICATION_USER_QUOTA_BYTES=5368709120
 COMMUNICATION_COMPANY_QUOTA_BYTES=26843545600
 COMMUNICATION_UNUSED_UPLOAD_HOURS=24
-COMMUNICATION_MEDIA_RETENTION_DAYS=90
-COMMUNICATION_MESSAGE_RETENTION_DAYS=365
+COMMUNICATION_MEDIA_RETENTION_DAYS=forever
+COMMUNICATION_MESSAGE_RETENTION_DAYS=forever
 
 # Calls: leave empty until LiveKit is set up (section 10)
 LIVEKIT_INTERNAL_URL=
@@ -324,7 +324,7 @@ New regular voice and video calls and scheduled or instant meetings use host-con
 | `RECORDING_COMPANY_IDS` | Companies approved for recording. Required. |
 | `RECORDING_STAGING_ROOT` | Private volume shared with the recorder, as the app sees it. Set by the compose file. |
 | `RECORDING_EGRESS_OUTPUT_DIR` | The same volume as the recorder sees it. Set by the compose file. |
-| `RECORDING_RETENTION_DAYS` | 1 to 90 (default 90). |
+| `RECORDING_RETENTION_DAYS` | 1 to 90 (default 10). The people of a recording are told three days before it is deleted. When it is set, transcripts of captions follow it too; otherwise they are kept 90 days. |
 | `RECORDING_MAX_BYTES` | Largest recording kept (default and S3 maximum: 5 GiB). |
 | `RECORDING_KEEP_PART_BEFORE_WITHDRAWAL` | `true` keeps the part of a recording before someone withdrew consent. Leave it empty (the whole recording is deleted) until the lab check in `docs/connect-2.0/evidence/T044_RECORDING.md` has passed. |
 

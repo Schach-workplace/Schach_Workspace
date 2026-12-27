@@ -52,6 +52,9 @@ type retentionSource struct {
 	// the ones that still hold content, joined as Age needs.
 	Table string
 	Live  func(db *gorm.DB) *gorm.DB
+	// Ready, when set, is one more condition of the purge itself. The impact
+	// count does not use it: it tells what a change would delete in the end.
+	Ready func(db *gorm.DB, now time.Time) *gorm.DB
 	// IDExpr replaces Table.id for a table without an id column (at most 80
 	// characters, unique per item).
 	IDExpr string
@@ -294,7 +297,11 @@ func (s *Server) loadRoomRetention(db *gorm.DB, rooms []Conversation) (map[strin
 // that are not waiting for a retry.
 func (src retentionSource) expired(db *gorm.DB, now time.Time, days int) *gorm.DB {
 	free, args := src.notHeld("")
-	return src.Live(db).Where(src.Age+"<?", src.cutoff(now, days)).Where(free, args...).
+	q := src.Live(db)
+	if src.Ready != nil {
+		q = src.Ready(q, now)
+	}
+	return q.Where(src.Age+"<?", src.cutoff(now, days)).Where(free, args...).
 		Where("NOT EXISTS (SELECT 1 FROM communication_job_failures jf WHERE jf.job=? AND jf.item_id="+src.id()+" AND jf.retry_at>?)", src.job(), now.UTC())
 }
 

@@ -27,6 +27,8 @@
 // A host may remove a chat line; clients drop the seqs the view lists in
 // "removed". Nobody edits or deletes their own lines.
 
+import { isForever } from "./policy";
+
 export type MeetingLiveState = "upcoming" | "live" | "ended" | "cancelled";
 export type MeetingParticipantKind = "member" | "guest";
 
@@ -332,7 +334,7 @@ export function liveStateLabel(view: Pick<MeetingLiveView, "state" | "retentionD
     case "cancelled":
       return "Cancelled";
     default:
-      return `Ended · chat kept ${view.retentionDays} days`;
+      return isForever(view.retentionDays) ? "Ended · chat is kept" : `Ended · chat kept ${view.retentionDays} days`;
   }
 }
 

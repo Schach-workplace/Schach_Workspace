@@ -25,7 +25,7 @@ type retentionChange struct {
 }
 
 func (c retentionChange) shortens() bool {
-	for _, class := range []retentionClass{retainMessages, retainFiles, retainRecordings} {
+	for _, class := range []retentionClass{retainMessages, retainFiles, retainRecordings, retainTranscripts} {
 		if c.to.days(class) < c.from.days(class) {
 			return true
 		}

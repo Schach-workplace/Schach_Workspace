@@ -27,6 +27,10 @@ func ConfigureCommunication(options *Options) error {
 	}
 	for name, target := range map[string]*int{"COMMUNICATION_MEDIA_RETENTION_DAYS": &options.MediaRetentionDays, "COMMUNICATION_UNUSED_UPLOAD_HOURS": &options.UnusedUploadHours, "COMMUNICATION_MESSAGE_RETENTION_DAYS": &options.MessageRetentionDays} {
 		if raw := os.Getenv(name); raw != "" {
+			if raw == "forever" && name != "COMMUNICATION_UNUSED_UPLOAD_HOURS" {
+				*target = keepForeverDays
+				continue
+			}
 			n, e := strconv.Atoi(raw)
 			if e != nil || n < 1 {
 				return invalid(name + " must be a positive integer")
@@ -183,6 +187,7 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"communication retention", minute, budget, func(c context.Context) error {
 			return errors.Join(ignore(s.RunRetention(c, now())), ignore(s.pruneMeetingModeration(c, now())), ignore(s.RunWebinarHousekeeping(c, now())), ignore(s.pruneMeetingBreakouts(c, now())))
 		}},
+		{"recording expiry notices", minute, budget, func(c context.Context) error { return ignore(s.RunRecordingExpiryNotices(c, now())) }},
 		{"call stats retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallStatsRetention(c, now())) }},
 		{"meeting hand sweep", minute, budget, func(c context.Context) error { return ignore(s.RunMeetingHandSweep(c)) }},
 		{"call transition retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallTransitionRetention(c, now())) }},

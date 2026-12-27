@@ -56,11 +56,14 @@ const (
 // were already captured are still stored. Every other end discards them.
 var captionDrainReasons = []string{"call_ended", "host_stopped", "guest_joined"}
 
-// Who counts as connected to media, and how long content is kept, are T044's
-// answers; the access rules are in call_captions_access.go.
+// Who counts as connected to media is T044's answer. The text is kept 90 days,
+// or as long as the deployment names in RECORDING_RETENTION_DAYS; the access rules are in call_captions_access.go.
 func captionConnected(state string) bool { return in(state, recordingSubjectStates...) }
 func (s *Server) captionRetentionDays() int {
-	return min(max(int(s.recordingRetention()/(24*time.Hour)), 1), 90)
+	if days := s.opts.RecordingRetentionDays; days >= 1 && days <= maxRecordingRetentionDays {
+		return days
+	}
+	return maxRecordingRetentionDays
 }
 
 func captionsUnavailable() error {

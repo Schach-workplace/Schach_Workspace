@@ -5,6 +5,7 @@ import { useState } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { MeetingChatLine, MeetingLiveView } from "../../../../../shared/communication/meetingLive";
+import { daysText, isForever } from "../../../../../shared/communication/policy";
 import { useKeyboardOpen } from "../../../ui/ActionStrip";
 import { ChoiceSwitch } from "../../../ui/ChoiceSwitch";
 import { ConfirmSheet } from "../../../ui/ConfirmSheet";
@@ -127,7 +128,7 @@ export function MeetingChatScreen({ live, title, onBack, onGroupChat, connection
         ) : null}
         <Text style={styles.who}>
           Everyone in the meeting can read this, also guests.
-          {view?.retentionDays ? ` Messages are kept for ${view.retentionDays} days.` : ""}
+          {view?.retentionDays ? ` Messages are kept${isForever(view.retentionDays) ? "" : ` for ${daysText(view.retentionDays)}`}.` : ""}
         </Text>
         {view && live.loadError ? (
           <Notice kind="red" text={live.loadError} action={{ label: "Try again", onPress: live.retry }} />

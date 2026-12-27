@@ -140,13 +140,17 @@ func webinarRegistrationNotHeld() (string, []any) {
 
 // recordingRetentionSource expires ready recordings at ready_at plus the
 // room's recording retention (90 days at most), unless an audited hold keeps
-// them (T044.03). The expired state commits with the transition audit and a
+// them (T044.03), and only when the people were told before and the time they
+// were told is over (RunRecordingExpiryNotices). The expired state commits with the transition audit and a
 // queued discard job; After deletes the bytes at once with the key read
 // again, and the discard job retries a failed delete.
 func (s *Server) recordingRetentionSource() retentionSource {
 	return retentionSource{Kind: "recordings", Label: "Call recordings", Class: retainRecordings, Table: "connect_call_recordings", Age: "connect_call_recordings.ready_at",
 		Live: func(db *gorm.DB) *gorm.DB {
 			return db.Model(&ConnectCallRecording{}).Where("connect_call_recordings.state=? AND connect_call_recordings.ready_at IS NOT NULL", recordingReady)
+		},
+		Ready: func(db *gorm.DB, now time.Time) *gorm.DB {
+			return db.Where("connect_call_recordings.expiry_warned_at IS NOT NULL AND connect_call_recordings.expires_at<=?", now.UTC())
 		},
 		Purge: func(tx *gorm.DB, item retentionItem, c Conversation) error {
 			var found ConnectCallRecording
@@ -189,7 +193,7 @@ func (s *Server) recordingRetentionSource() retentionSource {
 // (transcriptSourceChanged, reason source_expired) and audits; the session
 // row and the consent ledger stay (they hold no speech).
 func transcriptRetentionSource() retentionSource {
-	return retentionSource{Kind: "transcripts", Label: "Meeting transcripts", HeldWith: "recordings", Class: retainRecordings, Table: "connect_caption_sessions", Age: "connect_caption_sessions.ended_at",
+	return retentionSource{Kind: "transcripts", Label: "Meeting transcripts", HeldWith: "recordings", Class: retainTranscripts, Table: "connect_caption_sessions", Age: "connect_caption_sessions.ended_at",
 		Live: func(db *gorm.DB) *gorm.DB {
 			return db.Model(&ConnectCaptionSession{}).Where("connect_caption_sessions.state=? AND connect_caption_sessions.ended_at IS NOT NULL", captionEnded)
 		},

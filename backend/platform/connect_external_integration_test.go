@@ -374,6 +374,7 @@ func TestExternalGuestMessagesFollowRetentionHolds(t *testing.T) {
 		f.s.db.First(&row, "id=?", m)
 		return row.ContentPurged
 	}
+	f.s.opts.MessageRetentionDays = 365
 	hold := holdOn(t, f.s, f.cid, f.channel, "messages", "")
 	if _, e := runRetentionKinds(t, f.s, time.Now(), "messages"); e != nil {
 		t.Fatal(e)

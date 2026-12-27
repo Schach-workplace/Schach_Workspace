@@ -25,8 +25,13 @@ import (
 // deployment defaults, which is the behaviour from before T051.
 
 const (
-	maxRetentionDays          = 3650
-	policyRecordingMaxDays    = 90 // T002.03: for less, never for longer
+	maxRetentionDays       = 3650
+	policyRecordingMaxDays = 90 // T002.03: for less, never for longer
+	// keepForeverDays means "never deleted by age" (owner, 27 December 2026):
+	// messages and files stay unless an administrator chooses a time. It is a
+	// real number of days on purpose, a hundred years: whoever counts with it
+	// keeps the content, and no caller can take it for "delete at once".
+	keepForeverDays           = 36500
 	minGuestLinkMinutes       = 5
 	maxGuestLinkPolicyMinutes = 30 * 24 * 60
 	maxGuestLinkPolicyUses    = 50
@@ -204,9 +209,10 @@ func (p ConnectCompanyPolicy) guestLinkDeadline(createdAt, end time.Time) time.T
 type retentionClass string
 
 const (
-	retainMessages   retentionClass = "messages"
-	retainFiles      retentionClass = "files"
-	retainRecordings retentionClass = "recordings"
+	retainMessages    retentionClass = "messages"
+	retainFiles       retentionClass = "files"
+	retainRecordings  retentionClass = "recordings"
+	retainTranscripts retentionClass = "transcripts"
 )
 
 // Where an effective retention comes from.
@@ -226,6 +232,9 @@ type effectiveRetention struct {
 	Messages   retentionRule `json:"messages"`
 	Files      retentionRule `json:"files"`
 	Recordings retentionRule `json:"recordings"`
+	// Transcripts of captions: the recording time that an administrator chose,
+	// otherwise the time the people of the call were told (90 days).
+	Transcripts retentionRule `json:"-"`
 	// filesManaged: see ConnectCompanyPolicy.FilesManaged.
 	filesManaged bool
 }
@@ -236,14 +245,25 @@ func (r effectiveRetention) days(class retentionClass) int {
 		return r.Files.Days
 	case retainRecordings:
 		return r.Recordings.Days
+	case retainTranscripts:
+		return r.Transcripts.Days
 	}
 	return r.Messages.Days
 }
 
-// recordingRetentionDefault is the deployment's recording retention, which is
-// also its ceiling: RECORDING_RETENTION_DAYS (T044) when it is within 1..90,
-// otherwise 90 days.
+// recordingRetentionDefault is the deployment's recording retention:
+// RECORDING_RETENTION_DAYS (T044) when it is within 1..90, otherwise 10 days
+// (owner, 27 December 2026).
 func (s *Server) recordingRetentionDefault() int {
+	if days := s.opts.RecordingRetentionDays; days >= 1 && days <= policyRecordingMaxDays {
+		return days
+	}
+	return defaultRecordingRetentionDays
+}
+
+// recordingRetentionLimit is the longest time an administrator can choose:
+// what the deployment names, otherwise 90 days.
+func (s *Server) recordingRetentionLimit() int {
 	if days := s.opts.RecordingRetentionDays; days >= 1 && days <= policyRecordingMaxDays {
 		return days
 	}
@@ -266,10 +286,14 @@ func (s *Server) resolveRetention(company ConnectCompanyPolicy, room ConnectRoom
 		Messages:     pickRetention(room.MessageRetentionDays, company.MessageRetentionDays, s.opts.MessageRetentionDays),
 		Files:        pickRetention(room.FileRetentionDays, company.FileRetentionDays, s.opts.MediaRetentionDays),
 		Recordings:   pickRetention(room.RecordingRetentionDays, company.RecordingRetentionDays, s.recordingRetentionDefault()),
+		Transcripts:  pickRetention(room.RecordingRetentionDays, company.RecordingRetentionDays, s.captionRetentionDays()),
 		filesManaged: company.FilesManaged || room.FilesManaged,
 	}
-	if limit := s.recordingRetentionDefault(); out.Recordings.Days > limit {
+	if limit := s.recordingRetentionLimit(); out.Recordings.Days > limit {
 		out.Recordings = retentionRule{limit, retentionFromDeployment}
+	}
+	if limit := s.captionRetentionDays(); out.Transcripts.Days > limit {
+		out.Transcripts = retentionRule{limit, retentionFromDeployment}
 	}
 	return out
 }

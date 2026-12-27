@@ -14,7 +14,7 @@
 //   - finished recordings are private: the host, the people who consented
 //     and were in the call, and company admins may play them, the bytes are
 //     served only through the authorized play route, and they are deleted
-//     after 90 days.
+//     after 10 days, three days after the people were told.
 //
 // Older clients do not know this module. The server still tells them through
 // a plain notice message in the room, and refuses them a join token while a
@@ -102,7 +102,11 @@ export interface CallRecordingStatus {
 export const CALL_RECORDING_EVENT_KIND = "call_recording_changed";
 /** Join-token refusal while a recording waits for this person's consent. */
 export const RECORDING_CONSENT_REQUIRED = "recording_consent_required";
-export const RECORDING_RETENTION_DAYS = 90;
+/** The time of the deployment, unless an administrator chose a shorter one. */
+export const RECORDING_RETENTION_DAYS = 10;
+/** The kind of the update that says that a recording will be deleted. */
+export const RECORDING_EXPIRING_KIND = "recording_expiring";
+export const RECORDING_KEPT_TEXT = `They are deleted after ${RECORDING_RETENTION_DAYS} days. You get a notice before that.`;
 
 export const ACTIVE_RECORDING_STATES: readonly CallRecordingState[] = ["requested", "consent_pending", "recording", "stopping"];
 export const CAPTURE_RECORDING_STATES: readonly CallRecordingState[] = ["requested", "recording", "stopping"];
@@ -280,6 +284,7 @@ export const recordingPaths = {
   list: (cid: string, conversationId: string, cursor?: string, occurrenceId?: string) => `/api/companies/${segment(cid)}/conversations/${segment(conversationId)}/recordings${recordingListQuery(cursor, occurrenceId)}`,
   companyList: (cid: string, cursor?: string, occurrenceId?: string) => `/api/companies/${segment(cid)}/recordings${recordingListQuery(cursor, occurrenceId)}`,
   play: (cid: string, recordingId: string) => `/api/companies/${segment(cid)}/recordings/${segment(recordingId)}/play`,
+  download: (cid: string, recordingId: string) => `/api/companies/${segment(cid)}/recordings/${segment(recordingId)}/play?download=1`,
   remove: (cid: string, recordingId: string) => `/api/companies/${segment(cid)}/recordings/${segment(recordingId)}`,
 };
 

@@ -66,6 +66,15 @@ export function recordingPlayUri(company: string, recordingId: string) {
   return client.endpoint + recordingPaths.play(company, recordingId);
 }
 
+/** The file of a recording for saveToPhone, named after its meeting or chat and its day. */
+export function recordingFile(company: string, view: CallRecordingView, place: string) {
+  const at = new Date(view.startedAt || view.requestedAt);
+  const two = (n: number) => String(n).padStart(2, "0");
+  const day = Number.isFinite(at.getTime()) ? ` ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}` : "";
+  const ending = view.mimeType?.startsWith("audio/") ? "m4a" : "mp4";
+  return { path: apiPath(recordingPaths.download(company, view.id)), name: `${place || "Call recording"}${day}.${ending}` };
+}
+
 export type RecordingConsentAnswer = "granted" | "declined" | "dismissed";
 /** Shows the consent sheet for a recording that waits for this person. */
 export type RecordingConsentAsk = (status: CallRecordingStatus) => Promise<RecordingConsentAnswer>;

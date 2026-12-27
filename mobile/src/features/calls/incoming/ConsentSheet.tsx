@@ -3,7 +3,7 @@
 import { StyleSheet, Text, View } from "react-native";
 import {
   RECORDING_AUDIENCE_TEXT,
-  RECORDING_RETENTION_DAYS,
+  RECORDING_KEPT_TEXT,
   RECORDING_WITHDRAW_TEXT,
   type CallRecordingView,
 } from "../../../../../shared/communication/callRecording";
@@ -41,7 +41,7 @@ export function ConsentSheet({ view, onAnswer, inCall = false }: ConsentSheetPro
         </Text>
         <Text style={styles.words}>{RECORDING_WITHDRAW_TEXT}</Text>
         <Text style={styles.words}>
-          {`${RECORDING_AUDIENCE_TEXT} They are deleted after ${RECORDING_RETENTION_DAYS} days.`}
+          {`${RECORDING_AUDIENCE_TEXT} ${RECORDING_KEPT_TEXT}`}
         </Text>
       </View>
     </Sheet>

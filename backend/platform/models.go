@@ -211,6 +211,11 @@ type Notification struct {
 	// The guide or the development plan that the update is about.
 	KnowledgeID       string `json:"knowledgeId,omitempty" gorm:"default:''"`
 	DevelopmentPlanID string `json:"developmentPlanId,omitempty" gorm:"default:''"`
+
+	// The meeting or the chat that the update opens (a recording that ends).
+	ConversationID string `json:"conversationId,omitempty" gorm:"not null;default:''"`
+	MeetingID      string `json:"meetingId,omitempty" gorm:"not null;default:''"`
+	OccurrenceID   string `json:"occurrenceId,omitempty" gorm:"not null;default:''"`
 }
 type SessionRecord struct {
 	SessionEpoch int64  `json:"-" gorm:"not null;default:1;check:session_epoch > 0"`

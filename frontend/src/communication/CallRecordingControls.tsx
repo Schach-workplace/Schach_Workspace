@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Circle, Square } from 'lucide-react';
 import {
-  RECORDING_RETENTION_DAYS,
+  RECORDING_KEPT_TEXT,
   RECORDING_AUDIENCE_TEXT,
   RECORDING_WITHDRAW_TEXT,
   recordingActive,
@@ -118,7 +118,7 @@ export function RecordingConsentContent({
         <li>Declining while the recording waits for consent cancels the recording for everyone.</li>
         <li>You can withdraw later. {RECORDING_WITHDRAW_TEXT}</li>
         <li>
-          {RECORDING_AUDIENCE_TEXT} They are deleted after {RECORDING_RETENTION_DAYS} days.
+          {RECORDING_AUDIENCE_TEXT} {RECORDING_KEPT_TEXT}
         </li>
         {joining && <li>If you decline, you cannot join this call while it is recorded.</li>}
       </ul>

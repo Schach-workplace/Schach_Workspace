@@ -21,6 +21,7 @@ import {
   exportStateText,
   policyPath,
   releaseText,
+  daysText,
   ruleText,
   RETENTION_FIELDS,
   type AuditExport,
@@ -161,7 +162,7 @@ export default function ConnectPolicyPanel({ data }: { data: WorkspaceData }) {
                 <strong>{room.title}</strong>
                 <span className="muted">
                   {RETENTION_FIELDS.filter((f) => room.retention[f.kind].source === 'room')
-                    .map((f) => `${f.label}: ${room.retention[f.kind].days} days`)
+                    .map((f) => `${f.label}: ${daysText(room.retention[f.kind].days)}`)
                     .join(' · ')}
                 </span>
               </li>

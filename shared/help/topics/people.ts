@@ -493,6 +493,7 @@ export const peopleHelp: readonly HelpArticle[] = [
       ],
     },
     tips: [
+      "Without your own number, messages and files are kept forever and recordings 10 days. Recordings can be kept 90 days at most.",
       "Fewer days can delete old content at once. You see first what is deleted. It cannot come back.",
       "A host must let each guest in. When you switch guests off, links that are out now stop working.",
       "Stopping the deletion gives nobody access to more messages.",

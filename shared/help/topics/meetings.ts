@@ -628,7 +628,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
         "Press **More** in the meeting, then **Record call**. All see that it is recorded.",
         "Press **More** and **Stop recording** when you are finished.",
         "After the meeting open **Meetings** and press **Past**.",
-        "Press **Details** at the meeting, then **Recordings**, and play it.",
+        "Press **Details** at the meeting, then **Recordings**, and play it. Press **Download** to keep it.",
       ],
     },
     app: {
@@ -638,15 +638,16 @@ export const meetingsHelp: readonly HelpArticle[] = [
         "Tap **More** in the meeting, then **Record**. All are told and can leave.",
         "Tap **More**, then **Stop recording**, when you are finished.",
         "After the meeting open **More**, then **Meetings**, and tap **Past**.",
-        "Tap the meeting, then **Recordings**.",
+        "Tap the meeting, then **Recordings**. Tap one to play it.",
+        "To keep it, tap **More** at the recording, then **Save to this phone**.",
       ],
     },
     tips: [
       "It can be played by the host, the people who were in the meeting and company admins.",
       "Only the main room is recorded, not the small groups.",
-      "The recording shows until when it is kept.",
+      "A recording is kept 10 days, unless your company chose another time. You get a notice three days before it is deleted.",
     ],
-    related: ["write-a-recap", "take-notes-in-a-meeting"],
+    related: ["watch-a-recording", "write-a-recap", "take-notes-in-a-meeting"],
   },
   {
     id: "take-notes-in-a-meeting",

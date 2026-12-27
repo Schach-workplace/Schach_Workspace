@@ -215,7 +215,7 @@ func (s *Server) policyView(tx *gorm.DB, a *conversationScope, p ConnectCompanyP
 		"retention": effective,
 		"overrides": map[string]any{"messageRetentionDays": p.MessageRetentionDays, "fileRetentionDays": p.FileRetentionDays, "recordingRetentionDays": p.RecordingRetentionDays},
 		"defaults":  map[string]int{"messages": s.opts.MessageRetentionDays, "files": s.opts.MediaRetentionDays, "recordings": s.recordingRetentionDefault()},
-		"limits":    map[string]int{"messages": maxRetentionDays, "files": maxRetentionDays, "recordings": s.recordingRetentionDefault()},
+		"limits":    map[string]int{"messages": maxRetentionDays, "files": maxRetentionDays, "recordings": s.recordingRetentionLimit()},
 		"guests":    map[string]any{"allowed": p.GuestsAllowed, "linkMaxMinutes": p.GuestLinkMaxMinutes, "linkMaxUses": p.GuestLinkMaxUses},
 		"editors":   map[string]string{"retention": p.RetentionEditor, "guests": p.GuestEditor, "holds": p.HoldEditor, "exports": p.ExportEditor},
 		"can":       map[string]bool{"retention": canEditPolicy(a.CompanyRole, p.RetentionEditor), "guests": canEditPolicy(a.CompanyRole, p.GuestEditor), "holds": canEditPolicy(a.CompanyRole, p.HoldEditor), "exports": canEditPolicy(a.CompanyRole, p.ExportEditor)},
@@ -370,7 +370,7 @@ func (s *Server) roomRetentionView(tx *gorm.DB, a *conversationScope, company Co
 		// reads its retention like its topic, but not that it is on hold.
 		"onHold":  held > 0 && (a.Joined || publicReadable(a.Conversation)),
 		"canEdit": canSetRoomRetention(a, company),
-		"limits":  map[string]int{"messages": maxRetentionDays, "files": maxRetentionDays, "recordings": s.recordingRetentionDefault()},
+		"limits":  map[string]int{"messages": maxRetentionDays, "files": maxRetentionDays, "recordings": s.recordingRetentionLimit()},
 	}, nil
 }
 

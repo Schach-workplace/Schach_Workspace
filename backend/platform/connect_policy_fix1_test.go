@@ -94,7 +94,7 @@ func TestRoomConfirmationIsBoundToCompanyPolicy(t *testing.T) {
 	room := f.room("group")
 	f.aged(room, "m", "m", 40)
 	f.setRoom(room, map[string]any{"messageRetentionDays": 300})
-	// Back to the company's value: 365 days, nothing is deleted.
+	// Back to the company's value: forever, nothing is deleted.
 	path := f.base() + "/conversations/" + room + "/retention"
 	seen := financeOK(t, f.s, "POST", path+"/preview", map[string]any{"messageRetentionDays": nil}, f.c)
 	if seen["total"] != float64(0) {

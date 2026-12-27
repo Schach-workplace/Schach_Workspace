@@ -16,6 +16,8 @@ const env = vi.hoisted(() => ({
   pick: vi.fn(),
   written: vi.fn(async () => {}),
   say: vi.fn(),
+  size: 1,
+  closed: vi.fn(),
 }));
 vi.mock("expo-router", async () => {
   const { useEffect } = await import("react");
@@ -69,6 +71,8 @@ vi.mock("expo-file-system", () => {
     }
     canPreview = env.canPreview;
     preview = (options: object) => env.preview(this.uri, options);
+    size = env.size;
+    open = () => ({ readBytes: async (length: number) => new Uint8Array(length), close: env.closed });
     bytes = async () => new Uint8Array([1]);
     write = env.written;
   }
@@ -86,7 +90,7 @@ vi.mock("expo-file-system", () => {
       for (const file of [...env.files]) if (file.startsWith(this.uri)) env.files.delete(file);
     }
   }
-  return { Paths: { cache: "cache:" }, File, Directory };
+  return { Paths: { cache: "cache:" }, File, Directory, FileMode: { ReadOnly: "r", WriteOnly: "w" } };
 });
 
 let root: Root;
@@ -184,6 +188,24 @@ describe("FileScreen", () => {
     expect(env.written).toHaveBeenCalledTimes(1);
     expect(titles()).toEqual(["Saved"]);
     expect(env.files.size).toBe(0);
+  });
+
+  it("copies a large file in parts, never as a whole", async () => {
+    env.size = 20 << 20;
+    env.closed.mockClear();
+    const parts: number[] = [];
+    const target = { writeBytes: async (part: Uint8Array) => void parts.push(part.length), close: env.closed };
+    env.pick.mockResolvedValue({ list: () => [], createFile: () => ({ exists: true, delete() {}, write: env.written, open: () => target }) });
+    try {
+      await show(<FileScreen {...page} message={message()} mediaId="f" />);
+      await press("Save");
+    } finally {
+      env.size = 1;
+    }
+    expect(parts).toEqual([8 << 20, 8 << 20, 4 << 20]);
+    expect(env.written).not.toHaveBeenCalled();
+    expect(env.closed).toHaveBeenCalledTimes(2);
+    expect(titles()).toEqual(["Saved"]);
   });
 
   it("stays quiet when no folder was chosen, and offers Try again after a failure", async () => {

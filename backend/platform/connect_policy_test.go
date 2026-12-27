@@ -17,7 +17,7 @@ func TestPolicyDefaultsAreTheDeploymentBehaviour(t *testing.T) {
 		t.Fatalf("default policy %+v %v", p, e)
 	}
 	r, e := s.roomRetention(s.db, cid, room)
-	if e != nil || r.Messages != (retentionRule{365, "deployment"}) || r.Files != (retentionRule{90, "deployment"}) || r.Recordings != (retentionRule{90, "deployment"}) || r.filesManaged {
+	if e != nil || r.Messages != (retentionRule{keepForeverDays, "deployment"}) || r.Files != (retentionRule{keepForeverDays, "deployment"}) || r.Recordings != (retentionRule{10, "deployment"}) || r.Transcripts != (retentionRule{90, "deployment"}) || r.filesManaged {
 		t.Fatalf("default retention %+v %v", r, e)
 	}
 }
@@ -42,7 +42,7 @@ func TestPolicyResolutionRoomThenCompanyThenDeployment(t *testing.T) {
 		t.Fatalf("company default %d %v", days, e)
 	}
 	// Another company sees none of it.
-	if days, e := s.messageRetentionDays(s.db, "cmp_other", room); e != nil || days != 365 {
+	if days, e := s.messageRetentionDays(s.db, "cmp_other", room); e != nil || days != keepForeverDays {
 		t.Fatalf("cross-company %d %v", days, e)
 	}
 	// An explicit false is stored as false.

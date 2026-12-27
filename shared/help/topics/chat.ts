@@ -872,15 +872,15 @@ export const chatHelp: readonly HelpArticle[] = [
     id: "see-how-long-a-chat-is-kept",
     topic: "chat",
     title: "See how long messages and files are kept",
-    summary: "Messages, files and recordings are deleted by themselves after some time. Each chat shows after how many days.",
-    words: ["retention", "delete", "days", "storage", "old messages", "gone"],
+    summary: "Messages and files are kept forever, recordings for 10 days. Your company can choose shorter times, and each chat shows them.",
+    words: ["retention", "delete", "days", "storage", "old messages", "gone", "forever"],
     who: "Everybody in the chat can see it. The founder, the CEO or an admin can change it for groups and channels, when the rules of the company allow it.",
     web: {
       where: ["Connect", "Conversation details"],
       open: "connect",
       steps: [
         "Open the chat in **Connect** and press its picture at the top (**Conversation details**).",
-        "Look at **Retention**. It says after how many days messages, files and recordings are deleted.",
+        "Look at **Retention**. It says what is kept, and after how many days the rest is deleted.",
         "To change it, write the days and press **Review and save**.",
         "When content would be deleted, you are asked first. Press **Delete and save** only when you are sure.",
       ],
@@ -896,6 +896,7 @@ export const chatHelp: readonly HelpArticle[] = [
     },
     tips: [
       "A file is never kept longer than its message.",
+      "Before a recording is deleted, the people who were in the call get a notice, so that they can save it.",
       "An empty field means that the rule of your company is used.",
       "What is deleted cannot be brought back. Save important files somewhere else in time.",
     ],

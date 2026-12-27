@@ -143,7 +143,13 @@ export const auditExportsPath = policyPath + "/audit-exports";
 export const roomRetentionPath = (conversationId: string) =>
   `/conversations/${encodeURIComponent(conversationId)}/retention`;
 
+/** From this many days on the server never deletes by age (keepForeverDays in connect_policy.go). */
+export const FOREVER_DAYS = 36500;
+export const isForever = (days: number) => days >= FOREVER_DAYS;
+
+/** "30 days", or "forever". */
 export function daysText(days: number): string {
+  if (isForever(days)) return "forever";
   return days === 1 ? "1 day" : `${days.toLocaleString("en")} days`;
 }
 
@@ -162,9 +168,12 @@ export function retentionNotice(view: RoomRetention): string {
   const { messages, files, recordings } = view.retention;
   // A file never outlives the message it was shared in.
   const fileDays = Math.min(files.days, messages.days);
-  const text =
-    `Messages here are deleted after ${daysText(messages.days)}, ` +
-    `files after ${daysText(fileDays)} and recordings after ${daysText(recordings.days)}.`;
+  const ends = `recordings after ${daysText(recordings.days)}`;
+  const text = isForever(messages.days)
+    ? isForever(fileDays)
+      ? `Messages and files here are kept. Recordings are deleted after ${daysText(recordings.days)}.`
+      : `Messages here are kept. Files are deleted after ${daysText(fileDays)} and ${ends}.`
+    : `Messages here are deleted after ${daysText(messages.days)}, files after ${daysText(fileDays)} and ${ends}.`;
   return view.onHold
     ? text + " Automatic deletion is paused for some content by an administrator."
     : text;

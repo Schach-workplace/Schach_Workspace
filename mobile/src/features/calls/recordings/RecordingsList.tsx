@@ -1,18 +1,18 @@
 // No drawing: follows Meetings
 // M8-T14.2: recordings to play and to delete. The server lists only what this person may see. The film comes from the
 // protected address with the session, never from a public one, and is not kept on the phone.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
   RECORDING_AUDIENCE_TEXT,
-  RECORDING_RETENTION_DAYS,
+  RECORDING_KEPT_TEXT,
   recordingFailureText,
   recordingKeptText,
   recordingLengthText,
   recordingStateLabel,
   type CallRecordingView,
 } from "../../../../../shared/communication/callRecording";
-import { recordingPlayUri } from "../../../callRecordingClient";
+import { recordingFile, recordingPlayUri } from "../../../callRecordingClient";
 import { client } from "../../../client";
 import { Button } from "../../../ui/Button";
 import { ConfirmSheet } from "../../../ui/ConfirmSheet";
@@ -30,6 +30,7 @@ import { Sheet } from "../../../ui/Sheet";
 import { TextButton } from "../../../ui/TextButton";
 import { color, space, text } from "../../../ui/theme";
 import { VideoPlayer } from "../../../ui/VideoPlayer";
+import { FileGone, saveToPhone } from "../../chat/viewer/phoneFile";
 import { deletedIn, failedState, whenWords } from "./access";
 import { useRecordings, type RecordingsOf } from "./useRecordings";
 
@@ -58,6 +59,7 @@ function Recordings({ onRecap, last = true, ...of }: RecordingsListProps) {
   const [sheet, setSheet] = useState<{ id: string; show: "player" | "menu" | "delete" } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [failed, setFailed] = useState("");
+  const saving = useRef(false);
   const everywhere = of.conversationId === null;
 
   // Read from the list each time: a recording that is gone, or that may not be played any more, closes its sheet
@@ -66,6 +68,31 @@ function Recordings({ onRecap, last = true, ...of }: RecordingsListProps) {
   const close = () => setSheet(null);
   const titleOf = (view: CallRecordingView) => whenWords(view.startedAt || view.requestedAt, now) || kindWords(view);
   const placeOf = (view: CallRecordingView) => view.meetingTitle || view.roomTitle || (everywhere ? "Direct call" : "");
+
+  async function save(view: CallRecordingView) {
+    if (saving.current) return;
+    saving.current = true;
+    close();
+    const file = recordingFile(of.company, view, placeOf(view));
+    say({ kind: "working", title: "Getting the recording", detail: "Keep the app open. Then choose a folder." });
+    try {
+      if (await saveToPhone(file)) say({ kind: "done", title: "Recording saved", detail: file.name });
+      else say({ kind: "info", title: "Recording not saved", detail: "You did not choose a folder." });
+    } catch (error) {
+      say(
+        error instanceof FileGone
+          ? { kind: "missing", title: "This recording is no longer there" }
+          : {
+              kind: "failed",
+              title: "Recording not saved",
+              detail: "Check your connection and the free space of the phone.",
+              action: { label: "Try again", onPress: () => void save(view) },
+            },
+      );
+    } finally {
+      saving.current = false;
+    }
+  }
 
   async function deleteIt(id: string) {
     setDeleting(true);
@@ -86,7 +113,7 @@ function Recordings({ onRecap, last = true, ...of }: RecordingsListProps) {
     <View testID="recordings">
       <SectionTitle title={everywhere ? "All call recordings" : "Recordings"} />
       <Text style={styles.about}>
-        {`${RECORDING_AUDIENCE_TEXT} They are deleted after ${RECORDING_RETENTION_DAYS} days.`}
+        {`${RECORDING_AUDIENCE_TEXT} ${RECORDING_KEPT_TEXT}`}
       </Text>
       {problem && rows.length > 0 ? (
         <View style={styles.inset}>
@@ -107,7 +134,7 @@ function Recordings({ onRecap, last = true, ...of }: RecordingsListProps) {
           view.access === "admin" ? "You can play this as a company admin" : "",
         ];
         const title = titleOf(view);
-        const menu = !!view.canDelete || (!!onRecap && !!view.callId);
+        const menu = !!view.canPlay || !!view.canDelete || (!!onRecap && !!view.callId);
         return (
           <ListRow
             key={view.id}
@@ -171,6 +198,15 @@ function Recordings({ onRecap, last = true, ...of }: RecordingsListProps) {
       ) : null}
       {chosen ? (
         <Sheet open={show === "menu"} title={titleOf(chosen)} onClose={close}>
+          {chosen.canPlay ? (
+            <MenuRow
+              icon={icons.save}
+              label="Save to this phone"
+              detail={deletedIn(chosen.expiresAt, now) || "You choose the folder"}
+              onPress={() => void save(chosen)}
+              testID="recording-save"
+            />
+          ) : null}
           {onRecap && chosen.callId ? (
             <MenuRow
               icon={icons.notes}

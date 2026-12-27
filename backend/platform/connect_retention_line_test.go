@@ -87,6 +87,7 @@ func TestRetentionRegistryCoversTheLine(t *testing.T) {
 // cuts by time: a newer hand of the same occurrence stays.
 func TestMeetingRetentionHoldsAndCutsByTime(t *testing.T) {
 	f := newLiveFixture(t)
+	f.s.opts.MessageRetentionDays = 365
 	f.say(f.aliceC, "old", "Old line")
 	poll := financeOK(t, f.s, "POST", f.base+"/polls", map[string]any{"retryKey": "p1", "question": "Lunch?", "options": []string{"Yes", "No"}}, f.ownerC)["poll"].(map[string]any)
 	financeOK(t, f.s, "POST", f.base+"/hands/raise", map[string]any{}, f.aliceC)
@@ -137,7 +138,7 @@ func TestRecordingRetentionHoldAndBytes(t *testing.T) {
 	f := newRecordingFixture(t)
 	id := f.ready(fakeMP4("held"))
 	rec := f.rec(id)
-	if rec.ReadyAt == nil || rec.ArtifactKey == "" || !rec.ExpiresAt.Equal(rec.ReadyAt.Add(90*24*time.Hour)) {
+	if rec.ReadyAt == nil || rec.ArtifactKey == "" || !rec.ExpiresAt.Equal(rec.ReadyAt.Add(10*24*time.Hour)) {
 		t.Fatalf("%+v", rec)
 	}
 	if e := f.s.db.Create(&ConnectRoomPolicy{CompanyID: f.cid, ConversationID: rec.ConversationID, RecordingRetentionDays: policyInt(7), Version: 1, UpdatedBy: f.owner, UpdatedAt: time.Now().UTC()}).Error; e != nil {
@@ -147,6 +148,9 @@ func TestRecordingRetentionHoldAndBytes(t *testing.T) {
 		t.Fatalf("playback must follow the current policy: %v %v", at, e)
 	}
 	due := rec.ReadyAt.AddDate(0, 0, 8)
+	if n, e := f.s.RunRecordingExpiryNotices(t.Context(), rec.ReadyAt.AddDate(0, 0, 4)); e != nil || n != 1 {
+		t.Fatal("not told", n, e)
+	}
 	if n, e := runRetentionKinds(t, f.s, rec.ReadyAt.AddDate(0, 0, 6), "recordings"); e != nil || n != 0 {
 		t.Fatal("expired early", n, e)
 	}
@@ -183,6 +187,7 @@ func TestBoardExportRetentionHoldsAndBytes(t *testing.T) {
 	f := newBoardFixture(t)
 	f.useMediaStore(t)
 	store := f.s.opts.MediaStore.(*FileMediaStore)
+	f.s.opts.MediaRetentionDays = 90 // a deployment that does not keep files forever
 	notes := f.create(t, f.ownerC, "notes", "Runbook", "notes")["id"].(string)
 	exports := f.root + "/boards/" + notes + "/exports"
 	export := func() (string, string) {

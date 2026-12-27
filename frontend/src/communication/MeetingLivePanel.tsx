@@ -39,6 +39,7 @@ import {
   type MeetingReaction,
   meetingLiveRoutes,
 } from '../../../shared/communication/meetingLive';
+import { isForever } from '../../../shared/communication/policy';
 
 type Target = Parameters<typeof meetingLiveRoutes>[0];
 
@@ -279,7 +280,7 @@ function MeetingLiveContent({
     <div className="meeting-live" data-section={section}>
       <p className={section === 'chat' && !showStatus ? 'sr-only' : 'meeting-meta'} role="status">
         {liveStateLabel(view)}
-        {view.canHost && view.live && ` · Chat and polls are kept ${view.retentionDays} days, like the room's messages`}
+        {view.canHost && view.live && (isForever(view.retentionDays) ? ' · Chat and polls are kept' : ` · Chat and polls are kept ${view.retentionDays} days, like the room's messages`)}
       </p>
       {(notice || loadError) && (
         <p className="notice" role="alert">

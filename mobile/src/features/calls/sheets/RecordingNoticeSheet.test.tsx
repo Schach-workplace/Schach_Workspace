@@ -65,7 +65,7 @@ it("says what happens, with the days of the server", async () => {
   expect(words()).toContain("It is deleted after 30 days.");
   await show({ expiresAt: null }, true);
   expect(words()).toContain("This meeting is being recorded");
-  expect(words()).toContain("It is deleted after 90 days.");
+  expect(words()).toContain("It is deleted after 10 days.");
 });
 
 it.each([1, 2])("has OK and Leave, both alike, with text %i times as large", async (fontScale) => {

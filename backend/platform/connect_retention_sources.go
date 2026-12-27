@@ -111,6 +111,13 @@ func (s *Server) deletePurgedMedia(ctx context.Context, row CommunicationMedia) 
 	return errors.Join(deleted, s.abortPurgedUpload(ctx, row))
 }
 
+// keepsFilesLonger: the stamp of a file does not end it. A file retention was
+// chosen, or files are kept forever, also those that were shared before with a
+// stamp of 90 days.
+func (r effectiveRetention) keepsFilesLonger() bool {
+	return r.filesManaged || r.Files.Days >= keepForeverDays
+}
+
 // keepManagedFile reports whether a file past its stamp must stay: an active
 // hold covers it, or a file retention chosen later keeps its live message's
 // files for longer (the stamp is then moved).
@@ -125,7 +132,7 @@ func (s *Server) keepManagedFile(tx *gorm.DB, m CommunicationMedia, now time.Tim
 		return held, e
 	}
 	r, e := s.roomRetention(tx, m.CompanyID, m.ConversationID)
-	if e != nil || !r.filesManaged {
+	if e != nil || !r.keepsFilesLonger() {
 		return false, e
 	}
 	var parents []Message
@@ -162,7 +169,7 @@ func (s *Server) keepBoardExportFile(tx *gorm.DB, m CommunicationMedia, now time
 		}
 	}
 	r, e := s.roomRetention(tx, x.CompanyID, x.ConversationID)
-	if e != nil || !r.filesManaged {
+	if e != nil || !r.keepsFilesLonger() {
 		return false, e
 	}
 	created, parsed := time.Parse(time.RFC3339Nano, x.CreatedAt)

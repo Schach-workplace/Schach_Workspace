@@ -18,6 +18,7 @@ import {
   retentionNotice,
   RETENTION_FIELDS,
   roomRetentionPath,
+  isForever,
   ruleText,
   type EffectiveRetention,
   type RetentionClass,
@@ -163,7 +164,7 @@ export function RetentionEditor<T>({
               inputMode="numeric"
               disabled={busy}
               value={texts[p.field]}
-              placeholder={String(fallback[p.kind].days)}
+              placeholder={isForever(fallback[p.kind].days) ? 'Forever' : String(fallback[p.kind].days)}
               aria-invalid={!!p.error}
               aria-describedby={id + p.field + 'help'}
               onChange={(event) => {

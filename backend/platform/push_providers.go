@@ -309,6 +309,8 @@ func nativePushTitle(hint PushHint) string {
 		return "Your request was answered"
 	case "notice:milestone":
 		return "Milestone update"
+	case "notice:recording_expiring":
+		return "A recording will be deleted soon"
 	case "notice:guide_review":
 		return "Guide review requested"
 	case "notice:guide_review_due":

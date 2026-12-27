@@ -334,7 +334,7 @@ func (l *LiveKitRecordingEgress) DiscardOutput(ctx context.Context, name string)
 // RECORDING_EGRESS_OUTPUT_DIR (the output directory inside the egress
 // service, default /out), RECORDING_STAGING_ROOT (the same volume on this
 // server), RECORDING_COMPANY_IDS (the approved companies, comma separated,
-// or * for all), RECORDING_RETENTION_DAYS (1 to 90, default 90),
+// or * for all), RECORDING_RETENTION_DAYS (1 to 90, default 10),
 // RECORDING_MAX_BYTES and RECORDING_KEEP_PART_BEFORE_WITHDRAWAL (false by
 // default: a withdrawal discards the whole recording).
 // LiveKit Egress needs the calling configuration (LIVEKIT_*). Anything

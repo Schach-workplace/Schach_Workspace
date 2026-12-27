@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   RECORDING_AUDIENCE_TEXT,
+  RECORDING_KEPT_TEXT,
   recordingDaysLeft,
   recordingKeptText,
   recordingLengthText,
@@ -14,6 +15,7 @@ import {
 import { recordingApi, recordingErrorText, type RecordingApi } from './callRecordingClient';
 import { businessAttemptGeneration } from '../../../shared/business/attempts';
 import type { RecapPerson } from './MeetingRecap';
+import { ConnectModal } from './ConnectModal';
 
 const MeetingRecap = lazy(() => import('./MeetingRecap'));
 
@@ -137,7 +139,7 @@ function RecordingList({
         <p>{loadError}{rows.length ? ' Showing the last loaded results.' : ''}</p>
         <Button variant="outline" disabled={loading} onClick={() => void load(retryCursor)}>Retry</Button>
       </div>}
-      {!!rows.length && <p className="connect-hint">{RECORDING_AUDIENCE_TEXT}</p>}
+      {!!rows.length && <p className="connect-hint">{RECORDING_AUDIENCE_TEXT} {RECORDING_KEPT_TEXT}</p>}
       {!!rows.length && (
         <ul aria-label={conversation === null ? 'All call recordings' : 'Call recordings'} className="connect-call-history">
           {rows.map((view) => {
@@ -172,6 +174,11 @@ function RecordingList({
                   ) : (
                     <audio controls preload="none" src={api.playURL(view.id)} aria-label={`Play ${name}`} />
                   ))}
+                {view.canPlay && (
+                  <a className="button button-secondary button-small" href={api.downloadURL(view.id)} download aria-label={`Download: ${name}`}>
+                    Download
+                  </a>
+                )}
                 {onRecap && view.callId && (
                   <Button
                     className="button button-secondary button-small"
@@ -235,6 +242,15 @@ export function CompanyCallRecordings({ company, people = [], occurrenceId }: { 
 /** Replay for a particular occurrence, subject to the room and recording ACLs. */
 export function OccurrenceCallRecordings({ company, conversationId, occurrenceId, people = [] }: { company: string; conversationId: string; occurrenceId: string; people?: readonly RecapPerson[] }) {
   return <RecordingRecaps company={company} conversation={conversationId} occurrenceId={occurrenceId} people={people} />;
+}
+
+/** The recordings of one chat, or of one meeting of it: what a notice about a recording opens. */
+export function NoticeRecordings({ company, conversationId, occurrenceId, onClose }: { company: string; conversationId: string; occurrenceId?: string; onClose: () => void }) {
+  return (
+    <ConnectModal wide title="Recordings" description="Download what you want to keep." onClose={onClose}>
+      <RecordingRecaps company={company} conversation={conversationId} occurrenceId={occurrenceId} people={[]} />
+    </ConnectModal>
+  );
 }
 
 function RecordingRecaps({ company, conversation, occurrenceId, people }: { company: string; conversation: string | null; occurrenceId?: string; people: readonly RecapPerson[] }) {

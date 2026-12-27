@@ -23,7 +23,6 @@ import (
 // communicationMediaSQLCeiling mirrors the PostgreSQL CHECK on
 // communication_media.size (migration 8). Configured limits may be lower, never higher.
 const communicationMediaSQLCeiling int64 = 25 << 20
-const communicationUserQuota = 500 << 20
 
 // clampMediaLimit keeps the effective limit at or below the SQL ceiling. Older
 // releases accepted up to 100 MiB, so an existing larger setting is lowered

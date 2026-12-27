@@ -71,6 +71,7 @@ export function recordingApi(company: string) {
       readResult(await request(route(recordingPaths.remove(company, recordingId)), { method: 'DELETE' })),
     /** Same-origin, cookie-authorized media source; never a public URL. */
     playURL: (recordingId: string) => serverURL(recordingPaths.play(company, recordingId)),
+    downloadURL: (recordingId: string) => serverURL(recordingPaths.download(company, recordingId)),
   };
 }
 

@@ -426,7 +426,7 @@ func TestRecordingConsentedArtifactIsPlayableFromProtectedStorage(t *testing.T) 
 		t.Fatalf("call view lacks the recording: %v", call["recording"])
 	}
 	var notice Message
-	if e := f.s.db.First(&notice, "id=?", f.rec(id).NoticeMessageID).Error; e != nil || notice.Body != recordingNoticeBody {
+	if e := f.s.db.First(&notice, "id=?", f.rec(id).NoticeMessageID).Error; e != nil || notice.Body != recordingNoticeText(recordingNoticeBody, 10) || !bytes.Contains([]byte(notice.Body), []byte("deleted after 10 days")) {
 		t.Fatalf("notice %v %v", notice, e)
 	}
 	if st, b := f.consent(f.memberC, id, "granted"); st != 200 || b["recording"].(map[string]any)["state"] != recordingRequested {
@@ -449,7 +449,7 @@ func TestRecordingConsentedArtifactIsPlayableFromProtectedStorage(t *testing.T) 
 	if rec.State != recordingReady || rec.ArtifactSHA256 != hex.EncodeToString(sum[:]) || rec.ArtifactSize != int64(len(content)) || rec.ArtifactMime != "video/mp4" {
 		t.Fatalf("artifact %+v", rec)
 	}
-	if rec.ExpiresAt == nil || rec.ExpiresAt.Sub(*rec.ReadyAt) != 90*24*time.Hour {
+	if rec.ExpiresAt == nil || rec.ExpiresAt.Sub(*rec.ReadyAt) != 10*24*time.Hour {
 		t.Fatalf("retention %v %v", rec.ReadyAt, rec.ExpiresAt)
 	}
 	if want := []string{">consent_pending:requested", "consent_pending>requested:consented", "requested>recording:egress_started", "recording>stopping:host_stopped", "stopping>processing:host_stopped", "processing>ready:verified"}; !equalStrings(transitionsOf(t, f.s, id), want) {
@@ -778,6 +778,10 @@ func TestRecordingRetentionDeletesArtifact(t *testing.T) {
 	if rec.State != recordingReady {
 		t.Fatalf("%+v", rec)
 	}
+	// The people are told three days before the end.
+	if n, e := f.s.RunRecordingExpiryNotices(t.Context(), rec.ExpiresAt.Add(-recordingExpiryNotice)); e != nil || n != 1 {
+		t.Fatal("not told", n, e)
+	}
 	if n, e := runRetentionKinds(t, f.s, rec.ExpiresAt.Add(-time.Minute), "recordings"); e != nil || n != 0 {
 		t.Fatal("expired early", n, e)
 	}
@@ -912,6 +916,10 @@ func TestMigration96MirrorsAndCoversModels(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	expiryUp, e := os.ReadFile("../migrations/128_recording_expiry_notice.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
 	for _, name := range []string{"96_call_recordings.up.sql", "96_call_recordings.down.sql", "110_meeting_recording_notice.up.sql", "110_meeting_recording_notice.down.sql"} {
 		a, e1 := os.ReadFile("../migrations/" + name)
 		b, e2 := os.ReadFile("../../encore/api/migrations/" + name)
@@ -936,6 +944,12 @@ func TestMigration96MirrorsAndCoversModels(t *testing.T) {
 			if field.DBName == "notice_only" && statement.Schema.Table == "connect_call_recordings" {
 				if !bytes.Contains(noticeUp, []byte("ADD COLUMN notice_only ")) {
 					t.Fatal("missing recording policy column")
+				}
+				continue
+			}
+			if field.DBName == "expiry_warned_at" && statement.Schema.Table == "connect_call_recordings" {
+				if !bytes.Contains(expiryUp, []byte("ADD COLUMN expiry_warned_at ")) {
+					t.Fatal("missing expiry notice column")
 				}
 				continue
 			}

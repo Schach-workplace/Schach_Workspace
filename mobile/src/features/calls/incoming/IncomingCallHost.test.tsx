@@ -379,7 +379,7 @@ it("asks for recording consent before joining (T044)", async () => {
   await open();
   await press("Answer voice call");
   expect(host.textContent).toContain("This call is being recorded");
-  expect(host.textContent).toContain("deleted after 90 days");
+  expect(host.textContent).toContain("deleted after 10 days");
   expect(env.setCall).not.toHaveBeenCalled();
   await press("Consent to recording");
   expect(answers).toEqual(["granted"]);

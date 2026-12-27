@@ -1,0 +1,43 @@
+# E2E-MEET-29b (owner, 27 December 2026), now: the notice before a recording is deleted, and saving the recording.
+# Before the start: a meeting was recorded (meetings/recording), and the recording ends in less than 3 days, so that the
+# worker of the server has sent the notice. The folder is not chosen here: the flow goes back and checks the words.
+# Needs QA_EMAIL (a person who was in the recorded meeting), QA_PASSWORD and QA_COMPANY. It changes no data.
+# Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
+appId: ${QA_APP_ID}
+name: A recording will be deleted
+tags: [meetings, now, android]
+---
+- runFlow: ../subflows/sign-in.yaml
+- evalScript: '${output.app = QA_APP_ID.endsWith(".staging") ? "workspace-staging://" : "workspace://"}'
+- openLink: '${output.app + "inbox?company=" + encodeURIComponent(QA_COMPANY)}'
+- scrollUntilVisible:
+    element: '.*A recording will be deleted soon.*'
+    direction: DOWN
+    timeout: 40000
+- takeScreenshot: RecordingExpires-inbox
+- tapOn: '.*A recording will be deleted soon.*'
+- extendedWaitUntil:
+    visible: '.*Deleted in [1-3] days?.*'
+    timeout: 20000
+- assertVisible: '.*You get a notice before that[.]'
+- takeScreenshot: RecordingExpires-list
+- tapOn: More for the recording of .*
+- extendedWaitUntil:
+    visible: Save to this phone
+    timeout: 10000
+- takeScreenshot: RecordingExpires-menu
+- tapOn:
+    id: recording-save
+- extendedWaitUntil:
+    visible: '(?i).*use this folder.*'
+    timeout: 60000
+- repeat:
+    while:
+      visible: '(?i).*use this folder.*'
+    times: 4
+    commands:
+      - back
+- extendedWaitUntil:
+    visible: Recording not saved
+    timeout: 10000
+- takeScreenshot: RecordingExpires-not-saved

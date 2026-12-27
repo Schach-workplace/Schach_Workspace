@@ -17,11 +17,11 @@ Both runtime adapters read `MEDIA_ROOT`, `CLAMAV_ADDRESS`, `MFA_ENCRYPTION_KEY`,
 | Setting | Default policy |
 | --- | --- |
 | `COMMUNICATION_MEDIA_LIMIT_BYTES` | 25 MiB (26214400 bytes) per file. May be lowered, never raised: the PostgreSQL `communication_media.size` CHECK is 26214400. A larger value is lowered to 26214400 at startup with a logged warning (see the upgrade note in [Operations](OPERATIONS.md#paired-database-and-media-backuprestore-rehearsal)). Web and mobile clients refuse files above 25 MiB before upload. Keep the reverse proxy body limit at or above 30 MB (see the deployment guide). |
-| `COMMUNICATION_USER_QUOTA_BYTES` | 500 MiB per uploader per company |
+| `COMMUNICATION_USER_QUOTA_BYTES` | 5 GiB per uploader per company |
 | `COMMUNICATION_COMPANY_QUOTA_BYTES` | 25 GiB per company |
 | `COMMUNICATION_UNUSED_UPLOAD_HOURS` | 24 hours |
-| `COMMUNICATION_MEDIA_RETENTION_DAYS` | 90 days for bound media |
-| `COMMUNICATION_MESSAGE_RETENTION_DAYS` | 365 days for conversation text/revisions and derived content |
+| `COMMUNICATION_MEDIA_RETENTION_DAYS` | `forever` for bound media; a number of days deletes older ones |
+| `COMMUNICATION_MESSAGE_RETENTION_DAYS` | `forever` for conversation text/revisions and derived content; a number of days deletes older ones |
 
 Existing task evidence and finance receipts retain their 10-MiB format/permission controls. Quarantined/rejected reservations count against quota until cleanup. Communication files are privately written with file/directory sync and path/symlink checks, scanned by ClamAV INSTREAM, and downloaded through current ACL checks. Protect the filesystem from operator/public static access. Scanner signature updates need controlled outbound network access; an outage fails closed and needs operator alerting.
 

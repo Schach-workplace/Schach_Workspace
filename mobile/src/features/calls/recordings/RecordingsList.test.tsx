@@ -11,7 +11,11 @@ const env = vi.hoisted(() => ({
   requests: [] as { path: string; method?: string }[],
   respond: (_path: string, _method?: string): unknown => ({ recordings: [] }),
   hints: new Set<(hint: { kind: string; conversationId: string; eventKind?: string }) => void>(),
+  save: vi.fn(),
+  say: vi.fn(),
 }));
+vi.mock("../../chat/viewer/phoneFile", () => ({ FileGone: class extends Error {}, saveToPhone: env.save }));
+vi.mock("../../../ui/Message", async (original) => ({ ...(await original<object>()), useMessage: () => env.say }));
 vi.mock("../../../client", () => ({
   client: {
     generation: 1,
@@ -153,12 +157,31 @@ it("shows state, length and days left, and plays only through the protected addr
   expect(byId("recording-rec-3")!.textContent).toMatch(/Failed[\s\S]*declined/);
   // Only what may be played is a button, and nobody may delete here
   expect(byId("recording-rec-2")!.getAttribute("role")).not.toBe("button");
-  expect(host.querySelector('[data-testid^="recording-more-"]')).toBeNull();
+  expect(byId("recording-more-rec-2")).toBeNull();
+  await press(byId("recording-more-rec-1"), "More");
+  expect(byId("recording-delete")).toBeNull();
+  await press(host.querySelector<HTMLElement>('[role="dialog"] [aria-label="Close"]'), "Close");
   expect(host.querySelector("video")).toBeNull();
   await press(byId("recording-rec-1"), "row");
   const video = host.querySelector("video")!;
   expect(video.getAttribute("data-uri")).toBe("https://server/api/companies/c/recordings/rec-1/play");
   expect(video.getAttribute("data-auth")).toBe("Bearer session-token");
+});
+
+it("saves a recording under the name of its meeting and its day, and says when it did not work", async () => {
+  env.respond = () => ({ recordings: [row({ meetingTitle: "Lift plan" })] });
+  env.say.mockClear();
+  env.save.mockReset().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(true);
+  await show();
+  await press(byId("recording-more-rec-1"), "More");
+  expect(byId("recording-save")!.textContent).toContain("Deleted in 30 days");
+  await press(byId("recording-save"), "Save");
+  expect(env.save).toHaveBeenCalledWith({ path: "/companies/c/recordings/rec-1/play?download=1", name: "Lift plan 2026-12-17.mp4" });
+  const failed = env.say.mock.lastCall![0];
+  expect(failed).toMatchObject({ kind: "failed", title: "Recording not saved" });
+  await act(async () => failed.action.onPress());
+  await settle();
+  expect(env.say.mock.lastCall![0]).toMatchObject({ kind: "done", title: "Recording saved" });
 });
 
 it("asks before it deletes, and only offers it to the person who may", async () => {
@@ -168,7 +191,9 @@ it("asks before it deletes, and only offers it to the person who may", async () 
     return { recordings: rows };
   };
   await show();
-  expect(byId("recording-more-rec-2")).toBeNull();
+  await press(byId("recording-more-rec-2"), "More");
+  expect(byId("recording-delete")).toBeNull();
+  await press(host.querySelector<HTMLElement>('[role="dialog"] [aria-label="Close"]'), "Close");
   await press(byId("recording-more-rec-1"), "More");
   await press(byId("recording-delete"), "Delete");
   expect(host.textContent).toContain("Delete this recording?");
@@ -279,5 +304,7 @@ it("opens the recap of a call only where the page offers it (T046)", async () =>
   await press(byId("recording-recap"), "Recap");
   expect(onRecap).toHaveBeenCalledWith("call-9");
   await show();
-  expect(byId("recording-more-rec-1")).toBeNull();
+  await press(byId("recording-more-rec-1"), "More");
+  expect(byId("recording-save")).not.toBeNull();
+  expect(byId("recording-recap")).toBeNull();
 });

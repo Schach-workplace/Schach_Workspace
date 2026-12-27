@@ -481,7 +481,7 @@ func TestMigration99MirrorsCoversModelsAndDownUp(t *testing.T) {
 				t.Fatal(name, e)
 			}
 		}
-		if days, e := f.s.messageRetentionDays(f.s.db, f.cid, room); e != nil || days != 365 {
+		if days, e := f.s.messageRetentionDays(f.s.db, f.cid, room); e != nil || days != keepForeverDays {
 			t.Fatal("down must return to the deployment default", days, e)
 		}
 		f.setRoom(room, map[string]any{"messageRetentionDays": 7})

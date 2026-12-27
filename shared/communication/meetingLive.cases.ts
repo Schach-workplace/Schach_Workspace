@@ -133,6 +133,7 @@ export function registerMeetingLiveCases(it: any, expect: any) {
     expect(pollPercent({ counts: [1, 3], votes: 4 }, 1)).toBe(75);
     expect(pollPercent({ counts: [0, 0], votes: 0 }, 0)).toBe(0);
     expect(liveStateLabel({ state: "ended", retentionDays: 365 })).toContain("365 days");
+    expect(liveStateLabel({ state: "ended", retentionDays: 36500 })).toBe("Ended · chat is kept");
     expect(meetingLiveErrorText("reaction_rate_limited", "x")).toContain("Too many reactions");
     expect(meetingLiveErrorText("other", "fallback")).toBe("fallback");
   });

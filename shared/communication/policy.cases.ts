@@ -41,6 +41,7 @@ export function registerPolicyCases(it: any, expect: any, policy: Policy) {
     expect(policy.ruleText({ days: 3650, source: "deployment" })).toBe("3,650 days, workspace default");
     // A later server may name another source: the days still read right.
     expect(policy.ruleText({ days: 5, source: "space" as never })).toBe("5 days");
+    expect(policy.ruleText({ days: 36500, source: "deployment" })).toBe("forever, workspace default");
   });
 
   it("tells members the real lifetime of files and an active hold", () => {
@@ -49,6 +50,14 @@ export function registerPolicyCases(it: any, expect: any, policy: Policy) {
       "Messages here are deleted after 30 days, files after 30 days and recordings after 90 days.",
     );
     expect(policy.retentionNotice(roomRetention({ onHold: true }))).toContain("paused");
+    // Kept forever is never said as a number of days.
+    const kept = retention(36500, 36500);
+    expect(policy.retentionNotice(roomRetention({ retention: kept }))).toBe(
+      "Messages and files here are kept. Recordings are deleted after 90 days.",
+    );
+    expect(policy.retentionNotice(roomRetention({ retention: retention(36500, 30) }))).toBe(
+      "Messages here are kept. Files are deleted after 30 days and recordings after 90 days.",
+    );
   });
 
   it("reads days strictly and keeps empty as the default", () => {

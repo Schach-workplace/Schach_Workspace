@@ -1,5 +1,6 @@
 // No drawing: follows Meetings
-// The recordings of the whole company, for founder, CEO and admin. The server gives them to nobody else.
+// The recordings of the whole company, for founder, CEO and admin. The server gives them to nobody else. With a chat:
+// the recordings of that chat, or of one meeting in it, for the people who were in the call.
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { Loading } from "../../../ui/Loading";
@@ -7,7 +8,7 @@ import { RecordingsList } from "../../calls/recordings/RecordingsList";
 import { PageFrame } from "../../shell/PageFrame";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 
-export function AllRecordingsScreen() {
+export function AllRecordingsScreen({ chat, occurrence }: { chat?: string; occurrence?: string }) {
   const w = useWorkspace();
   const { company } = w;
   const [focused, setFocused] = useState(false);
@@ -28,7 +29,8 @@ export function AllRecordingsScreen() {
       {!focused ? null : w.foreground && w.work ? (
         <RecordingsList
           company={company}
-          conversationId={null}
+          conversationId={chat ?? null}
+          occurrenceId={occurrence}
           onRecap={(call) => router.push({ pathname: "/meeting/recap", params: { company, call } })}
         />
       ) : (

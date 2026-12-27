@@ -18,6 +18,8 @@ vi.mock('@livekit/components-react', () => ({
   ControlBar: () => null,
   useRemoteParticipants: () => [],
   useLocalParticipant: () => ({ localParticipant: {}, isMicrophoneEnabled: false }),
+  useLocalParticipantPermissions: () => undefined,
+  useTrackToggle: () => ({ enabled: false, pending: false, toggle: async () => undefined }),
   useIsMuted: () => false,
   useMaybeRoomContext: () => undefined,
   useTrackRefContext: () => ({}),
@@ -34,6 +36,12 @@ import type { CallRecordingView } from '../../../shared/communication/callRecord
 const call = { id: 'call', kind: 'audio', version: 1, state: 'active', createdBy: 'host' };
 const connection = { token: 'jwt', url: 'wss://rtc.test', call, canEnd: true };
 const STATUS = '/companies/c1/calls/call/recording';
+
+/** Record call stands under More. Open or not, afterwards it is open. */
+function openMore() {
+  const more = screen.getByRole('button', { name: 'More call tools' });
+  if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more);
+}
 
 function view(over: Partial<CallRecordingView> = {}): CallRecordingView {
   return {
@@ -108,15 +116,18 @@ it('lets the host start and stop a recording and shows a prominent live banner',
   };
   render(room());
   expect(screen.getByText('Recording off')).toBeTruthy();
+  openMore();
   fireEvent.click(await screen.findByRole('button', { name: 'Record call' }));
   const banner = await screen.findByRole('status', { name: /Recording/ });
   expect(banner.textContent).toContain('Recording');
   expect(banner.className).toContain('connect-recording-live');
   expect(banner.querySelector('.connect-recording-dot')).toBeTruthy();
+  openMore();
   expect(screen.queryByRole('button', { name: 'Record call' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
   await waitFor(() => expect(sent(`${STATUS}/stop`)).toHaveLength(1));
   // Refetched after the action: nothing runs any more.
+  openMore();
   await screen.findByRole('button', { name: 'Record call' });
   expect(screen.getByText('Recording off')).toBeTruthy();
 });
@@ -125,11 +136,13 @@ it('hides the record button when recording is not configured or the viewer is no
   routes[STATUS] = () => ({ recording: null, canRecord: true, available: false });
   const { unmount } = render(room());
   await waitFor(() => expect(sent(STATUS, 'GET')).toHaveLength(1));
+  openMore();
   expect(screen.queryByRole('button', { name: 'Record call' })).toBeNull();
   unmount();
   routes[STATUS] = () => ({ recording: null, canRecord: false, available: true });
   render(room());
   await waitFor(() => expect(sent(STATUS, 'GET')).toHaveLength(2));
+  openMore();
   expect(screen.queryByRole('button', { name: 'Record call' })).toBeNull();
 });
 
@@ -162,7 +175,7 @@ it('asks a participant for consent in the call, then lets them withdraw from the
   expect(dialog.textContent).toMatch(/Nothing is recorded until everyone/);
   expect(dialog.textContent).toMatch(/cancels the recording for everyone/);
   expect(dialog.textContent).toMatch(/the recording stops/);
-  expect(dialog.textContent).toMatch(/deleted after 90 days/);
+  expect(dialog.textContent).toMatch(/deleted after 10 days/);
   expect(screen.getByRole('status', { name: /Recording requested/ })).toBeTruthy();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Consent to recording' }));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
@@ -306,6 +319,10 @@ it('lists the room recordings with state, expiry, an authorized player and delet
   expect(items[0].textContent).toMatch(/Deleted automatically in 10 days/);
   const player = items[0].querySelector('video')!;
   expect(player.getAttribute('src')).toBe('/api/companies/c1/recordings/rec_ready/play');
+  const save = within(items[0]).getByRole('link', { name: /^Download: Recording/ });
+  expect(save.getAttribute('href')).toBe('/api/companies/c1/recordings/rec_ready/play?download=1');
+  expect(save.hasAttribute('download')).toBe(true);
+  expect(within(items[1]).queryByRole('link')).toBeNull();
   expect(items[1].textContent).toContain('Processing');
   expect(items[1].querySelector('video,audio')).toBeNull();
   expect(within(items[1]).queryByRole('button', { name: /Delete/ })).toBeNull();

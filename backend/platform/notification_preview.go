@@ -387,6 +387,7 @@ func (s *Server) workAlertPreview(w http.ResponseWriter, r *http.Request) error 
 				return e
 			}
 			out.workAlertIDs, out.At = noticeAlertIDs(n), n.CreatedAt
+			out.ConversationID, out.MeetingID, out.OccurrenceID = n.ConversationID, n.MeetingID, n.OccurrenceID
 			out.Title, out.Text = n.Title, previewText("", n.Body)
 			out.describe(kind)
 		} else {
@@ -425,6 +426,10 @@ func (s *Server) workAlertTarget(w http.ResponseWriter, r *http.Request) error {
 		CompanyID string `json:"companyId"`
 		EventID   string `json:"eventId"`
 		Kind      string `json:"kind"`
+		// What an update about a recording opens.
+		ConversationID string `json:"conversationId,omitempty"`
+		MeetingID      string `json:"meetingId,omitempty"`
+		OccurrenceID   string `json:"occurrenceId,omitempty"`
 		workAlertIDs
 	}
 	e := s.withWorkAlert(r, func(tx *gorm.DB, a *access, job AttentionPush) error {
@@ -438,6 +443,7 @@ func (s *Server) workAlertTarget(w http.ResponseWriter, r *http.Request) error {
 				return missing()
 			}
 			out.workAlertIDs = noticeAlertIDs(n)
+			out.ConversationID, out.MeetingID, out.OccurrenceID = n.ConversationID, n.MeetingID, n.OccurrenceID
 			return nil
 		}
 		var item AttentionItem

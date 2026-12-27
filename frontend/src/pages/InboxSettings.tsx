@@ -14,6 +14,8 @@ import { hasCalendarReturn } from '../calendarReturn';
 import ExternalChannelsAdmin from '../components/ExternalChannelsAdmin';
 import { CompanyLogoControls, CompanyMark } from '../components/CompanyLogo';
 import { BrowserNotifications } from '../communication/NotificationCenter';
+import { NoticeRecordings } from '../communication/CallRecordings';
+import { RECORDING_EXPIRING_KIND } from '../../../shared/communication/callRecording';
 import {
   Bell,
   Building2,
@@ -53,6 +55,8 @@ import {
 } from '../../../shared/notificationHistory';
 import '../styles/shell.css';
 
+const recordingOf = (n: Notification) => n.kind === RECORDING_EXPIRING_KIND && !!n.conversationId;
+
 export function InboxPage({
   onTask,
   onExpense,
@@ -64,6 +68,7 @@ export function InboxPage({
   const data = store.data!;
   const [filter, setFilter] = useState<NotificationFilter>('all');
   const [error, setError] = useState('');
+  const [recordings, setRecordings] = useState<Notification | null>(null);
   const [bulkRead, setBulkRead] = useState<'idle' | 'pending' | 'complete'>('idle');
   const [position, setPosition] = useState<{ snapshot: string; trail: string[] }>();
   const [revision, setRevision] = useState(0);
@@ -191,7 +196,9 @@ export function InboxPage({
             ? `Open expense: ${n.title}`
             : n.taskId
               ? `Open task: ${n.title}`
-              : `Mark ${n.title} as read`;
+              : recordingOf(n)
+                ? `Open recordings: ${n.body}`
+                : `Mark ${n.title} as read`;
           return (
             <article className={`notification ${n.read ? 'read' : 'unread'}`} key={n.id}>
               <span
@@ -209,7 +216,7 @@ export function InboxPage({
                   <time>{relativeTime(n.createdAt)}</time>
                 </div>
               </div>
-              {(n.expenseId || n.taskId || !n.read) && (
+              {(n.expenseId || n.taskId || recordingOf(n) || !n.read) && (
                 <Button
                   type="button"
                   className="notification-open"
@@ -218,6 +225,7 @@ export function InboxPage({
                   onClick={() => {
                     if (!n.read) void read([n.id]);
                     if (n.expenseId) onExpense(n.expenseId);
+                    else if (recordingOf(n)) setRecordings(n);
                     else if (n.taskId) {
                       if (data.tasks.some((t) => t.id === n.taskId)) onTask(n.taskId);
                       else
@@ -228,7 +236,7 @@ export function InboxPage({
                   }}
                 />
               )}
-              {!n.read && (n.expenseId || n.taskId) && (
+              {!n.read && (n.expenseId || n.taskId || recordingOf(n)) && (
                 <Button
                   type="button"
                   className="icon-button notification-mark-read"
@@ -261,6 +269,14 @@ export function InboxPage({
           {!!nextCursor && <Button variant="secondary" disabled={store.saving} onClick={() =>
             setPosition({ snapshot, trail: [...trail, nextCursor] })}>Older updates</Button>}
         </div>
+      )}
+      {recordings?.conversationId && (
+        <NoticeRecordings
+          company={data.company.id}
+          conversationId={recordings.conversationId}
+          occurrenceId={recordings.occurrenceId}
+          onClose={() => setRecordings(null)}
+        />
       )}
     </div>
   );

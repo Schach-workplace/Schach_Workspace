@@ -133,7 +133,7 @@ func TestRetentionPerRoomOverrideAndCompanyDefault(t *testing.T) {
 	keep := f.aged(short, "c", "Recent in short room", 3)
 	ancient := f.aged(long, "d", "Kept by override", 100)
 
-	// Nothing is set: nothing is deleted (365 days).
+	// Nothing is set: nothing is deleted (kept forever).
 	if n := f.run(); n != 0 || f.purged(a) || f.purged(b) {
 		t.Fatal("the default behaviour changed", n)
 	}
@@ -299,6 +299,7 @@ func TestRetentionRegistryFailureBackoffAndRecordingCeiling(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	f.s.opts.RecordingRetentionDays = 90
 	add("rec_bad", 95)
 	add("rec_old", 91)
 	add("rec_mid", 40)
@@ -324,9 +325,9 @@ func TestRetentionRegistryFailureBackoffAndRecordingCeiling(t *testing.T) {
 		f.s.db.First(&p, "id=?", id)
 		return p.State
 	}
-	// 90 days by default; the failing recording does not stop the other.
+	// 90 days in this deployment; the failing recording does not stop the other.
 	if n, e := f.s.RunRetention(t.Context(), time.Now()); e == nil || n != 1 || state("rec_old") != "expired" || state("rec_bad") != "ready" {
-		t.Fatal("default 90 days", n, e)
+		t.Fatal("90 days", n, e)
 	}
 	var failure CommunicationJobFailure
 	if e := f.s.db.First(&failure, "job=? AND item_id=?", "retention_recording_probes", "rec_bad").Error; e != nil || failure.Attempts != 1 {
@@ -363,6 +364,7 @@ func TestRetentionRegistryFailureBackoffAndRecordingCeiling(t *testing.T) {
 
 func TestRetentionLeaseAllowsOneRunner(t *testing.T) {
 	f := newRetentionFixture(t)
+	f.s.opts.MessageRetentionDays = 365
 	room := f.room("group")
 	id := f.aged(room, "old", "old", 400)
 	if _, claimed, e := f.s.claimRetention(t.Context(), "retention", "other-replica"); e != nil || !claimed {
@@ -379,6 +381,7 @@ func TestRetentionLeaseAllowsOneRunner(t *testing.T) {
 
 func TestRetentionHoldsKeepContentUntilConfirmedRelease(t *testing.T) {
 	f := newRetentionFixture(t)
+	f.s.opts.MessageRetentionDays = 365
 	held, free := f.room("group"), f.room("group")
 	a, media := f.agedFile(held, "held", 400)
 	b := f.aged(free, "free", "free", 400)

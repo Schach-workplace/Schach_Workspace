@@ -487,13 +487,13 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 		opts.MediaLimitBytes = 25 << 20
 	}
 	if opts.MediaUserQuotaBytes == 0 {
-		opts.MediaUserQuotaBytes = 500 << 20
+		opts.MediaUserQuotaBytes = 5 << 30
 	}
 	if opts.MediaCompanyQuotaBytes == 0 {
 		opts.MediaCompanyQuotaBytes = 25 << 30
 	}
 	if opts.MediaRetentionDays == 0 {
-		opts.MediaRetentionDays = 90
+		opts.MediaRetentionDays = keepForeverDays
 	}
 	if opts.UnusedUploadHours == 0 {
 		opts.UnusedUploadHours = 24
@@ -502,7 +502,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 		opts.MediaPartBytes = mediaMinPartBytes
 	}
 	if opts.MessageRetentionDays == 0 {
-		opts.MessageRetentionDays = 365
+		opts.MessageRetentionDays = keepForeverDays
 	}
 	opts.MediaLimitBytes = clampMediaLimit(opts.MediaLimitBytes)
 	if opts.MediaLimitBytes < 1 || opts.MediaUserQuotaBytes < opts.MediaLimitBytes || opts.MediaCompanyQuotaBytes < opts.MediaUserQuotaBytes || opts.MediaRetentionDays < 1 || opts.UnusedUploadHours < 1 || opts.MessageRetentionDays < 1 {

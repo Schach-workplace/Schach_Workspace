@@ -91,7 +91,9 @@ var (
 const (
 	// maxRecordingRetentionDays is the product decision (T002.03): 90 days.
 	// A deployment may keep recordings for less, never for longer.
-	maxRecordingRetentionDays     = 90
+	maxRecordingRetentionDays = 90
+	// defaultRecordingRetentionDays: the owner's choice (27 December 2026).
+	defaultRecordingRetentionDays = 10
 	defaultRecordingConsentWindow = 2 * time.Minute
 	// defaultRecordingMaxBytes is what one upload to the object store may
 	// carry (5 GiB, the S3 single-PUT limit); recordingMaxBytes also applies
@@ -148,7 +150,10 @@ type ConnectCallRecording struct {
 	ReadyAt            *time.Time
 	ExpiresAt          *time.Time
 	EndedAt            *time.Time
-	UpdatedAt          time.Time `gorm:"not null"`
+	// ExpiryWarnedAt is when the people of the recording were told that it
+	// will be deleted. From then on ExpiresAt is the time they were told.
+	ExpiryWarnedAt *time.Time `gorm:""`
+	UpdatedAt      time.Time  `gorm:"not null"`
 }
 
 func (ConnectCallRecording) TableName() string { return "connect_call_recordings" }
@@ -222,11 +227,7 @@ func (s *Server) recordingAvailable(companyID string) bool {
 }
 
 func (s *Server) recordingRetention() time.Duration {
-	days := s.opts.RecordingRetentionDays
-	if days <= 0 || days > maxRecordingRetentionDays {
-		days = maxRecordingRetentionDays
-	}
-	return time.Duration(days) * 24 * time.Hour
+	return time.Duration(s.recordingRetentionDefault()) * 24 * time.Hour
 }
 
 func (s *Server) recordingConsentWindow() time.Duration {
@@ -627,8 +628,12 @@ func recordingStageListener(tx *gorm.DB, companyID, callID, userID string) (bool
 // time so a later change applies both ways), never later than the stamp
 // written when it became ready (the deployment ceiling). The T051 retention
 // job expires it by the same rule unless a hold keeps it; a hold keeps the
-// bytes but grants no playback.
+// bytes but grants no playback. Once the people were told a time
+// (RunRecordingExpiryNotices), that time counts.
 func recordingExpiry(tx *gorm.DB, rec ConnectCallRecording) (*time.Time, error) {
+	if rec.ExpiryWarnedAt != nil {
+		return rec.ExpiresAt, nil
+	}
 	return recordingClassExpiry(tx, rec.CompanyID, rec.ConversationID, rec.ReadyAt, rec.ExpiresAt)
 }
 
@@ -820,10 +825,19 @@ func callRecordingSummary(tx *gorm.DB, a *conversationScope, call CommunicationC
 	return recordingView(tx, *rec, a, control, "", time.Now().UTC())
 }
 
-// recordingNoticeBody is the plain notice older clients read in the room.
-const recordingNoticeBody = "Recording requested for this call. Nothing is recorded until everyone in the call consents in the app; anyone who has not consented cannot join while it runs. If someone withdraws consent, the recording stops and only the part before that is kept, or nothing. Recordings can be played by the host, the people who were in the call and company admins, and are deleted after 90 days."
-const callRecordingNoticeBody = "The host started recording this call. A recording indicator stays visible while it is being recorded. Recordings can be played by the host, the people who participated in the recording and company admins, and are deleted after 90 days."
-const meetingRecordingNoticeBody = "The host started recording this meeting. A recording indicator stays visible while the main meeting room is being recorded. Recordings can be played by the host, the people who participated in the recording and company admins, and are deleted after 90 days."
+// recordingNoticeBody is the plain notice older clients read in the room (%d:
+// how long the room keeps recordings, see recordingNoticeText).
+const recordingNoticeBody = "Recording requested for this call. Nothing is recorded until everyone in the call consents in the app; anyone who has not consented cannot join while it runs. If someone withdraws consent, the recording stops and only the part before that is kept, or nothing. Recordings can be played by the host, the people who were in the call and company admins, and are deleted after %d days. You get a notice before that."
+const callRecordingNoticeBody = "The host started recording this call. A recording indicator stays visible while it is being recorded. Recordings can be played by the host, the people who participated in the recording and company admins, and are deleted after %d days. You get a notice before that."
+const meetingRecordingNoticeBody = "The host started recording this meeting. A recording indicator stays visible while the main meeting room is being recorded. Recordings can be played by the host, the people who participated in the recording and company admins, and are deleted after %d days. You get a notice before that."
+
+func recordingNoticeText(body string, days int) string {
+	words := strconv.Itoa(days) + " days"
+	if days == 1 {
+		words = "1 day"
+	}
+	return strings.Replace(body, "%d days", words, 1)
+}
 
 func (s *Server) startRecording(w http.ResponseWriter, r *http.Request) error {
 	call, e := s.callScope(r)
@@ -919,6 +933,11 @@ func (s *Server) createRecordingLocked(tx *gorm.DB, a *conversationScope, call C
 			notice.Body = meetingRecordingNoticeBody
 		}
 	}
+	kept, e := s.roomRetention(tx, a.CompanyID, a.Conversation.ID)
+	if e != nil {
+		return nil, e
+	}
+	notice.Body = recordingNoticeText(notice.Body, kept.Recordings.Days)
 	message, _, e := s.postMessage(tx, a, outgoingMessage{Input: notice, Hash: payloadHash(notice)})
 	if e != nil {
 		return nil, e
@@ -1491,12 +1510,21 @@ func (s *Server) playRecording(w http.ResponseWriter, r *http.Request) error {
 	if access == recordingAccessAdmin {
 		action = "connect_call_recording_played_by_admin"
 	}
+	// ?download=1: the same check, the same bytes, saved as a file.
+	disposition, filename := "inline", "Call recording.mp4"
+	if r.URL.Query().Get("download") == "1" {
+		disposition = "attachment"
+		action = strings.Replace(action, "_played", "_downloaded", 1)
+		if filename, e = recordingFileName(s.db.WithContext(r.Context()), rec); e != nil {
+			return e
+		}
+	}
 	if e := connectAudit(s.db.WithContext(r.Context()), rec.CompanyID, viewer, "call:"+rec.CallID, action, nil, map[string]any{"recordingId": rec.ID, "access": access, "range": recordingAuditRange(r.Header.Get("Range"))}); e != nil {
 		return e
 	}
 	header := fence.Header()
 	header.Set("Content-Type", rec.ArtifactMime)
-	header.Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": "Call recording.mp4"}))
+	header.Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": filename}))
 	header.Set("Cache-Control", "private, no-store")
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("Content-Security-Policy", "default-src 'none'; sandbox")
@@ -1512,6 +1540,37 @@ func (s *Server) playRecording(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	return e
+}
+
+// recordingFileName names a downloaded recording after its meeting, or its
+// room, and the day it was recorded.
+func recordingFileName(tx *gorm.DB, rec ConnectCallRecording) (string, error) {
+	view := &callRecordingView{CallID: rec.CallID, ConversationID: rec.ConversationID, RequestedAt: rec.RequestedAt}
+	if e := recordingListTitles(tx, rec.CompanyID, []*callRecordingView{view}); e != nil {
+		return "", e
+	}
+	var company Company
+	if e := tx.Select("id", "timezone").First(&company, "id=?", rec.CompanyID).Error; e != nil {
+		return "", e
+	}
+	name := view.MeetingTitle
+	if name == "" {
+		name = view.RoomTitle
+	}
+	name = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r < ' ' || strings.ContainsRune(`\/:*?"<>|`, r) {
+			return ' '
+		}
+		return r
+	}, name))
+	if name == "" {
+		name = "Call recording"
+	}
+	ending := ".mp4"
+	if strings.HasPrefix(rec.ArtifactMime, "audio/") {
+		ending = ".m4a"
+	}
+	return truncateRunes(name, 80) + " " + knowledgeCivilDate(company.Timezone, rec.RequestedAt) + ending, nil
 }
 
 // recordingAuditRange keeps a requested range for the audit, bounded.

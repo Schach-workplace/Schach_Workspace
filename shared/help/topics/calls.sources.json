@@ -33,7 +33,8 @@
   "use-the-controls-in-a-call": {
     "web": [
       "frontend/src/communication/Calls.tsx",
-      "frontend/src/communication/CallRoom.tsx", "frontend/src/communication/CallDock.tsx",
+      "frontend/src/communication/CallRoom.tsx",
+      "frontend/src/communication/CallDock.tsx",
       "frontend/src/calls/devices/CallDeviceControls.tsx",
       "frontend/src/communication/CallRequests.tsx"
     ],
@@ -103,7 +104,9 @@
   "record-a-call": {
     "web": [
       "frontend/src/communication/Calls.tsx",
-      "frontend/src/communication/CallRecordingControls.tsx"
+      "frontend/src/communication/CallRecordingControls.tsx",
+      "frontend/src/communication/CallRoom.tsx",
+      "frontend/src/communication/CallDock.tsx"
     ],
     "app": [
       "mobile/src/features/chat/ConversationTopBar.tsx",
@@ -114,7 +117,8 @@
   "watch-a-recording": {
     "web": [
       "frontend/src/communication/Connect.tsx",
-      "frontend/src/communication/CallRecordings.tsx"
+      "frontend/src/communication/CallRecordings.tsx",
+      "frontend/src/pages/InboxSettings.tsx"
     ],
     "app": [
       "mobile/src/features/chat/details/SessionRows.tsx",

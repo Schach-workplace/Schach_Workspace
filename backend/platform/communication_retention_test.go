@@ -17,6 +17,7 @@ func TestRetentionPurgesDerivedPrivateTextButKeepsRetryTombstone(t *testing.T) {
 	if e := recordSnapshot(s.db, record, "Secret reason"); e != nil {
 		t.Fatal(e)
 	}
+	s.opts.MessageRetentionDays = 365
 	recipient := CommunicationRecipient{RecordID: record.ID, Revision: 1, UserID: uid, CompanyID: cid, ConversationID: conv, Response: "Secret option"}
 	if e := s.db.Create(&recipient).Error; e != nil {
 		t.Fatal(e)

@@ -7,6 +7,11 @@ const env = vi.hoisted(() => ({ request: vi.fn(), mutate: vi.fn() }));
 vi.mock('../data/api', () => ({ request: env.request }));
 vi.mock('../components/AttentionInbox', () => ({ default: () => null }));
 vi.mock('../components/ChatMentions', () => ({ default: () => null }));
+vi.mock('../communication/CallRecordings', () => ({
+  NoticeRecordings: (props: Record<string, unknown>) => (
+    <div role="dialog">{`${props.company} ${props.conversationId} ${props.occurrenceId}`}</div>
+  ),
+}));
 vi.mock('../store', () => ({
   useWorkspace: () => ({
     mode: 'api',
@@ -52,4 +57,25 @@ it('pages the authorized list and applies bulk read to the captured snapshot', a
     '/notifications/read', { ids: [], through: 'opened-snapshot' },
   ));
   expect(await screen.findByText('Updates in the opened list were marked as read.')).toBeTruthy();
+});
+
+it('opens the recordings that a notice is about', async () => {
+  env.request.mockResolvedValue({
+    items: [{
+      id: 'n1',
+      title: 'A recording will be deleted soon',
+      body: 'Lift plan · Deleted on 5 January 2027, 3:04 pm. Download it before.',
+      kind: 'recording_expiring',
+      conversationId: 'room',
+      occurrenceId: 'occ',
+      read: false,
+      createdAt: '2026-12-27T00:00:00Z',
+    }],
+    snapshot: 's',
+    nextCursor: '',
+  });
+  env.mutate.mockResolvedValue({ ok: true });
+  render(<InboxPage onTask={vi.fn()} onExpense={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: /^Open recordings: Lift plan/ }));
+  expect((await screen.findByRole('dialog')).textContent).toBe('company room occ');
 });

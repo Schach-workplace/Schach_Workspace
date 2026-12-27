@@ -118,7 +118,7 @@ func TestMeetingChatScopedToOccurrence(t *testing.T) {
 	if lines[0].(map[string]any)["authorId"] != f.alice || lines[1].(map[string]any)["guest"] != true || lines[1].(map[string]any)["authorName"] != "Sam Supplier" {
 		t.Fatalf("member view authors %v", lines)
 	}
-	if b["live"] != true || b["admitted"] != true || b["retentionDays"] != float64(365) {
+	if b["live"] != true || b["admitted"] != true || b["retentionDays"] != float64(keepForeverDays) {
 		t.Fatalf("member view state %v", b)
 	}
 	// The guest sees the same chat without member user ids.
@@ -277,7 +277,7 @@ func TestMeetingChatRetention(t *testing.T) {
 	if n, _ := f.s.RunRetention(t.Context(), time.Now()); n != 0 {
 		t.Fatalf("second run purged %d", n)
 	}
-	if meetingRetentionOf(t, f.s, c) != 365*24*time.Hour {
+	if meetingRetentionOf(t, f.s, c) != keepForeverDays*24*time.Hour {
 		t.Fatal("meeting retention must follow the room retention")
 	}
 }

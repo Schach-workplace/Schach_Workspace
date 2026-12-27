@@ -1,7 +1,7 @@
 // M7-T09: a file of a chat on the phone. "Open" hands a copy to the viewer of the phone, "Save" writes the
 // original into a folder that the person chooses. No other copy stays on the phone.
 import { randomUUID } from "expo-crypto";
-import { Directory, File, Paths } from "expo-file-system";
+import { Directory, File, FileMode, Paths } from "expo-file-system";
 import { AppState } from "react-native";
 import { client } from "../../../client";
 
@@ -112,6 +112,28 @@ function freeName(folder: Directory, name: string) {
   return next();
 }
 
+const PART = 8 << 20;
+
+/** A recording of an hour does not fit into the memory of the phone. */
+async function copyInParts(from: File, to: File) {
+  const source = from.open(FileMode.ReadOnly);
+  try {
+    const target = to.open(FileMode.WriteOnly);
+    try {
+      for (let left = from.size; left > 0; ) {
+        const part = await source.readBytes(Math.min(PART, left));
+        if (!part.length) throw new Error("The file ended too early.");
+        await target.writeBytes(part);
+        left -= part.length;
+      }
+    } finally {
+      target.close();
+    }
+  } finally {
+    source.close();
+  }
+}
+
 /**
  * Saves the original into a folder of the phone. It is read before the person chooses the folder: on Android that
  * question puts the app in the background, where it may not read from the server.
@@ -133,7 +155,8 @@ export async function saveToPhone(file: PhoneFile): Promise<boolean> {
     const name = freeName(folder, safeName(file.name));
     const saved = folder.createFile(name, mimeOf(name) ?? null);
     try {
-      await saved.write(await copy.bytes());
+      if (copy.size > PART) await copyInParts(copy, saved);
+      else await saved.write(await copy.bytes());
     } catch (error) {
       if (saved.exists) saved.delete(); // no half file
       throw error;
