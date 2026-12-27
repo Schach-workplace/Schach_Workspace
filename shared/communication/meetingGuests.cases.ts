@@ -94,6 +94,9 @@ export function registerMeetingGuestCases(it: any, expect: any) {
     expect(guestStateLabel(guests[0])).toBe("Waiting in the lobby");
     expect(guestStateLabel(guests[1])).toBe("Rejected");
     expect(guestStateLabel({ state: "ended", endReason: "meeting_cancelled" })).toBe("Access ended");
+    // Who stayed until the end was not thrown out
+    expect(guestStateLabel({ state: "removed", endReason: "meeting_ended" })).toBe("Access ended");
+    expect(guestStateLabel({ state: "removed", endReason: "removed" })).toBe("Removed");
     expect(guestDisplayLabel("Sam")).toBe("Sam (guest)");
     expect(isGuestIdentity("guest.mgst_1.mggr_1")).toBe(true);
     expect(isGuestIdentity("usr_1.dev_1.grant_1")).toBe(false);

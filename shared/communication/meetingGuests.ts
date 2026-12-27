@@ -210,6 +210,9 @@ export function isGuestIdentity(identity: string | undefined): boolean {
   return typeof identity === "string" && identity.startsWith("guest.");
 }
 
+/** Somebody took this guest out. Without this the visit ended by itself, for example with the meeting. */
+export const guestTakenOut = ({ endReason }: Pick<MeetingGuest, "endReason">) => !endReason || endReason === "removed";
+
 export function guestStateLabel(g: Pick<MeetingGuest, "state" | "endReason">): string {
   switch (g.state) {
     case "waiting":
@@ -219,7 +222,9 @@ export function guestStateLabel(g: Pick<MeetingGuest, "state" | "endReason">): s
     case "left":
       return "Left";
     case "removed":
-      return g.endReason === "denied" ? "Rejected" : g.endReason === "link_revoked" ? "Link revoked" : "Removed";
+      if (g.endReason === "denied") return "Rejected";
+      if (g.endReason === "link_revoked") return "Link revoked";
+      return guestTakenOut(g) ? "Removed" : "Access ended";
     default:
       return "Access ended";
   }
