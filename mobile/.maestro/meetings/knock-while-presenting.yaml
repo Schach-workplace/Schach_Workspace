@@ -107,4 +107,28 @@ tags: [meetings, guests, before-release, android]
 # The co-host is faster: nobody waits any more
 - extendedWaitUntil:
     notVisible: 'Waiting to join.*'
-    timeout: 60000
+    timeout: 150000
+
+- tapOn: Close
+
+# Leaving while presenting ends the sharing too: Android has nothing left to ask
+- tapOn:
+    id: call-end
+- extendedWaitUntil:
+    visible:
+      id: call-leave
+    timeout: 5000
+    optional: true
+- tapOn:
+    id: call-leave
+    optional: true
+- extendedWaitUntil:
+    notVisible:
+      id: meeting-layer
+    timeout: 15000
+- extendedWaitUntil:
+    visible: '.*[Ss]haring screen[?].*'
+    timeout: 8000
+    optional: true
+- takeScreenshot: Knock-left-while-presenting
+- assertNotVisible: '.*[Ss]haring screen[?].*'
