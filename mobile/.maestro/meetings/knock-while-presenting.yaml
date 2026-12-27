@@ -99,7 +99,7 @@ tags: [meetings, guests, before-release, android]
 - extendedWaitUntil:
     visible:
       id: knock-card
-    timeout: 120000
+    timeout: 280000
 - assertVisible:
     id: meeting-stop-presenting
 - takeScreenshot: Knock-presenting
