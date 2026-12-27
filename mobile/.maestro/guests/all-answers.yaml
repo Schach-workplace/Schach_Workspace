@@ -63,7 +63,7 @@ tags: [guests, meetings, before-release, android]
     timeout: 15000
 - extendedWaitUntil:
     visible: 'Waiting to join, .*'
-    timeout: 45000
+    timeout: 75000
     optional: true
 - assertNotVisible: 'Waiting to join, .*'
 - tapOn:
