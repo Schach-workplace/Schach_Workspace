@@ -13,10 +13,11 @@ import {
   useIsSpeaking,
   useLocalParticipant,
   useLocalParticipantPermissions,
+  useMaybeRoomContext,
   useTrackRefContext,
   useTracks,
 } from '@livekit/components-react';
-import { ConnectionState, Track } from 'livekit-client';
+import { ConnectionState, RoomEvent, Track } from 'livekit-client';
 import { Check, Ellipsis, Hand, Mic, MicOff, MonitorUp, PhoneOff, TriangleAlert, Video, VideoOff, type LucideIcon } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -80,7 +81,17 @@ function GuestStage({ video }: { video: boolean }) {
 }
 
 /** Tells the page about the room: the guest's own media, and a cut connection. */
-function GuestRoomState({ onMedia, onReconnecting }: { onMedia: (media: GuestMediaChoice) => void; onReconnecting: (value: boolean) => void }) {
+function GuestRoomState({
+  onMedia,
+  onReconnecting,
+  cutNow,
+}: {
+  onMedia: (media: GuestMediaChoice) => void;
+  onReconnecting: (value: boolean) => void;
+  /** The same, told at once: the end of the connection can come before the next drawing. */
+  cutNow: RefObject<boolean>;
+}) {
+  const room = useMaybeRoomContext();
   const { isMicrophoneEnabled: audio, isCameraEnabled: video } = useLocalParticipant();
   const connection = useConnectionState();
   const reconnecting = connection === ConnectionState.Reconnecting || connection === ConnectionState.SignalReconnecting;
@@ -89,6 +100,20 @@ function GuestRoomState({ onMedia, onReconnecting }: { onMedia: (media: GuestMed
     onReconnecting(reconnecting);
     return () => onReconnecting(false);
   }, [reconnecting, onReconnecting]);
+  useEffect(() => {
+    if (!room) return undefined;
+    const cut = () => {
+      cutNow.current = true;
+    };
+    const back = () => {
+      cutNow.current = false;
+    };
+    room.on(RoomEvent.Reconnecting, cut).on(RoomEvent.SignalReconnecting, cut).on(RoomEvent.Reconnected, back);
+    return () => {
+      room.off(RoomEvent.Reconnecting, cut).off(RoomEvent.SignalReconnecting, cut).off(RoomEvent.Reconnected, back);
+      back();
+    };
+  }, [room, cutNow]);
   return null;
 }
 
@@ -212,6 +237,7 @@ export function GuestIn({ guest, connection, handUp, toggleHand, devicesSlot, mo
 }) {
   const { session, connected, media, letIn, setLetIn, setError } = guest;
   const [reconnecting, setReconnecting] = useState(false);
+  const cutNow = useRef(false);
   const [problem, setProblem] = useState('');
   const [recordingSeen, setRecordingSeen] = useState(false);
   const [closedRestriction, setClosedRestriction] = useState('');
@@ -273,11 +299,11 @@ export function GuestIn({ guest, connection, handUp, toggleHand, devicesSlot, mo
         data-lk-theme="default"
         className="guest-call-room"
         onConnected={() => guest.setConnected(true)}
-        onDisconnected={(reason) => guest.disconnected(connection, callDropReason(reason, reconnecting))}
+        onDisconnected={(reason) => guest.disconnected(connection, callDropReason(reason, cutNow.current))}
         onError={guest.failed}
       >
         <RoomAudioRenderer />
-        {connected && <GuestRoomState onMedia={guest.remember} onReconnecting={setReconnecting} />}
+        {connected && <GuestRoomState onMedia={guest.remember} onReconnecting={setReconnecting} cutNow={cutNow} />}
         <GuestSharing />
         <div className="guest-stage">
           <GuestStage video={video} />

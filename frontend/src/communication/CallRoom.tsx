@@ -808,6 +808,12 @@ export default function CallRoom({
     failure: '',
     notice: '',
   });
+  // Read by the room's events: on a slow computer they come before the next drawing.
+  const mediaReconnecting = useRef(false);
+  const onMediaState = useCallback((next: CallMediaState) => {
+    mediaReconnecting.current = next.reconnecting;
+    setMediaState(next);
+  }, []);
   const failed = !!mediaState.failure;
   const failedRef = useRef(false);
   failedRef.current = failed;
@@ -1113,7 +1119,7 @@ export default function CallRoom({
             return;
           }
           // Not the person: LiveKit's own goodbye while it reconnected.
-          reason = callDropReason(reason, mediaState.reconnecting);
+          reason = callDropReason(reason, mediaReconnecting.current);
           // T043: on a stage the token path comes first: it re-admits a
           // lapsed seat (a new reservation) and never evicts another tab of
           // this browser (rejoinOf), which a renewal of the device would.
@@ -1160,7 +1166,7 @@ export default function CallRoom({
           audioOnly={onStage || !!connection.prejoin?.audioOnly || !tokenMayPublish(sources, 'camera') || startMedia?.video === false}
           rtc={firstMedia.rtc}
           reporter={reporter}
-          onState={setMediaState}
+          onState={onMediaState}
           control={mediaControl}
         />
         <RoomAudioRenderer />

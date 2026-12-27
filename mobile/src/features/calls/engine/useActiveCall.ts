@@ -129,6 +129,7 @@ export function useActiveCall({ connection, breakouts, setPlaceLost }: ActiveCal
     failure: "",
     notice: "",
   });
+  // Read by the room's events: on a slow phone they come before the next drawing.
   const wasReconnecting = useRef(false);
   // The media session keeps the first function it gets, so this one never changes.
   const onMediaState = useCallback((next: CallMediaState) => {
@@ -435,7 +436,7 @@ export function useActiveCall({ connection, breakouts, setPlaceLost }: ActiveCal
   // @livekit/react-native types the handler without arguments; the
   // shared useLiveKitRoom passes the provider's DisconnectReason.
   const onDisconnected = (...args: unknown[]) => {
-    const reason = callDropReason(typeof args[0] === "number" ? args[0] : undefined, mediaState.reconnecting);
+    const reason = callDropReason(typeof args[0] === "number" ? args[0] : undefined, wasReconnecting.current);
     // A failed join stays on screen with its explanation until Leave.
     if (now.current.failed || reconnectEndRef.current || closing.current || awaitingRef.current || left.current === callId) return;
     // T042: a move is under way; in a breakout room the place decides

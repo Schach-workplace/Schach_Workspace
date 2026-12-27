@@ -285,6 +285,20 @@ it("stays in the call when LiveKit itself said goodbye while it reconnected", as
   expect(setCall).toHaveBeenCalledExactlyOnceWith(null);
 });
 
+it("stays in the call when a slow phone had not drawn the reconnect yet", async () => {
+  await render(connection("late"));
+  env.respond = (path) => (path.endsWith("/renew") ? connection("late", { token: "second" }) : {});
+  // Both come before the next drawing
+  await act(async () => {
+    env.media({ connected: true, remoteMedia: true, reconnecting: true, failure: "", notice: "" });
+    live().onDisconnected(1);
+  });
+  await wait(500);
+  expect(sent("/renew")).toHaveLength(1);
+  expect(live()).toMatchObject({ token: "second", connect: true });
+  expect(setCall).not.toHaveBeenCalled();
+});
+
 it("gives up after 30 seconds and says why", async () => {
   await render(connection("lost"));
   env.respond = (path) => {

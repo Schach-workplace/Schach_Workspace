@@ -10,7 +10,7 @@ const room = vi.hoisted(() => ({
   props: undefined as unknown as GuestRoomProps,
   permissions: { canPublish: true, canPublishSources: [1, 2] },
   microphone: vi.fn(async (_on: boolean) => {}),
-  mediaRoom: { on: vi.fn(), off: vi.fn() },
+  mediaRoom: { on: vi.fn().mockReturnThis(), off: vi.fn().mockReturnThis() },
   connection: 'connected',
 }));
 vi.mock('@livekit/components-react', () => ({
@@ -422,6 +422,22 @@ describe('in the meeting', () => {
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     expect(await screen.findByText('No connection. Trying again…')).toBeTruthy();
     expect(screen.getByTestId('livekit')).toBeTruthy();
+  });
+
+  it('joins again when LiveKit itself said goodbye while it reconnected', async () => {
+    window.history.replaceState(null, '', '/#/meet');
+    const tokens = ['first', 'second'];
+    answer = (url) => (url.endsWith('/session') ? json(sessionBody('admitted', true)) : url.endsWith('/call/token') ? grant({ token: tokens.shift() }) : json({}, 404));
+    render(page());
+    await screen.findByTestId('livekit');
+    act(() => room.props.onConnected());
+    await screen.findByText('You joined as a guest');
+    // Both come before the page is drawn again, as on a slow phone
+    act(() => {
+      for (const [event, listener] of room.mediaRoom.on.mock.calls) if (event === 'reconnecting') listener();
+      room.props.onDisconnected(1);
+    });
+    await waitFor(() => expect(room.props.token).toBe('second'));
   });
 
   it('T039: a muted guest unmutes only by its own click, through the guest media route', async () => {

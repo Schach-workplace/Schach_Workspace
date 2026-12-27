@@ -755,8 +755,11 @@ it('stays in the call when LiveKit itself said goodbye while it reconnected', as
     />,
   );
   await screen.findByRole('status');
-  act(() => room.emit('reconnecting'));
-  act(() => roomProps.onDisconnected(1)); // CLIENT_INITIATED
+  // Both come before the page is drawn again, as on a slow computer
+  act(() => {
+    room.emit('reconnecting');
+    roomProps.onDisconnected(1); // CLIENT_INITIATED
+  });
   await waitFor(() => expect(roomProps.token).toBe('jwt-2'));
   expect(renew).toHaveBeenCalledTimes(1);
   expect(onClose).not.toHaveBeenCalled();
