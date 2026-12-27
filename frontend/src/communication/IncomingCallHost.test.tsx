@@ -13,6 +13,8 @@ vi.mock('../data/api', async (importOriginal) => ({
   request: (...args: unknown[]) => request(...args),
 }));
 vi.mock('@livekit/components-react', () => ({
+  useLocalParticipantPermissions: () => undefined,
+  useTrackToggle: () => ({ enabled: false, pending: false, toggle: async () => undefined }),
   LiveKitRoom: ({ children, audio }: { children: React.ReactNode; audio: boolean }) => (
     <div data-microphone={String(audio)}>{children}</div>
   ),

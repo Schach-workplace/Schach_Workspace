@@ -10,6 +10,8 @@ vi.mock('./api', () => ({ communicationRequest: api, streamURL: () => '' }));
 vi.mock('./webDevice', () => ({ registerWebDevice: async () => 'device-test' }));
 vi.mock('./realtime', () => ({ acquireRealtime: () => null }));
 vi.mock('@livekit/components-react', () => ({
+  useLocalParticipantPermissions: () => undefined,
+  useTrackToggle: () => ({ enabled: false, pending: false, toggle: async () => undefined }),
   useLocalParticipant: () => ({
     localParticipant: { identity: 'opaque-self', name: 'Asha', isMicrophoneEnabled: true },
     isMicrophoneEnabled: true,

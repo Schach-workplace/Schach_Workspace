@@ -34,6 +34,8 @@ const env = vi.hoisted(() => {
 });
 
 vi.mock('@livekit/components-react', () => ({
+  useLocalParticipantPermissions: () => undefined,
+  useTrackToggle: () => ({ enabled: false, pending: false, toggle: async () => undefined }),
   useMaybeRoomContext: () => env.room,
   useTracks: () => env.tracks,
   useIsMuted: (ref: any) => !!ref.publication?.isMuted,

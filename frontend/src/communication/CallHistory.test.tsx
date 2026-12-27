@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest';
 
 vi.mock('@livekit/components-react', () => ({
+  useLocalParticipantPermissions: () => undefined,
+  useTrackToggle: () => ({ enabled: false, pending: false, toggle: async () => undefined }),
   LiveKitRoom: ({ children }: { children: unknown }) => children,
   GridLayout: () => null,
   ParticipantTile: () => null,

@@ -6,7 +6,8 @@ vi.mock('@livekit/components-react',()=>({
   LiveKitRoom: ({ children }: { children: unknown }) => children,
   GridLayout: () => null, ParticipantTile: () => null, useTracks: () => [],
   RoomAudioRenderer: () => null, ControlBar: () => null, useRemoteParticipants: () => [],
-  useMaybeRoomContext: () => undefined,
+  useMaybeRoomContext: () => undefined, useLocalParticipantPermissions: () => undefined,
+  useTrackToggle: () => ({ enabled: false, pending: false, toggle: async () => undefined }),
 }));
 vi.mock('../data/api',()=>({request:vi.fn().mockResolvedValue({id:'device'}),ApiError:class ApiError extends Error{}}));
 import Calls from './Calls';

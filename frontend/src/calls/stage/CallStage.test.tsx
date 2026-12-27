@@ -6,6 +6,8 @@ import { syntheticMeeting, type SyntheticMeeting } from '../../../../shared/comm
 
 const env = vi.hoisted(() => ({ meeting: undefined as any, trackOptions: undefined as any }));
 vi.mock('@livekit/components-react', () => ({
+  useLocalParticipantPermissions: () => undefined,
+  useTrackToggle: () => ({ enabled: false, pending: false, toggle: async () => undefined }),
   useMaybeRoomContext: () => env.meeting.room,
   useTracks: (_sources: unknown, options: unknown) => {
     env.trackOptions = options;

@@ -86,7 +86,7 @@ describe("the articles", () => {
 
   it("explains a page", () => {
     expect(helpForPage("/meetings", "app").map(({ id }) => id)).toContain("plan-a-meeting");
-    expect(helpForPage("calendar", "web").map(({ id }) => id)).toContain("plan-a-meeting");
+    expect(helpForPage("meetings", "web").map(({ id }) => id)).toContain("plan-a-meeting");
   });
 });
 

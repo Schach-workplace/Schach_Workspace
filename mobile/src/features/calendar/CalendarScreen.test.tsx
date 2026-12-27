@@ -17,6 +17,8 @@ const env = vi.hoisted(() => ({
   file: [] as any[],
 }));
 vi.mock("expo-router", () => ({ router: { push: env.push }, useFocusEffect: () => {} }));
+// The names of the people in the meetings come from the workspace here, not from the server
+vi.mock("../../client", () => ({ client: { generation: 1, request: async () => ({ people: [] }) } }));
 vi.mock("../meetings/useMeetingCalendar", () => ({
   deviceTimeZone: () => env.zone,
   useMeetingCalendar: () => ({

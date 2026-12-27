@@ -7,6 +7,8 @@ const api = vi.hoisted(() => vi.fn());
 vi.mock('../data/api', () => ({ request: api, ApiError: class extends Error {} }));
 vi.mock('./realtime', () => ({ acquireRealtime: () => null }));
 vi.mock('@livekit/components-react', () => ({
+  useLocalParticipantPermissions: () => undefined,
+  useTrackToggle: () => ({ enabled: false, pending: false, toggle: async () => undefined }),
   useLocalParticipant: () => ({ localParticipant: { identity: 'self', name: 'Asha' } }),
   useRemoteParticipants: () => [
     { identity: 'guest', name: 'Jordan Guest' },

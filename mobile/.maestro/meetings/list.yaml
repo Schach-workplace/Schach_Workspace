@@ -1,6 +1,6 @@
 # E2E-MEET-10 (M9-T07.6), now: the list of meetings: groups, Join, search, Past and Company recordings.
 # Start it at most 20 minutes after the start or the reset of the test server: then its first meeting is open.
-# Needs QA_EMAIL (admin@schach.demo), QA_PASSWORD and QA_COMPANY (the ID). It changes no data.
+# Needs QA_EMAIL (founder@schach.demo: in the example meetings, and sees Company recordings), QA_PASSWORD and QA_COMPANY (the ID). It changes no data.
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
 appId: ${QA_APP_ID}
 name: List of meetings

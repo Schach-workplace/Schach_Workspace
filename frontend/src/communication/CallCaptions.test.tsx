@@ -10,6 +10,8 @@ vi.mock('../data/api', async (importOriginal) => ({
   request: (...args: unknown[]) => request(...args),
 }));
 vi.mock('@livekit/components-react', () => ({
+  useLocalParticipantPermissions: () => undefined,
+  useTrackToggle: () => ({ enabled: false, pending: false, toggle: async () => undefined }),
   LiveKitRoom: ({ children }: { children: unknown }) => children,
   GridLayout: () => null,
   ParticipantTile: () => null,
@@ -79,6 +81,12 @@ const room = () =>
     />,
   );
 
+/** Captions stand under More. Open or not, afterwards it is open. */
+function openMore() {
+  const more = screen.getByRole('button', { name: 'More call tools' });
+  if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more);
+}
+
 it('shows captions with the speaker, language and a keyboard-scrollable log', async () => {
   status = { ...status, session: session(), captions: [line(1, 'Good morning'), line(2, 'नमस्ते', 'hi')] };
   room();
@@ -139,12 +147,15 @@ it('lets the host turn captions on in a language the engine supports', async () 
     return { session: status.session };
   };
   room();
+  openMore();
   fireEvent.click(await screen.findByRole('button', { name: 'Turn on captions' }));
   const language = screen.getByLabelText('Spoken language') as HTMLSelectElement;
   expect([...language.options].map((option) => option.value).sort()).toEqual(['', 'en', 'hi']);
   fireEvent.change(language, { target: { value: 'hi' } });
   expect(sent(CAPTIONS)).toEqual([]);
   fireEvent.click(screen.getByRole('button', { name: 'Agree and turn on' }));
+  await waitFor(() => expect(sent(CAPTIONS)).toHaveLength(1));
+  openMore();
   await screen.findByRole('button', { name: 'Turn off captions' });
   expect(sent(CAPTIONS)).toEqual([{ retryKey: expect.any(String), language: 'hi' }]);
 });
@@ -167,10 +178,12 @@ it('offers nothing when captions are unavailable or the server has none', async 
   status = { ...status, available: false };
   const view = room();
   await waitFor(() => expect(request).toHaveBeenCalled());
+  openMore();
   expect(screen.queryByRole('button', { name: /captions/i })).toBeNull();
   view.unmount();
   request.mockRejectedValue(new ApiError('Not found.', 404, 'not_found'));
   room();
+  openMore();
   expect(screen.queryByRole('button', { name: /captions/i })).toBeNull();
 });
 

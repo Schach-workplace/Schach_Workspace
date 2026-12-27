@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 const voice = vi.hoisted(() => ({ local: undefined as any, remote: [] as any[] }));
 vi.mock('@livekit/components-react', () => ({
+  useLocalParticipantPermissions: () => undefined,
+  useTrackToggle: () => ({ enabled: false, pending: false, toggle: async () => undefined }),
   useMaybeRoomContext: () => ({ localParticipant: voice.local }),
   useRemoteParticipants: () => voice.remote,
 }));

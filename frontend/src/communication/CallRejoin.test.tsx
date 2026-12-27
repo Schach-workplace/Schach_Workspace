@@ -7,6 +7,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 type RoomProps = { token: string; audio: boolean; video: boolean; onDisconnected: (reason?: number) => void; onError: (e: Error) => void };
 const rooms: RoomProps[] = [];
 vi.mock('@livekit/components-react', () => ({
+  useLocalParticipantPermissions: () => undefined,
+  useTrackToggle: () => ({ enabled: false, pending: false, toggle: async () => undefined }),
   LiveKitRoom: (props: RoomProps & { children: unknown }) => {
     rooms.push(props);
     return <div data-testid="room">{props.children as never}</div>;

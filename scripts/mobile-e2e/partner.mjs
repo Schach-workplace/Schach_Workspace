@@ -5,7 +5,7 @@
 //   rings                 waits until a call rings here (rings:400 waits up to 400 seconds)
 //   answer, decline       waits for a call and takes or declines it (answer:90 waits up to 90 seconds)
 //   open:<chat ID>        opens a chat          page:<address after #/>  opens another page
-//   meet:<title>          joins the meeting with this title, from the calendar (first the next one of today)
+//   meet:<title>          joins the meeting with this title, from the page Meetings (first the next one)
 //   hand                  raises or lowers the hand in a meeting
 //   write:<text>          writes into the chat of a meeting that is open on the right
 //   join                  joins the running call of the open chat
@@ -14,6 +14,7 @@
 //   vote:<answer>         answers the poll of a meeting as soon as it is there
 //   when:<name>           clicks a button as soon as it is there (up to 10 minutes)
 //   await:<text>          waits for a text (up to 10 minutes)
+//   has:<button>          waits until a button exists, also one inside the closed "More" (up to 10 minutes)
 //   mic:on|off cam:on|off present:on|off        the buttons of the call
 //   hangup                ends or leaves the call
 //   click:<name>          a button by its name  see:<text>  waits for a text      gone:<text>  waits until it is away
@@ -121,10 +122,9 @@ const DO = {
     await inCall();
   },
   meet: async (title) => {
-    await page.goto("/#/calendar");
+    await page.goto("/#/meetings");
     await page.reload();
-    await button(new RegExp(title, "i")).click();
-    await button(/^join meeting$/i).click();
+    await button(new RegExp(`^(join|start) .*${title}`, "i")).click();
     // The check of microphone and camera comes first. Its button has the same name or "Join now" or "Ask to join"
     await page.getByRole("button", { name: /^(join now|join meeting|ask to join)$/i }).last().click();
     // Somebody who was cut off a moment ago still has a place on the "other device"
@@ -169,6 +169,7 @@ const DO = {
   item: async (name) => page.getByRole("menuitem", { name: new RegExp(name, "i") }).or(button(new RegExp(name, "i"))).first().click(),
   // The phone needs some minutes until it is there
   when: async (name) => page.getByRole("button", { name: new RegExp(name, "i") }).first().click({ timeout: 600_000 }),
+  has: async (name) => page.locator("button", { hasText: new RegExp(name, "i") }).first().waitFor({ state: "attached", timeout: 600_000 }),
   await: async (text) => page.getByText(new RegExp(text, "i")).first().waitFor({ timeout: 600_000 }),
   phone: async (name) => button(new RegExp(`^pin ${name}`, "i")).waitFor({ timeout: 600_000 }),
   screen: async (state) => button(/^pin (?!your).*screen$/i).waitFor({ state: state === "off" ? "hidden" : "visible", timeout: 600_000 }),

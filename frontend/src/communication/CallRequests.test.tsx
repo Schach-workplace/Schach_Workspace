@@ -27,6 +27,8 @@ const live = vi.hoisted(() => {
   };
 });
 vi.mock('@livekit/components-react', () => ({
+  useLocalParticipantPermissions: () => undefined,
+  useTrackToggle: () => ({ enabled: false, pending: false, toggle: async () => undefined }),
   useMaybeRoomContext: () => live.room,
   useRemoteParticipants: () => live.remote,
   useLocalParticipant: () => live.local,

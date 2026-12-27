@@ -11,6 +11,8 @@ import {
   type CommunicationReadiness,
 } from '../../../shared/communication/readiness';
 vi.mock('@livekit/components-react', () => ({
+  useLocalParticipantPermissions: () => undefined,
+  useTrackToggle: () => ({ enabled: false, pending: false, toggle: async () => undefined }),
   LiveKitRoom: ({ children }: { children: unknown }) => children,
   GridLayout: () => null,
   ParticipantTile: () => null,

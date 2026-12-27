@@ -10,6 +10,8 @@ const live = vi.hoisted(() => ({
   controls: [] as unknown[],
 }));
 vi.mock('@livekit/components-react', () => ({
+  useLocalParticipantPermissions: () => undefined,
+  useTrackToggle: () => ({ enabled: false, pending: false, toggle: async () => undefined }),
   LiveKitRoom: ({ children, ...props }: { children: unknown; audio: unknown }) => {
     live.audio.push(props.audio);
     live.room = props as never;
