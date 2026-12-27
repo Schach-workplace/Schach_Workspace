@@ -84,9 +84,13 @@ tags: [guests, meetings, before-release, android]
     notVisible:
       id: knock-card
     timeout: 60000
+# Five minutes. Maestro counts a wait from the last touch, so each round touches the page first
 - repeat:
-    times: 11
+    times: 10
     commands:
+      - tapOn:
+          id: meeting-people
+      - tapOn: Close
       - extendedWaitUntil:
           visible: This text is never there
           timeout: 27000
