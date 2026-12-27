@@ -95,6 +95,9 @@ export function StageTile({
     !publication?.isSubscribed || !track || readyTrack !== track ? 'Waiting for video' : '');
   // Good links are the normal case: a tile only speaks up when one is weak.
   const weak = person.source === 'camera' && !person.local && qualityIndicator(quality)?.weak;
+  // My own tile is called "You", but the letters come from my name. It is not known before the call is connected.
+  const mine = trackRef.participant.name;
+  const letters = !person.local ? initials(person.name) : mine ? initials(mine) : '';
   const classes = ['connect-call-tile', big && 'connect-call-tile-stage', active && 'connect-call-tile-active'];
   return (
     <figure className={classes.filter(Boolean).join(' ')} aria-label={person.label} data-source={person.source} hidden={hidden}
@@ -102,9 +105,7 @@ export function StageTile({
       onWaitingCapture={connect ? videoWaiting : undefined} onErrorCapture={connect ? videoFailed : undefined}>
       {note ? (
         <div className="lk-participant-tile connect-call-no-video">
-          <span className="connect-call-initials" aria-hidden="true">
-            {initials(person.name)}
-          </span>
+          {letters && <span className="connect-call-initials" aria-hidden="true">{letters}</span>}
           <span>{note}</span>
         </div>
       ) : (
@@ -112,7 +113,7 @@ export function StageTile({
       )}
       {receptionNote && (
         <div className="connect-call-reception-note connect-call-no-video" role="status">
-          <span className="connect-call-initials" aria-hidden="true">{initials(person.name)}</span>
+          {letters && <span className="connect-call-initials" aria-hidden="true">{letters}</span>}
           <span>{receptionNote}</span>
         </div>
       )}
