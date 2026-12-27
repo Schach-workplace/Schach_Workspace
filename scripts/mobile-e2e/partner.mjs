@@ -199,7 +199,15 @@ const DO = {
     }
     throw new Error("the guest never waited");
   },
-  again: async () => button(/^ask again|^ask to join/i).click({ timeout: 600_000 }),
+  // again:25 waits so long after the no: a host who takes the no back needs that time
+  again: async (seconds = "0") => {
+    const ask = button(/^ask again|^ask to join/i);
+    for (;;) {
+      await ask.waitFor({ timeout: 600_000 });
+      await page.waitForTimeout(seconds * 1000);
+      if (await ask.isVisible()) return ask.click();
+    }
+  },
   mic: toggle(/^(microphone$|mic (on|off))/i),
   cam: toggle(/^(camera|turn on video|video)$|^video (on|off)/i),
   present: toggle(/(share|present|stop sharing).*screen|^present$|^stop (sharing|presenting)/i),
