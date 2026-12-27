@@ -101,9 +101,11 @@ describe('HuddleCard', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { command } = setup({ voiceRoom: room, session: session(['a']), canJoin: true, canManage: false });
     await screen.findByText('Alice is here.');
+    // The effects of the first answer run first: only then does the timer exist
+    await act(async () => {});
     const before = command.mock.calls.length;
     await act(async () => {
-      vi.advanceTimersByTime(15_000);
+      await vi.advanceTimersByTimeAsync(15_100);
     });
     await waitFor(() => expect(command.mock.calls.length).toBeGreaterThan(before));
   });
