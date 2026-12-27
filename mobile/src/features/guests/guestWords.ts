@@ -1,6 +1,6 @@
 // The words for guests and their links on the new pages (G-GUEST-D02). The words in shared/communication stay as they
 // are, because the web app uses them.
-import type { GuestLink, GuestLinkState, MeetingGuest } from "../../../../shared/communication/meetingGuests";
+import { guestTakenOut, type GuestLink, type GuestLinkState, type MeetingGuest } from "../../../../shared/communication/meetingGuests";
 
 export const linkStateWords: Record<GuestLinkState, string> = {
   active: "Works",
@@ -14,7 +14,9 @@ export function guestStateWords({ state, endReason }: Pick<MeetingGuest, "state"
   if (state === "admitted") return "In the meeting";
   if (state === "left") return "Left";
   if (state === "ended") return "Access ended";
-  return endReason === "denied" ? "Not let in" : endReason === "link_revoked" ? "Link stopped" : "Removed";
+  if (endReason === "denied") return "Not let in";
+  if (endReason === "link_revoked") return "Link stopped";
+  return guestTakenOut({ endReason }) ? "Removed" : "Access ended";
 }
 
 export const usedWords = ({ useCount, maxUses }: Pick<GuestLink, "useCount" | "maxUses">) => `${useCount} of ${maxUses} used`;
