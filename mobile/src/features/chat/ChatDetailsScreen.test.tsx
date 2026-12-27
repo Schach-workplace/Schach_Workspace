@@ -284,7 +284,7 @@ describe("the parts of the old details sheet", () => {
     await tap("details-files");
     expect(env.openPage).toHaveBeenLastCalledWith({ page: "boards", conversationId: "r" });
     await tap("details-work");
-    expect(env.openPage).toHaveBeenLastCalledWith({ page: "work", onMessage: go.onMessage });
+    expect(env.openPage).toHaveBeenLastCalledWith({ page: "work" });
     await press("Favourite, It stands at the top of your chats");
     expect(env.favourite).toHaveBeenCalledWith("r", true);
   });

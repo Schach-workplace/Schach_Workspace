@@ -4,6 +4,7 @@ import { Redirect, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ConversationScreen } from "../../features/chat/ConversationScreen";
 import { SavedChatScreen } from "../../features/chat/offline/SavedChatScreen";
+import { useForgetChatPage } from "../../features/chat/work/chatPages";
 import { PageFrame } from "../../features/shell/PageFrame";
 import { icons } from "../../ui/icons";
 import { Loading } from "../../ui/Loading";
@@ -42,6 +43,7 @@ export default function ConversationRoute() {
       return () => setFocused(false);
     }, [userId, company, foreground, routeId, routeCompany]),
   );
+  useForgetChatPage([company, userId ?? "", routeId].join(":"));
   if (w.restoring) return <Loading label="Checking your session" />;
   if (!focused) return null;
   if (!w.session) return <Redirect href="/login" />;

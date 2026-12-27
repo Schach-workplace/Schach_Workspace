@@ -659,7 +659,15 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
             onOpenChat={openChat}
             onSent={() => void history.load()}
           />
-          <WorkPages conversation={conversation} messages={messages} />
+          <WorkPages
+            conversation={conversation}
+            messages={messages}
+            chat={[w.company, userId, w.selected].join(":")}
+            onMessage={(id) => {
+              setDetails(false);
+              goTo(id);
+            }}
+          />
           <ThreadSlot
             threads={threads}
             names={names}
