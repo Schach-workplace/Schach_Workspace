@@ -96,7 +96,9 @@ const button = (name) => page.getByRole("button", { name }).first();
 const toggle = (name) => async (state) => {
   const one = button(name);
   await one.waitFor();
-  if (((await one.getAttribute("aria-pressed")) === "true") !== (state !== "off")) await one.click();
+  // "Mic on, turn off" says its state in words
+  const isOn = (await one.getAttribute("aria-pressed")) === "true" || /^(mic|video) on/i.test((await one.textContent()) ?? "");
+  if (isOn !== (state !== "off")) await one.click();
 };
 const inCall = () => page.getByRole("group", { name: "In-call controls" }).waitFor({ timeout: 40_000 });
 
@@ -131,7 +133,10 @@ const DO = {
   },
   inside: async (seconds = "120") => button(/^leave meeting$/i).waitFor({ timeout: seconds * 1000 }),
   hand: async () => {
-    if (!(await button(/^(raise|lower) hand/i).isVisible())) await button(/^hands, reactions/i).click();
+    if (!(await button(/^(raise|lower) hand/i).isVisible())) {
+      await button(/^more meeting tools/i).click();
+      await button(/^raise hand and polls/i).click();
+    }
     await button(/^(raise|lower) hand/i).click();
   },
   write: async (text) => {
@@ -139,8 +144,6 @@ const DO = {
     if (!(await box.isVisible())) await button(/^(meeting chat|chat)$/i).click();
     await box.fill(text);
     await box.press("Enter");
-    // In the chat of a meeting Enter is a new line, and only the button sends
-    if (await box.inputValue().catch(() => "")) await button(/^send/i).click();
   },
   // "knock:Name=one" takes the link of the one to one meeting that the runner made
   knock: async (words) => {
@@ -150,8 +153,8 @@ const DO = {
     await button(/^ask to join$/i).click();
   },
   again: async () => button(/^ask again|^ask to join/i).click({ timeout: 600_000 }),
-  mic: toggle(/^microphone$/i),
-  cam: toggle(/^(camera|turn on video|video)$/i),
+  mic: toggle(/^(microphone$|mic (on|off))/i),
+  cam: toggle(/^(camera|turn on video|video)$|^video (on|off)/i),
   present: toggle(/(share|present|stop sharing).*screen|^present$|^stop (sharing|presenting)/i),
   hangup: async () => {
     await button(/^(end call|leave|hang up)/i).click();
