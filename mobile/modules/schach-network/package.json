@@ -1,0 +1,9 @@
+{
+  "name": "schach-network",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Android sends a request that changes something only once, also when the answer gets lost.",
+  "license": "UNLICENSED",
+  "author": "Schach Engineers",
+  "homepage": "https://schachengineers.com"
+}

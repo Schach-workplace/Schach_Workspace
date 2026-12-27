@@ -127,9 +127,8 @@ onFlowComplete:
     visible:
       id: time-entry
     timeout: 20000
-- assertVisible:
-    id: time-entry
-    index: 1
+# The task can have older entries: only the new hour counts
+- assertVisible: '.*1 hour, .*'
 - assertNotVisible:
-    id: time-entry
-    index: 2
+    text: '.*1 hour, .*'
+    index: 1
