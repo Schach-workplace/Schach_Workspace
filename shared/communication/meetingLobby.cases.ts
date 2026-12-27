@@ -83,7 +83,7 @@ export function registerMeetingLobbyCases(it: any, expect: any) {
       expect(lobbyErrorText(code, "fallback")).not.toBe("fallback");
     expect(lobbyErrorText("something_else", "fallback")).toBe("fallback");
     expect(capacityProblem(1)).not.toBe("");
-    expect(capacityProblem(151)).not.toBe("");
+    expect(capacityProblem(501)).not.toBe("");
     expect(capacityProblem(2.5)).not.toBe("");
     expect(capacityProblem(25)).toBe("");
   });

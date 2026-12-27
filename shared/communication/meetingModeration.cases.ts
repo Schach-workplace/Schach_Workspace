@@ -4,6 +4,7 @@ import {
   moderationErrorText,
   moderationNoticeText,
   moderationPaths,
+  moderationRefreshMs,
   moderationRequest,
   parseGuestModeration,
   parseModerationState,
@@ -91,6 +92,13 @@ export function registerMeetingModerationCases(it: any, expect: any) {
     expect(actions(meetingActions(gone))[0]).toBe("claim_host");
     const ended = state({ role: "host", canModerate: true, canEndForAll: true }, { ended: true });
     expect(meetingActions(ended)).toEqual([]);
+  });
+
+  it("reads the controls of a large meeting less often", () => {
+    const state = (people: number, canModerate: boolean) =>
+      ({ participants: Array.from({ length: people }, () => ({})), me: { canModerate } }) as unknown as Parameters<typeof moderationRefreshMs>[0];
+    expect([moderationRefreshMs(null), moderationRefreshMs(state(50, false))]).toEqual([5000, 5000]);
+    expect([moderationRefreshMs(state(51, true)), moderationRefreshMs(state(500, false))]).toEqual([10_000, 30_000]);
   });
 
   it("builds requests and paths", () => {

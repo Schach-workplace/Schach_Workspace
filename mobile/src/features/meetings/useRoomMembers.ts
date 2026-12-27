@@ -16,7 +16,7 @@ export interface MeetingPerson {
 }
 
 /** The host does not count. */
-export const MEETING_INVITE_LIMIT = 100;
+export { MEETING_INVITE_LIMIT } from "../../../../shared/communication/meetings";
 
 /** Active members of a room, without `exclude` (the signed-in person when scheduling). */
 export function useRoomMembers(company: string, conversationId: string, exclude: string) {

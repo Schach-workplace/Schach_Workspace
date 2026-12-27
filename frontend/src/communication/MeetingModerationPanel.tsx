@@ -14,6 +14,7 @@ import {
   type ModerationParticipant,
   type OfferedAction,
 } from '../../../shared/communication/meetingModeration';
+import { LISTENER_TEXT } from '../../../shared/communication/callPermissions';
 
 type RunOptions = Parameters<ReturnType<typeof useMeetingModeration>['run']>[2];
 
@@ -86,7 +87,8 @@ export function MeetingModerationPanel({
         <p role="status">A host removed you from this meeting. You can join again only if a host lets you back in.</p>
       ) : !roomIdentities && (
         <section aria-label="My media">
-          {me.audioMuted && (
+          {me.listener && <p role="status">{LISTENER_TEXT}</p>}
+          {me.audioMuted && !me.listener && (
             <p role="status">
               {me.unmuteRequested ? 'A host asks you to unmute.' : 'A host muted you.'}{' '}
               {me.canUnmute ? (
@@ -98,7 +100,7 @@ export function MeetingModerationPanel({
               )}
             </p>
           )}
-          {me.videoStopped && (
+          {me.videoStopped && !me.listener && (
             <p role="status">
               A host stopped your video.{' '}
               <Button
@@ -112,7 +114,7 @@ export function MeetingModerationPanel({
               </Button>
             </p>
           )}
-          {me.shareStopped && <p role="status">A host stopped your screen share.</p>}
+          {me.shareStopped && !me.listener && <p role="status">A host stopped your screen share.</p>}
         </section>
       )}
       {actions.length > 0 && (

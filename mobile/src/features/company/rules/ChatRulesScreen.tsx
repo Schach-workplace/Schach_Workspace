@@ -30,6 +30,7 @@ import { TextButton } from "../../../ui/TextButton";
 import { border, color, space, text } from "../../../ui/theme";
 import { isOffline, PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
+import { MAX_GUEST_LINK_USES } from "../../../../../shared/communication/meetingGuests";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { deadlineText } from "../../tasks/taskDetailWords";
 import { HoldSheet } from "./HoldSheet";
@@ -67,7 +68,9 @@ const LINK_GUESTS: readonly { label: string; uses: number | null }[] = [
   { label: "5 guests", uses: 5 },
   { label: "10 guests", uses: 10 },
   { label: "25 guests", uses: 25 },
-  { label: "50 guests", uses: null },
+  { label: "50 guests", uses: 50 },
+  { label: "100 guests", uses: 100 },
+  { label: `${MAX_GUEST_LINK_USES} guests`, uses: null },
 ];
 /** Somebody can have saved another number on the web. */
 const linkTime = (minutes: number | null) =>

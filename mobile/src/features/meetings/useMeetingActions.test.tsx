@@ -195,7 +195,7 @@ it("invites only people of the chat who are not invited, and loads again when th
   expect(get()).toMatchObject({ problem: null, allowed: false, canSend: false });
 });
 
-it.each([99, 100])("invites 100 people at most, without the organizer: %i are invited already", async (already) => {
+it.each([498, 499])("invites 499 people at most, without the organizer: %i are invited already", async (already) => {
   const meeting = {
     id: "m",
     conversationId: "room",
@@ -215,7 +215,7 @@ it.each([99, 100])("invites 100 people at most, without the organizer: %i are in
   );
   const get = await mount(() => useInvitePeople({ company: "co", meetingId: "m", conversationId: "room", onSaved }));
   await act(async () => get().setChosen(["ada"]));
-  const allowed = already === 99;
+  const allowed = already === 498;
   expect(get()).toMatchObject({ existing: already, tooMany: !allowed, canSend: allowed });
   await act(async () => get().setChosen(["ada", "bob"]));
   expect(get()).toMatchObject({ tooMany: true, canSend: false });

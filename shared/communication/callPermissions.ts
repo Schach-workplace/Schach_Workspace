@@ -76,13 +76,18 @@ export interface OwnRestrictions {
   unmuteRequested: boolean;
   videoStopped: boolean;
   shareStopped?: boolean;
+  /** The server limits the speakers (MEETING_FREE_SPEAKERS) and this person came in after them: hears and sees, and speaks when the host allows it. */
+  listener?: boolean;
 }
+
+export const LISTENER_TEXT = "Many people are here, so you listen. Raise your hand to speak.";
 
 export type RestoreAction = "unmute_self" | "start_video_self";
 
 /** What to tell a restricted person during the call, and the way out, if any. */
 export function ownRestrictions(me: OwnRestrictions | null | undefined): { key: string; text: string; action?: RestoreAction; label?: string }[] {
   if (!me) return [];
+  if (me.listener) return [{ key: "listener", text: LISTENER_TEXT }];
   const out: { key: string; text: string; action?: RestoreAction; label?: string }[] = [];
   if (me.audioMuted) {
     const text = me.unmuteRequested ? "The host asks you to unmute." : "The host muted you.";

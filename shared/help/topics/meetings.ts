@@ -64,7 +64,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
       ],
     },
     tips: [
-      "A meeting lasts from 5 minutes to one day. You can invite up to 100 people.",
+      "A meeting lasts from 5 minutes to one day. You can invite up to 499 people.",
       "You can choose colleagues of every department.",
       "You can choose a meeting with sound only, a reminder and another time zone.",
       "Guests never see your chats. You let each guest in.",
@@ -250,7 +250,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
     },
     tips: [
       "In a running meeting: press More and then Invite people on the website. In the app tap More, then Invite.",
-      "A meeting can have up to 100 invited people.",
+      "A meeting can have up to 499 invited people. With you that is 500.",
     ],
     problems: [
       { problem: "A colleague is not in the list.", answer: "After planning you can only invite people of the chat that belongs to the meeting. Add the person to that chat first. In a new meeting you can choose everybody." },
@@ -352,7 +352,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
     tips: [
       "Copy or send the link at once. It is shown only one time. You can always make another one.",
       "A link works for one date. Make a new link for each date of a repeating meeting.",
-      "One link can be used by up to 50 people. A guest still waits until you let them in.",
+      "One link can be used by up to 500 people. A guest still waits until you let them in.",
       "Guests see only this meeting and its chat, no other messages, files or people.",
     ],
     problems: [

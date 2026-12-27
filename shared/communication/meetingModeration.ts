@@ -63,6 +63,8 @@ export interface ModerationMe {
   audioMuted: boolean;
   videoStopped: boolean;
   shareStopped: boolean;
+  /** In a large meeting: hears and sees only, until the host lets them speak. */
+  listener?: boolean;
   removed: boolean;
   unmuteRequested: boolean;
 }
@@ -88,6 +90,7 @@ export interface GuestModeration {
   canUnmute: boolean;
   videoStopped: boolean;
   shareStopped: boolean;
+  listener?: boolean;
   unmuteRequested: boolean;
   locked: boolean;
   ended: boolean;
@@ -191,6 +194,7 @@ export function parseModerationState(raw: unknown): ModerationState | null {
       audioMuted: bool(me.audioMuted),
       videoStopped: bool(me.videoStopped),
       shareStopped: bool(me.shareStopped),
+      ...(me.listener === true && { listener: true }),
       removed: bool(me.removed),
       unmuteRequested: bool(me.unmuteRequested),
     },
@@ -205,6 +209,7 @@ export function parseGuestModeration(raw: unknown): GuestModeration {
     canUnmute: v.canUnmute !== false,
     videoStopped: bool(v.videoStopped),
     shareStopped: bool(v.shareStopped),
+    ...(v.listener === true && { listener: true }),
     unmuteRequested: bool(v.unmuteRequested),
     locked: bool(v.locked),
     ended: bool(v.ended),
@@ -296,6 +301,15 @@ export function moderationNoticeText(action: string): string {
     default:
       return "The meeting's controls changed.";
   }
+}
+
+/**
+ * How often a device reads the controls again. A notice for this person comes at once in any case, so this is only for
+ * the list of the others. With hundreds of people everybody would read hundreds of names: there only the hosts read often.
+ */
+export function moderationRefreshMs(state: Pick<ModerationState, "participants" | "me"> | null | undefined): number {
+  if (!state || state.participants.length <= 50) return 5_000;
+  return state.me.canModerate ? 10_000 : 30_000;
 }
 
 /** The meeting-wide microphone rule, as people see it. */

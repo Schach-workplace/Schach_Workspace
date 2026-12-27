@@ -1,5 +1,6 @@
 // What the forms for a meeting say: which field is wrong, how long, when, and in which time zone.
 import {
+  MEETING_INVITE_LIMIT,
   emptyMeetingForm,
   meetingFormProblem,
   meetingScheduleProblem,
@@ -53,7 +54,7 @@ export function scheduleIssues(form: MeetingForm, { now = Date.now(), past = fal
     repeat,
     // Only when the rest of the rule is right, so that the words stand at the field that is wrong
     repeatEnd: repeating && !repeat ? ask({ ...rule, end: form.end, count: form.count, until: form.until }) : '',
-    people: form.inviteeIds.length > 100 ? 'A meeting can have at most 100 invited people.' : '',
+    people: form.inviteeIds.length > MEETING_INVITE_LIMIT ? `A meeting can have at most ${MEETING_INVITE_LIMIT} invited people.` : '',
   };
   return Object.fromEntries(Object.entries(found).filter(([, text]) => text));
 }

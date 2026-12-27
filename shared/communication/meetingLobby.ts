@@ -16,8 +16,8 @@ export type LobbyYouState = "host" | "none" | "waiting" | "admitted" | "rejected
 export type MeetingCallKind = "audio" | "video";
 
 export const MEETING_CAPACITY_MIN = 2;
-export const MEETING_CAPACITY_MAX = 150;
-export const MEETING_CAPACITY_DEFAULT = 100;
+export const MEETING_CAPACITY_MAX = 500;
+export const MEETING_CAPACITY_DEFAULT = 500;
 export const MEETING_LOBBY_POLL_MS = 3000;
 
 export interface LobbySettings {

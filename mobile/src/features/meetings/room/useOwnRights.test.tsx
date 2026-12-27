@@ -74,6 +74,15 @@ it("says why the microphone stays off while the host keeps it so", async () => {
   expect(env.say).toHaveBeenCalledWith(expect.objectContaining({ title: "The host keeps microphones off" }));
 });
 
+it("tells a listener of a large meeting to raise the hand, for the microphone and the camera", async () => {
+  await draw({ audioMuted: true, canUnmute: false, videoStopped: true, listener: true });
+  await act(async () => own.media.toggleMicrophone());
+  await act(async () => own.media.toggleCamera());
+  expect(run).not.toHaveBeenCalled();
+  expect(env.say).toHaveBeenCalledTimes(2);
+  expect(env.say).toHaveBeenLastCalledWith(expect.objectContaining({ title: "You listen in this meeting" }));
+});
+
 it("brings a stopped camera back, and is an ordinary button otherwise", async () => {
   await draw({ audioMuted: false, videoStopped: true });
   await act(async () => own.media.toggleCamera());

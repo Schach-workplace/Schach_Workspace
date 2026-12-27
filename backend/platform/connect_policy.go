@@ -34,7 +34,7 @@ const (
 	keepForeverDays           = 36500
 	minGuestLinkMinutes       = 5
 	maxGuestLinkPolicyMinutes = 30 * 24 * 60
-	maxGuestLinkPolicyUses    = 50
+	maxGuestLinkPolicyUses    = maxGuestLinkUses
 )
 
 // ConnectCompanyPolicy is one company's policy (migration 99). A nil

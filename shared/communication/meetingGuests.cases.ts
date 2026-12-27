@@ -56,7 +56,7 @@ export function registerMeetingGuestCases(it: any, expect: any) {
       expiresInMinutes: 60,
     });
     expect(guestLinkProblem(0, "")).not.toBe("");
-    expect(guestLinkProblem(51, "")).not.toBe("");
+    expect(guestLinkProblem(501, "")).not.toBe("");
     expect(guestLinkProblem(50, "x".repeat(80))).toBe("");
     expect(guestLinkProblem(1, "x".repeat(81))).not.toBe("");
     expect(guestLinkPaths.links("c 1", "m/1", "o1")).toBe("/companies/c%201/meetings/m%2F1/guest-links?occurrenceId=o1");

@@ -32,6 +32,7 @@ import {
   type RetentionEffect,
   type RetentionHold,
 } from '../../../shared/communication/policy';
+import { MAX_GUEST_LINK_USES } from '../../../shared/communication/meetingGuests';
 import '../styles/connect-policy.css';
 
 type Run = (fn: () => Promise<unknown>, done?: string) => Promise<void>;
@@ -266,10 +267,10 @@ function GuestPolicy({ policy, busy, patch }: { policy: ConnectPolicy; busy: boo
                 )
               }
             >
-              <SelectOption value="">50 guests</SelectOption>
-              {[1, 5, 10, 25]
+              <SelectOption value="">{MAX_GUEST_LINK_USES} guests</SelectOption>
+              {[1, 5, 10, 25, 50, 100]
                 .concat(
-                  guests.linkMaxUses && ![1, 5, 10, 25].includes(guests.linkMaxUses)
+                  guests.linkMaxUses && ![1, 5, 10, 25, 50, 100].includes(guests.linkMaxUses)
                     ? [guests.linkMaxUses]
                     : [],
                 )

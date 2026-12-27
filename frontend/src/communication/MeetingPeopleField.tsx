@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { MEETING_INVITE_LIMIT } from '../../../shared/communication/meetings';
 import { initials } from '../components/UI';
 import './MeetingPeopleField.css';
 
@@ -29,7 +30,7 @@ export function MeetingPeopleField({
   state = 'ready',
   onRetry,
   error,
-  most = 100,
+  most = MEETING_INVITE_LIMIT,
   inputId,
 }: {
   label?: string;

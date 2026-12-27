@@ -2,13 +2,13 @@
 
 Procedures for the T041 items that need real media, real devices and the merged host controls (T039, T040). None of them has been run yet (see [`evidence/T041_MEETING_LAYOUTS.md`](../evidence/T041_MEETING_LAYOUTS.md#pending-lab-not-done-not-claimed)). Record every run in [QA-041-01](../qa/M5.md#qa-041-01), [QA-041-02](../qa/M5.md#qa-041-02) and [E020](../e2e/M5.md#e020) with build numbers, OS and browser versions and the LiveKit server version.
 
-The plan's gate (QA-041, E020) is 25 people. The product limit since 2026-12-17 is 50 for every call, meeting, huddle and voice room. **50 has not been load-tested on a real media server; the load run below must pass before a customer relies on it.**
+The plan's gate (QA-041, E020) is 25 people. The product limit since 2026-12-26 is 500 for a meeting; everybody may speak, show the camera and present (product owner, 2026-12-27). `MEETING_FREE_SPEAKERS` lowers the number of speakers for a weaker server; everybody after them listens until a host lets them speak (`backend/platform/meeting_large.go`). A call, huddle or voice room without a meeting holds 50. **Neither 50 nor 500 has been load-tested on a real media server; the load run below must pass at 50, and again at 500 with microphones and cameras on, before a customer relies on it.**
 
 The automated 25- and 50-person fixture (`shared/communication/callCapacity.fixture.ts`) proves layout, paging, subscription rules and the cap. It carries no media, so it cannot stand in for any step below.
 
 ## Prerequisites
 
-- The lab stack from [`README.md`](README.md) with a relay from [`RTC_CONNECTIVITY.md`](RTC_CONNECTIVITY.md). `CALL_MAX_PARTICIPANTS` unset (50) unless a step says otherwise.
+- The lab stack from [`README.md`](README.md) with a relay from [`RTC_CONNECTIVITY.md`](RTC_CONNECTIVITY.md). `CALL_MAX_PARTICIPANTS=50` unless a step says otherwise (unset means 500 for a meeting).
 - One group room with 53 members in a lab company and a scheduled meeting in it. The occurrence capacity (T038) at 50 or more, so the call's own limit is the one tested.
 - **Real clients, at least 8**: Chrome, Firefox and Safari on three computers; two Android phones (one Android 14+); two iPhones (one iOS 17+); one guest in a browser (T037).
 - **The rest, 17 (42 for the load run)**: signed-in browser profiles of lab members, each with a moving test camera: Chrome with `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`. Spread them over enough machines that no machine is above 80 % CPU. Do not use `lk load-test` participants to fill seats: they bypass the app's join token, so they take no seat and prove nothing about the cap.

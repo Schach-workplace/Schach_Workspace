@@ -75,8 +75,11 @@ type Options struct {
 	LiveKitAPISecret string
 	CallEmptyGrace   time.Duration
 	// CallCapacity is the most people one call admits (T041.03); zero means
-	// callCapacityDefault (50).
+	// 500 in a meeting and 50 in any other call.
 	CallCapacity int
+	// MeetingFreeSpeakers is how many people come into a meeting with their
+	// microphone and camera before the next ones only listen; zero means all.
+	MeetingFreeSpeakers int
 	// CallRTC holds the optional external TURN/STUN routes delivered with
 	// call join grants (T029.01).
 	CallRTC      CallRTCOptions

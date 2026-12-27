@@ -50,8 +50,8 @@ func (f *lifecycleFixture) join(t *testing.T, p seatedPerson) string {
 // someone leaves. Run with TEST_DATABASE_URL for real concurrency.
 func TestCallCapacityFiftyPeopleAndNotOneMore(t *testing.T) {
 	f, people := capacityFixture(t, 51)
-	if len(people) != 53 || f.s.callCapacity() != 50 {
-		t.Fatal("fixture", len(people), f.s.callCapacity())
+	if len(people) != 53 || callCapacityDefault != 50 {
+		t.Fatal("fixture", len(people), callCapacityDefault)
 	}
 	reservations := map[string]string{}
 	for _, p := range people[:49] {
@@ -261,15 +261,31 @@ func TestCallSeatOfAVanishedClientIsFreed(t *testing.T) {
 }
 
 func TestCallCapacityConfiguration(t *testing.T) {
-	for raw, want := range map[string]int{"": 0, "2": 2, "40": 40, "150": 150} {
+	for raw, want := range map[string]int{"": 0, "2": 2, "40": 40, "150": 150, "500": 500} {
 		t.Setenv("CALL_MAX_PARTICIPANTS", raw)
 		var o Options
 		if e := configureCallCapacity(&o); e != nil || o.CallCapacity != want {
 			t.Fatalf("%q: %v %d", raw, e, o.CallCapacity)
 		}
 	}
-	for _, raw := range []string{"1", "0", "-3", "151", "many", "25.5"} {
+	for _, raw := range []string{"1", "0", "-3", "501", "many", "25.5"} {
 		t.Setenv("CALL_MAX_PARTICIPANTS", raw)
+		if e := configureCallCapacity(&Options{}); e == nil {
+			t.Fatalf("%q accepted", raw)
+		}
+	}
+}
+
+func TestMeetingFreeSpeakersConfiguration(t *testing.T) {
+	for raw, want := range map[string]int{"": 0, "1": 1, "100": 100, "500": 500} {
+		t.Setenv("MEETING_FREE_SPEAKERS", raw)
+		var o Options
+		if e := configureCallCapacity(&o); e != nil || o.MeetingFreeSpeakers != want {
+			t.Fatalf("%q: %v %d", raw, e, o.MeetingFreeSpeakers)
+		}
+	}
+	for _, raw := range []string{"0", "-3", "501", "many"} {
+		t.Setenv("MEETING_FREE_SPEAKERS", raw)
 		if e := configureCallCapacity(&Options{}); e == nil {
 			t.Fatalf("%q accepted", raw)
 		}

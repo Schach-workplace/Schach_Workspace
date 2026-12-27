@@ -1,4 +1,4 @@
-import { createRejoinBudget, disconnectMayRejoin, mayPublishNow, ownRestrictions, parseCallMeeting, tokenMayPublish } from "./callPermissions";
+import { createRejoinBudget, disconnectMayRejoin, mayPublishNow, LISTENER_TEXT, ownRestrictions, parseCallMeeting, tokenMayPublish } from "./callPermissions";
 
 /** Shared T039 cases on call permissions, run by the web and mobile suites. */
 export function registerCallPermissionCases(it: any, expect: any) {
@@ -41,5 +41,10 @@ export function registerCallPermissionCases(it: any, expect: any) {
     expect(ownRestrictions({ ...me, unmuteRequested: true })[0].text).toMatch(/asks you to unmute/);
     expect(ownRestrictions({ ...me, audioMuted: false, videoStopped: false, shareStopped: false })).toEqual([]);
     expect(ownRestrictions(null)).toEqual([]);
+  });
+
+  it("tells a listener of a large meeting one thing only: raise your hand", () => {
+    const me = { audioMuted: true, canUnmute: false, unmuteRequested: false, videoStopped: true, shareStopped: true, listener: true };
+    expect(ownRestrictions(me)).toEqual([{ key: "listener", text: LISTENER_TEXT }]);
   });
 }

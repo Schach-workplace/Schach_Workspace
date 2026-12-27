@@ -1285,6 +1285,9 @@ func TestMigration94MirrorsAndCoversModels(t *testing.T) {
 			t.Fatalf("table %s missing", statement.Schema.Table)
 		}
 		for _, field := range statement.Schema.Fields {
+			if field.DBName == "listener" { // Migration 129 adds it (TestMigration129MirrorsAndCoversModels).
+				continue
+			}
 			if field.DBName != "" && !bytes.Contains(up, []byte("\n "+field.DBName+" ")) {
 				t.Errorf("%s.%s is not created by migration 94", statement.Schema.Table, field.DBName)
 			}

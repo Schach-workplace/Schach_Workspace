@@ -42,6 +42,7 @@ import { moderationPaths } from '../../../shared/communication/meetingModeration
 import type { RecapPerson } from './MeetingRecap';
 import './MeetingDialogs.css';
 import {
+  MEETING_INVITE_LIMIT,
   MEETING_REMINDER_CHOICES,
   MEETING_WEEKDAYS,
   canJoinNow,
@@ -1022,7 +1023,7 @@ export function InviteDialog({
   const alreadyInvited = meeting?.invitees.filter((person) => person.role === 'attendee').length ?? 0;
   const plannedInvitees = alreadyInvited + chosen.length;
   async function submit() {
-    if (!meeting?.canManage || busy || chosen.length === 0 || plannedInvitees > 100) return;
+    if (!meeting?.canManage || busy || chosen.length === 0 || plannedInvitees > MEETING_INVITE_LIMIT) return;
     setBusy(true);
     setProblem(null);
     try {
@@ -1040,7 +1041,7 @@ export function InviteDialog({
         <>
           <div className="connect-modal-actions">
             <Button variant="outline" onClick={onClose}>{destination === 'guests' ? 'Done' : 'Cancel'}</Button>
-            {destination === 'members' && <Button type="submit" variant="default" form={formId} disabled={!meeting?.canManage || busy || chosen.length === 0 || plannedInvitees > 100}>
+            {destination === 'members' && <Button type="submit" variant="default" form={formId} disabled={!meeting?.canManage || busy || chosen.length === 0 || plannedInvitees > MEETING_INVITE_LIMIT}>
               <UserPlus aria-hidden="true" data-icon="inline-start" />{busy ? 'Inviting…' : chosen.length > 1 ? `Invite ${chosen.length} people` : 'Invite'}
             </Button>}
           </div>
@@ -1068,7 +1069,7 @@ export function InviteDialog({
                   value={chosen}
                   onChange={setChosen}
                   disabled={busy}
-                  most={Math.max(0, 100 - alreadyInvited)}
+                  most={Math.max(0, MEETING_INVITE_LIMIT - alreadyInvited)}
                   state={!memberResult ? 'loading' : memberResult.failed ? 'failed' : 'ready'}
                   onRetry={() => setMemberRetry((retry) => retry + 1)}
                 />}

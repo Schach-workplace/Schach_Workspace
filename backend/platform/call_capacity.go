@@ -20,38 +20,62 @@ import (
 // participants (recording, captions) have no participant row and take none.
 
 const (
-	// callCapacityDefault is the product limit for every call, meeting,
-	// huddle and voice room (product owner, 2026-12-17). The plan's media gate
-	// (E020) was written for 25: 50 people on a real media server are not load
-	// tested yet (docs/connect-2.0/lab/MEETING_CAPACITY.md).
+	// callCapacityDefault is the product limit for every call, huddle and
+	// voice room that is no meeting (product owner, 2026-12-17). There everybody
+	// may speak, so it stays small.
 	callCapacityDefault = 50
 	callCapacityMin     = 2
-	callCapacityMax     = 150
+	// callCapacityMax is the product limit of a meeting (product owner,
+	// 2026-12-26). A real media server is not load tested with it yet
+	// (docs/connect-2.0/lab/MEETING_CAPACITY.md).
+	callCapacityMax = 500
+	// meetingFreeSpeakers: this many people come into a meeting with their
+	// microphone, camera and screen: everybody (product owner, 2026-12-27).
+	// MEETING_FREE_SPEAKERS can lower it for a server that is too weak; whoever
+	// comes after them listens until a host lets them speak (meeting_large.go).
+	meetingFreeSpeakers = callCapacityMax
 	// callSeatHold: an accepted person who has not reached signaling holds
 	// the seat as long as the last join token (2 minutes) can still be used,
 	// with a margin, so a late join never makes the call larger than its cap.
 	callSeatHold = 2*time.Minute + 5*time.Second
 )
 
-// configureCallCapacity reads CALL_MAX_PARTICIPANTS.
+// configureCallCapacity reads CALL_MAX_PARTICIPANTS and MEETING_FREE_SPEAKERS.
 func configureCallCapacity(options *Options) error {
-	raw := os.Getenv("CALL_MAX_PARTICIPANTS")
-	if raw == "" {
-		return nil
+	for _, setting := range []struct {
+		name string
+		min  int
+		to   *int
+	}{{"CALL_MAX_PARTICIPANTS", callCapacityMin, &options.CallCapacity}, {"MEETING_FREE_SPEAKERS", 1, &options.MeetingFreeSpeakers}} {
+		raw := os.Getenv(setting.name)
+		if raw == "" {
+			continue
+		}
+		n, e := strconv.Atoi(raw)
+		if e != nil || n < setting.min || n > callCapacityMax {
+			return invalid(fmt.Sprintf("%s must be between %d and %d", setting.name, setting.min, callCapacityMax))
+		}
+		*setting.to = n
 	}
-	n, e := strconv.Atoi(raw)
-	if e != nil || n < callCapacityMin || n > callCapacityMax {
-		return invalid(fmt.Sprintf("CALL_MAX_PARTICIPANTS must be between %d and %d", callCapacityMin, callCapacityMax))
-	}
-	options.CallCapacity = n
 	return nil
 }
 
+// callCapacity is the cap of a meeting: CALL_MAX_PARTICIPANTS, or 500.
 func (s *Server) callCapacity() int {
 	if s.opts.CallCapacity > 0 {
 		return s.opts.CallCapacity
 	}
-	return callCapacityDefault
+	return callCapacityMax
+}
+
+// callCapacityOf is the cap of this call. Without a meeting there is no host
+// who could keep hundreds of people quiet, so it is never above 50.
+func (s *Server) callCapacityOf(tx *gorm.DB, call CommunicationCall) (int, error) {
+	_, meeting, e := meetingCallBinding(tx, call.CompanyID, call.ID)
+	if e != nil || meeting {
+		return s.callCapacity(), e
+	}
+	return min(s.callCapacity(), callCapacityDefault), nil
 }
 
 func callFull(capacity int) error {
@@ -145,7 +169,11 @@ func (s *Server) requireCallSeat(tx *gorm.DB, call CommunicationCall, seat callS
 	if e != nil || held {
 		return e
 	}
-	if capacity := s.callCapacity(); taken >= capacity {
+	capacity, e := s.callCapacityOf(tx, call)
+	if e != nil {
+		return e
+	}
+	if taken >= capacity {
 		return callFull(capacity)
 	}
 	return nil
@@ -170,7 +198,11 @@ func (s *Server) requireStageSpeakerSeat(tx *gorm.DB, call CommunicationCall, us
 	if e != nil {
 		return e
 	}
-	if capacity := s.callCapacity(); taken >= capacity {
+	capacity, e := s.callCapacityOf(tx, call)
+	if e != nil {
+		return e
+	}
+	if taken >= capacity {
 		return callFull(capacity)
 	}
 	return nil

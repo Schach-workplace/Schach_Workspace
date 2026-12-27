@@ -63,6 +63,11 @@ it("tells the most important first and loses none", () => {
   ]);
 });
 
+it("tells a listener of a large meeting one thing only", () => {
+  const me = { ...rights, audioMuted: true, canUnmute: false, videoStopped: true, shareStopped: true, listener: true };
+  expect(read(meetingNotices({ ...calm, me }))).toEqual(["Many people are here, so you listen. Raise your hand to speak."]);
+});
+
 it("shows a notice again when it becomes the one that stays", () => {
   const during = meetingNotices({ ...calm, hostGone: true, reconnecting: true });
   const gone = during.filter(({ stays }) => !stays).map(({ id }) => id);

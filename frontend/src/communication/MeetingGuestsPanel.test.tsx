@@ -143,8 +143,8 @@ it('refuses an out-of-range use count before asking the server', async () => {
   request.mockImplementation((path: string) => Promise.resolve(path.includes('/guest-links') ? { links: [] } : { guests: [] }));
   render(<MeetingGuestsPanel company="c1" meetingId="m1" occurrenceId="o1" canManage />);
   await screen.findByText('No guests have requested to join yet.');
-  fireEvent.change(screen.getByLabelText(/Uses/), { target: { value: '99' } });
+  fireEvent.change(screen.getByLabelText(/Uses/), { target: { value: '501' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create guest link' }));
-  expect((await screen.findByRole('alert')).textContent).toBe('A link can be used 1 to 50 times.');
+  expect((await screen.findByRole('alert')).textContent).toBe('A link can be used 1 to 500 times.');
   expect(request.mock.calls.some((c) => (c[1] as { method?: string } | undefined)?.method === 'POST')).toBe(false);
 });

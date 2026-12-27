@@ -7,7 +7,7 @@ import (
 )
 
 func TestMeetingLobbyEffectiveCapacityMatchesOccurrence(t *testing.T) {
-	for _, ceiling := range []int{10, 50, 150} {
+	for _, ceiling := range []int{10, 50, 150, 500} {
 		t.Run(fmt.Sprint(ceiling), func(t *testing.T) {
 			f := newGuestFixture(t)
 			f.s.opts.CallCapacity = ceiling

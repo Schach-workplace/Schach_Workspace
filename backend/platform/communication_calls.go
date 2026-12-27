@@ -294,6 +294,10 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		if e := s.requireCallSeat(tx, call, callSeat{UserID: a.UserID}, time.Now().UTC()); e != nil {
 			return e
 		}
+		entry, e := s.readMeetingEntry(tx, call, callSeat{UserID: a.UserID}, time.Now().UTC())
+		if e != nil {
+			return e
+		}
 		p, kind, e := reserveCallParticipant(tx, a, &call, device, input.LifecycleReports, time.Now().UTC())
 		if e != nil {
 			return e
@@ -309,6 +313,9 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		// joiner is muted while the audio lock is on), before the grant reads
 		// it through callGrantSources.
 		if _, e := meetingMemberCallSources(tx, a, call, callPublishSources(call.Kind, a), time.Now().UTC()); e != nil {
+			return e
+		}
+		if e := applyMeetingEntry(tx, a, call, a.UserID, entry, time.Now().UTC()); e != nil {
 			return e
 		}
 		// T033: grant issuance (older grants of the device end, immutable

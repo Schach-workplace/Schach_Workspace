@@ -22,7 +22,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { callDropReason } from '../../../shared/communication/callReconnect';
 import { initials } from '../../../shared/communication/callLayout';
-import { mayPublishNow, ownRestrictions, tokenMayPublish } from '../../../shared/communication/callPermissions';
+import { LISTENER_TEXT, mayPublishNow, ownRestrictions, tokenMayPublish } from '../../../shared/communication/callPermissions';
 import { isGuestIdentity, type GuestCallConnection } from '../../../shared/communication/meetingGuests';
 import { CallDeviceControls } from '../calls/devices/CallDeviceControls';
 import { CallShareControl } from '../calls/devices/CallShareControl';
@@ -177,7 +177,8 @@ function GuestDock({ guest, video, handUp, onHand, onProblem, moreOpen, moreButt
     try {
       if (!on && (microphone ? me?.audioMuted : me?.videoStopped)) {
         // The host turned it off: only the guest's own press lifts that.
-        if (microphone && !me?.canUnmute) onProblem('The host has not allowed participants to unmute.');
+        if (me?.listener) onProblem(LISTENER_TEXT);
+        else if (microphone && !me?.canUnmute) onProblem('The host has not allowed participants to unmute.');
         else if (await guest.restore(microphone ? 'unmute_self' : 'start_video_self')) publish(microphone ? 'unmute_self' : 'start_video_self');
       } else if (microphone) await localParticipant.setMicrophoneEnabled(!on);
       else await localParticipant.setCameraEnabled(!on);

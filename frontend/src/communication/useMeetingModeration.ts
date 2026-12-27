@@ -7,14 +7,13 @@ import { acquireRealtime } from './realtime';
 import {
   moderationErrorText,
   moderationNoticeText,
+  moderationRefreshMs,
   moderationPaths,
   moderationRequest,
   parseModerationState,
   type ModerationAction,
   type ModerationState,
 } from '../../../shared/communication/meetingModeration';
-
-const REFRESH_MS = 5000;
 
 function errorText(e: unknown, fallback: string) {
   return e instanceof ApiError ? moderationErrorText(e.code, e.message) : fallback;
@@ -35,11 +34,12 @@ export function useMeetingModeration(company: string, meetingId: string, occurre
       setNotice(errorText(e, 'The meeting controls could not be loaded. Retry.'));
     }
   }, [path]);
+  useEffect(() => void load(), [load]);
+  const refreshMs = moderationRefreshMs(state);
   useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(), REFRESH_MS);
+    const timer = window.setInterval(() => void load(), refreshMs);
     return () => window.clearInterval(timer);
-  }, [load]);
+  }, [load, refreshMs]);
   // A moderation frame about this occurrence: say what happened, re-read.
   useEffect(() => {
     const lease = acquireRealtime(company, userId);

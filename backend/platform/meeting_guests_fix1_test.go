@@ -328,8 +328,8 @@ func TestMeetingGuestModelChecks(t *testing.T) {
 	if e := f.s.db.Model(&ConnectMeetingGuestLink{}).Where("id=?", linkID).Update("use_count", 3).Error; e == nil {
 		t.Fatalf("use_count above max_uses accepted")
 	}
-	if e := f.s.db.Model(&ConnectMeetingGuestLink{}).Where("id=?", linkID).Update("max_uses", 51).Error; e == nil {
-		t.Fatalf("max_uses 51 accepted")
+	if e := f.s.db.Model(&ConnectMeetingGuestLink{}).Where("id=?", linkID).Update("max_uses", 501).Error; e == nil {
+		t.Fatalf("max_uses 501 accepted")
 	}
 	token, _ := f.issue(nil)
 	_, g := f.redeem(token, "Checked")

@@ -699,6 +699,8 @@ export default function CallRoom({
       return JSON.stringify(next) === JSON.stringify(last) ? last : next;
     });
   }, [callId]);
+  // Hundreds of people reading hundreds of names every 4 seconds is too much for a server
+  const manyPeople = (answer?.participants?.length ?? 0) > 50;
   useEffect(() => {
     if (!company || !userId) return;
     const abort = new AbortController();
@@ -739,7 +741,7 @@ export default function CallRoom({
     // Outbox hints can arrive late. The summary also covers an ended call
     // whose media room has not yet been deleted. Also check immediately on
     // return to a foregrounded/restored page, where timers may be throttled.
-    const interval = window.setInterval(() => void check(), connectPresentation ? 4000 : 15000);
+    const interval = window.setInterval(() => void check(), connectPresentation && !manyPeople ? 4000 : 15000);
     const visible = () => {
       if (document.visibilityState === 'visible') void check();
     };
@@ -754,7 +756,7 @@ export default function CallRoom({
       remove?.();
       realtime?.release();
     };
-  }, [connectPresentation, company, userId, callId, mergeAnswer]);
+  }, [connectPresentation, manyPeople, company, userId, callId, mergeAnswer]);
   onEndRef.current = (end) => {
     setRenewing(false);
     if (end === 'handed_off') {

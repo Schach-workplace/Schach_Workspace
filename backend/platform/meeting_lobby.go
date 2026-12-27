@@ -78,9 +78,9 @@ const (
 	// (rejected or removed) back in at once; it clears the removal.
 	admissionReadmit = "readmit"
 
-	meetingCapacityDefault = 100
+	meetingCapacityDefault = callCapacityMax
 	meetingCapacityMin     = 2
-	meetingCapacityMax     = 150
+	meetingCapacityMax     = callCapacityMax
 	// A person asks to enter one occurrence at most this often, and not
 	// again within the gap after the host's last decision about them.
 	meetingLobbyMaxRequests = 5
@@ -98,7 +98,7 @@ type ConnectMeetingLobby struct {
 	LockedBy       string     `gorm:"size:80;not null;default:''"`
 	LockedAt       *time.Time `gorm:""`
 	LobbyMode      string     `gorm:"size:16;not null;default:'guests';check:connect_meeting_lobbies_lobby_mode_check,lobby_mode IN ('guests','everyone')"`
-	Capacity       int        `gorm:"not null;default:100;check:connect_meeting_lobbies_capacity_check,capacity BETWEEN 2 AND 150"`
+	Capacity       int        `gorm:"not null;default:500;check:connect_meeting_lobbies_capacity_check,capacity BETWEEN 2 AND 500"`
 	// BoundAt (T039, migration 94) is when CallID was bound: an adopted call
 	// may be older than its meeting, and its host is not "away" before it.
 	BoundAt   *time.Time `gorm:""`

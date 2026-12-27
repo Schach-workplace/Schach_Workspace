@@ -41,13 +41,16 @@ export function useOwnRights({ moderation, publish, media }: Pick<CallRoomState,
     wanted.current.set(action, Date.now() + RESTORE_MS);
     apply();
   }
+  const onlyListen = () => say({ kind: "info", title: "You listen in this meeting", detail: "Many people are here. Raise your hand when you want to speak." });
   async function toggleMicrophone() {
     if (media.microphoneOn || !me?.audioMuted) return media.toggleMicrophone();
+    if (me.listener) return onlyListen();
     if (me.canUnmute) return restore("unmute_self");
     say({ kind: "info", title: "The host keeps microphones off", detail: "Raise your hand when you want to speak." });
   }
   async function toggleCamera() {
     if (media.cameraOn || !me?.videoStopped) return media.toggleCamera();
+    if (me.listener) return onlyListen();
     return restore("start_video_self");
   }
   const may = (source: "microphone" | "camera") =>

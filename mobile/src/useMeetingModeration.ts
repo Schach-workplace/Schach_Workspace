@@ -8,14 +8,13 @@ import { isRefused, notAvailableText } from "./features/shell/accessRule";
 import {
   moderationErrorText,
   moderationNoticeText,
+  moderationRefreshMs,
   moderationPaths,
   moderationRequest,
   parseModerationState,
   type ModerationAction,
   type ModerationState,
 } from "../../shared/communication/meetingModeration";
-
-const REFRESH_MS = 5000;
 
 function errorText(e: unknown, fallback: string) {
   if (e instanceof NativeApiError) return moderationErrorText(e.code, e.message || fallback);
@@ -49,9 +48,14 @@ export function useMeetingModeration(company: string, meetingId: string, occurre
     if (!company || !meetingId || !occurrenceId) return;
     scope.current = path;
     void load();
-    const timer = setInterval(() => void load(), REFRESH_MS);
-    return () => { ++sequence.current; if (scope.current === path) scope.current = ""; clearInterval(timer); };
+    return () => { ++sequence.current; if (scope.current === path) scope.current = ""; };
   }, [load, company, meetingId, occurrenceId, path]);
+  const refreshMs = moderationRefreshMs(state);
+  useEffect(() => {
+    if (!company || !meetingId || !occurrenceId) return;
+    const timer = setInterval(() => void load(), refreshMs);
+    return () => clearInterval(timer);
+  }, [load, refreshMs, company, meetingId, occurrenceId]);
   useEffect(() => {
     if (!company || !meetingId || !occurrenceId) return;
     const lease = acquireRealtime(company);

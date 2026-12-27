@@ -149,7 +149,7 @@ func TestMeetingGuestLinkIssueStoresOnlyHash(t *testing.T) {
 		t.Fatalf("other tenant issue %d", st)
 	}
 	// Bounds.
-	for _, bad := range []map[string]any{{"maxUses": 0}, {"maxUses": 51}, {"expiresInMinutes": -5}, {"label": strings.Repeat("x", 81)}, {"occurrenceId": "occ_nope"}} {
+	for _, bad := range []map[string]any{{"maxUses": 0}, {"maxUses": 501}, {"expiresInMinutes": -5}, {"label": strings.Repeat("x", 81)}, {"occurrenceId": "occ_nope"}} {
 		body := map[string]any{"occurrenceId": f.occurrence}
 		for k, v := range bad {
 			body[k] = v

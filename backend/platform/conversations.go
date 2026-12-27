@@ -3,6 +3,7 @@ package platform
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"gorm.io/gorm"
 	"net/http"
 	"sort"
@@ -62,8 +63,8 @@ func (s *Server) createConversation(w http.ResponseWriter, r *http.Request) erro
 	if input.Kind == "dm" {
 		input.Title = "Direct message"
 	}
-	if !in(input.Kind, "dm", "group", "channel") || !clean(input.Title, 120) || len(input.ParticipantIDs) > 100 {
-		return invalid("Choose a conversation kind, title and up to 100 participants.")
+	if !in(input.Kind, "dm", "group", "channel") || !clean(input.Title, 120) || len(input.ParticipantIDs) > maxMeetingInvitees { // The people of a large meeting get a chat too.
+		return invalid(fmt.Sprintf("Choose a conversation kind, title and up to %d participants.", maxMeetingInvitees))
 	}
 	if input.Forwarding == "" {
 		input.Forwarding = "deny"

@@ -50,7 +50,7 @@ const meeting = {
   ],
   occurrences: [],
 };
-const members = Array.from({ length: 101 }, (_, i) => ({ userId: `p${i}`, displayName: `Person ${i}` }));
+const members = Array.from({ length: 500 }, (_, i) => ({ userId: `p${i}`, displayName: `Person ${i}` }));
 const posts = () => env.request.mock.calls.filter(([, method]) => method === "POST").map(([, , body]) => body);
 
 let root: Root;
@@ -105,7 +105,7 @@ it("has a sentence for every limit and sends nothing", async () => {
     [{ timeZone: "Mars/Base" }, "valid time zone"],
     [{ durationMinutes: "4" }, "5 to 1440 whole minutes"],
     [{ durationMinutes: "1441" }, "5 to 1440 whole minutes"],
-    [{ inviteeIds: members.map((m) => m.userId) }, "at most 100 invitees"],
+    [{ inviteeIds: members.map((m) => m.userId) }, "at most 499 invitees"],
     [{ time: "25:00" }, "valid date and time"],
     [{ date: "2020-03-18" }, "in the future"],
     [{ interval: "31" }, "from 1 to 30"],

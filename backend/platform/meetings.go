@@ -3,6 +3,7 @@ package platform
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -157,7 +158,7 @@ const (
 	meetingDeclined    = "declined"
 	meetingTentative   = "tentative"
 
-	maxMeetingInvitees    = 100
+	maxMeetingInvitees    = callCapacityMax - 1 // and the organizer
 	maxMeetingDescription = 2000
 	// Join window: from this long before the start until the end.
 	meetingJoinLead = 15 * time.Minute
@@ -309,7 +310,7 @@ func checkInvitees(tx *gorm.DB, a *conversationScope, ids []string) error {
 
 func normalizeInvitees(ids []string, organizer string) ([]string, error) {
 	if len(ids) > maxMeetingInvitees {
-		return nil, invalid("A meeting can have at most 100 invitees.")
+		return nil, invalid(fmt.Sprintf("A meeting can have at most %d invitees.", maxMeetingInvitees))
 	}
 	seen := map[string]bool{organizer: true}
 	out := []string{}

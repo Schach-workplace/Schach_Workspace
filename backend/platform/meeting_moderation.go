@@ -85,6 +85,7 @@ type ConnectMeetingParticipant struct {
 	UnmuteAllowed     bool       `gorm:"not null;default:false"`
 	VideoStopped      bool       `gorm:"not null;default:false"`
 	ShareStopped      bool       `gorm:"not null;default:false"`
+	Listener          bool       `gorm:"not null;default:false"` // Came in after MEETING_FREE_SPEAKERS people (meeting_large.go).
 	Removed           bool       `gorm:"not null;default:false"`
 	RemovedBy         string     `gorm:"size:80;not null;default:''"`
 	RemovedAt         *time.Time `gorm:""`
@@ -693,6 +694,7 @@ type moderationParticipantView struct {
 	AudioMuted    bool   `json:"audioMuted"`
 	UnmuteAllowed bool   `json:"unmuteAllowed"`
 	VideoStopped  bool   `json:"videoStopped"`
+	Listener      bool   `json:"listener"`
 	ShareStopped  bool   `json:"shareStopped"`
 	Removed       bool   `json:"removed"`
 	InCall        bool   `json:"inCall"`
@@ -713,6 +715,7 @@ type moderationMeView struct {
 	CanUnmute       bool   `json:"canUnmute"`
 	AudioMuted      bool   `json:"audioMuted"`
 	VideoStopped    bool   `json:"videoStopped"`
+	Listener        bool   `json:"listener"`
 	ShareStopped    bool   `json:"shareStopped"`
 	Removed         bool   `json:"removed"`
 	UnmuteRequested bool   `json:"unmuteRequested"`
@@ -734,7 +737,7 @@ type moderationView struct {
 }
 
 func canSelfUnmute(role string, c ConnectMeetingControl, p ConnectMeetingParticipant) bool {
-	return moderatorRole(role) || !c.AudioLocked || p.UnmuteAllowed
+	return moderatorRole(role) || p.UnmuteAllowed || !c.AudioLocked && !p.Listener
 }
 
 // loadModerationView builds the occurrence's moderation state for a member
@@ -849,7 +852,7 @@ func loadModerationView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o C
 			}
 		}
 		v.Participants = append(v.Participants, moderationParticipantView{Kind: principalMember, ID: id, Name: names[id], Role: role, AudioMuted: p.AudioMuted, UnmuteAllowed: p.UnmuteAllowed,
-			VideoStopped: p.VideoStopped, ShareStopped: p.ShareStopped, Removed: p.Removed, InCall: call.ID != "" && participantInCall(p, now), Identities: append([]string{}, memberIdentities[id]...)})
+			VideoStopped: p.VideoStopped, Listener: p.Listener, ShareStopped: p.ShareStopped, Removed: p.Removed, InCall: call.ID != "" && participantInCall(p, now), Identities: append([]string{}, memberIdentities[id]...)})
 	}
 	guestRequests, e := loadGuestRequests(tx, m.CompanyID, guests)
 	if e != nil {
@@ -858,13 +861,13 @@ func loadModerationView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o C
 	for _, g := range guests {
 		p := byID[g.ID]
 		v.Participants = append(v.Participants, moderationParticipantView{Kind: principalGuest, ID: g.ID, Name: guestDisplayName(g.DisplayName), Role: meetingRoleParticipant, Guest: true, AudioMuted: p.AudioMuted, UnmuteAllowed: p.UnmuteAllowed,
-			VideoStopped: p.VideoStopped, ShareStopped: p.ShareStopped, InCall: call.ID != "" && participantInCall(p, now), Identities: append([]string{}, guestIdentities[g.ID]...), Company: guestCompanyName(g, guestRequests[g.ID])})
+			VideoStopped: p.VideoStopped, Listener: p.Listener, ShareStopped: p.ShareStopped, InCall: call.ID != "" && participantInCall(p, now), Identities: append([]string{}, guestIdentities[g.ID]...), Company: guestCompanyName(g, guestRequests[g.ID])})
 	}
 	me := lapseCohost(byID[a.UserID], a.Epoch)
 	role := meetingRoleOf(a, m, c, me)
 	ended := c.EndedAt != nil
 	v.Me = moderationMeView{Role: role, CanModerate: moderatorRole(role) && !ended, CanManageRoles: role == meetingRoleHost && !ended, CanEndForAll: role == meetingRoleHost && !ended,
-		CanUnmute: canSelfUnmute(role, c, me), AudioMuted: me.AudioMuted, VideoStopped: me.VideoStopped, ShareStopped: me.ShareStopped, Removed: me.Removed,
+		CanUnmute: canSelfUnmute(role, c, me), AudioMuted: me.AudioMuted, VideoStopped: me.VideoStopped, Listener: me.Listener, ShareStopped: me.ShareStopped, Removed: me.Removed,
 		UnmuteRequested: me.UnmuteRequestedAt != nil && me.AudioMuted}
 	// T044: who may record is recordingMayControl's rule (the host, or a
 	// company admin who is in the call); without a running call, the host.
@@ -1343,7 +1346,11 @@ func (x *moderation) setCohost(t moderationTarget, promote bool) error {
 	if e := x.save(&p); e != nil {
 		return e
 	}
-	if !promote {
+	if promote {
+		if e := x.endListening(t.id); e != nil {
+			return e
+		}
+	} else {
 		// A demoted co-host stays in the call as an admitted participant.
 		if e := keepMemberAdmitted(x.tx, x.a, x.m, x.o, t.id, x.now); e != nil {
 			return e
@@ -1393,6 +1400,9 @@ func (x *moderation) transferHost(t moderationTarget) error {
 		if e := x.save(&p); e != nil {
 			return e
 		}
+	}
+	if e := x.endListening(t.id); e != nil {
+		return e
 	}
 	// The former host stays in the call as an admitted participant.
 	if e := keepMemberAdmitted(x.tx, x.a, x.m, x.o, previous, x.now); e != nil {
@@ -1610,7 +1620,7 @@ func (x *moderation) requestUnmute(t moderationTarget) error {
 	if p.UnmuteAllowed && p.UnmuteRequestedAt != nil && x.now.Sub(*p.UnmuteRequestedAt) < meetingUnmuteRequestGap {
 		return nil
 	}
-	p.UnmuteAllowed, p.UnmuteRequestedAt = true, &x.now
+	p.UnmuteAllowed, p.UnmuteRequestedAt, p.Listener = true, &x.now, false
 	if e := x.save(&p); e != nil {
 		return e
 	}
@@ -1898,6 +1908,9 @@ func (x *moderation) self(action string) error {
 		if !p.AudioMuted {
 			return nil
 		}
+		if p.Listener && !moderatorRole(x.role) {
+			return listenerDenied()
+		}
 		if !canSelfUnmute(x.role, x.c, p) {
 			return moderationDenied("unmute_locked", "The host has not allowed participants to unmute.")
 		}
@@ -1905,6 +1918,9 @@ func (x *moderation) self(action string) error {
 	} else {
 		if !p.VideoStopped {
 			return nil
+		}
+		if p.Listener && !moderatorRole(x.role) {
+			return listenerDenied()
 		}
 		p.VideoStopped = false
 	}
@@ -2092,6 +2108,7 @@ type guestModerationView struct {
 	AudioMuted      bool `json:"audioMuted"`
 	CanUnmute       bool `json:"canUnmute"`
 	VideoStopped    bool `json:"videoStopped"`
+	Listener        bool `json:"listener"`
 	ShareStopped    bool `json:"shareStopped"`
 	UnmuteRequested bool `json:"unmuteRequested"`
 	Locked          bool `json:"locked"`
@@ -2111,7 +2128,7 @@ func loadGuestModerationView(tx *gorm.DB, gc *guestContext) (guestModerationView
 	if e != nil {
 		return guestModerationView{}, e
 	}
-	return guestModerationView{AudioMuted: p.AudioMuted, CanUnmute: canSelfUnmute(meetingRoleParticipant, c, p), VideoStopped: p.VideoStopped, ShareStopped: p.ShareStopped, UnmuteRequested: p.AudioMuted && p.UnmuteRequestedAt != nil,
+	return guestModerationView{AudioMuted: p.AudioMuted, CanUnmute: canSelfUnmute(meetingRoleParticipant, c, p), VideoStopped: p.VideoStopped, Listener: p.Listener, ShareStopped: p.ShareStopped, UnmuteRequested: p.AudioMuted && p.UnmuteRequestedAt != nil,
 		Locked: l.Locked, Ended: c.EndedAt != nil}, nil
 }
 
@@ -2147,12 +2164,18 @@ func (s *Server) guestMedia(w http.ResponseWriter, r *http.Request) error {
 		}
 		if p.PrincipalID != "" {
 			if input.Action == "unmute" && p.AudioMuted {
+				if p.Listener {
+					return listenerDenied()
+				}
 				if !canSelfUnmute(meetingRoleParticipant, c, p) {
 					return moderationDenied("unmute_locked", "The host has not allowed participants to unmute.")
 				}
 				p.AudioMuted, p.UnmuteAllowed, p.UnmuteRequestedAt, changed = false, false, nil, true
 			}
 			if input.Action == "start_video" && p.VideoStopped {
+				if p.Listener {
+					return listenerDenied()
+				}
 				p.VideoStopped, changed = false, true
 			}
 		}

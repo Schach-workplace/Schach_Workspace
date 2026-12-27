@@ -403,3 +403,6 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 11:27 `finance/bank` (finance, emulator): Repeat while "${'.*' + QA_BANK_LINE + '.*'}" is not visible (up to 5 times)... FAILED / FAILED. Run `20261227-112005-M13-T02-bank-390`
 - 11:36 `meetings/join-one` (founder, emulator): Assert that ".* is already here." is visible... FAILED / Assertion is false: ".* is already here." is visible. Run `20261227-113345-M13-T02-join-one-390`
 - 11:43 `meetings/polls` (founder, emulator): Assert that "You: Applause" is visible... FAILED / Assertion is false: "You: Applause" is visible. Run `20261227-114043-M13-T02-polls-390`
+- 12:04 `meetings/polls` (founder, emulator): Assert that "You: Applause" is visible... FAILED / Assertion is false: "You: Applause" is visible. Run `20261227-120216-M13-T02-polls-390`
+- 12:09 `meetings/knock-approve` (founder, emulator): Assert that ".* joined" is visible... FAILED / Assertion is false: ".* joined" is visible. Run `20261227-120737-M13-T02-knock-approve-390`
+- 12:12 `meetings/knock-reject` (founder, emulator): Assert that "${QA_GUEST + " wants to join"}" is visible... FAILED / Assertion is false: "Suresh Lift wants to join" is visible. Run `20261227-120947-M13-T02-knock-reject-390`

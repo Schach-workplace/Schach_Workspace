@@ -22,6 +22,9 @@ export const MEETING_WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"] as co
 export type MeetingWeekday = (typeof MEETING_WEEKDAYS)[number];
 /** Reminder choices in minutes; -1 is "no reminder". */
 export const MEETING_REMINDER_CHOICES = [-1, 0, 5, 10, 15, 30, 60, 1440] as const;
+/** A meeting holds up to 500 people: the organizer and everybody invited. From the 51st on they listen first. */
+export const MEETING_MAX_PEOPLE = 500;
+export const MEETING_INVITE_LIMIT = MEETING_MAX_PEOPLE - 1;
 export const MEETING_JOIN_LEAD_MS = 15 * 60 * 1000;
 export const MAX_MEETING_OCCURRENCES = 200;
 export const MAX_MEETING_RANGE_DAYS = 62;
@@ -473,7 +476,7 @@ export function meetingFormProblem(form: MeetingForm): string {
   if (!isValidTimeZone(form.timeZone)) return "Choose a valid time zone.";
   const durationProblem = meetingDurationProblem(form.durationMinutes);
   if (durationProblem) return durationProblem;
-  if (form.inviteeIds.length > 100) return "A meeting can have at most 100 invitees.";
+  if (form.inviteeIds.length > MEETING_INVITE_LIMIT) return `A meeting can have at most ${MEETING_INVITE_LIMIT} invitees.`;
   if (form.kind === "instant") return "";
   if (!resolveWallTime(`${form.date}T${form.time}`, form.timeZone)) return "Choose a valid date and time.";
   if (form.kind === "recurring") {

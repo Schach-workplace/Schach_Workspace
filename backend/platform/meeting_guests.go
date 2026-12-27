@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -76,9 +77,9 @@ const (
 	guestRemoved  = "removed"
 	guestLeft     = "left"
 
-	maxGuestLinkUses           = 50
+	maxGuestLinkUses           = callCapacityMax
 	maxGuestLinksPerOccurrence = 20
-	maxGuestsPerOccurrence     = 50
+	maxGuestsPerOccurrence     = callCapacityMax - 1
 	maxGuestDisplayName        = 60
 	maxGuestLinkLabel          = 80
 	maxGuestLinkMinutes        = 30 * 24 * 60
@@ -107,7 +108,7 @@ type ConnectMeetingGuestLink struct {
 	TokenHash      string `gorm:"size:64;not null;uniqueIndex:connect_meeting_guest_links_token_hash_key"`
 	CreatedBy      string `gorm:"size:80;not null"`
 	Label          string `gorm:"size:80;not null;default:''"`
-	MaxUses        int    `gorm:"type:integer;not null;check:connect_meeting_guest_links_max_uses_check,max_uses BETWEEN 1 AND 50"`
+	MaxUses        int    `gorm:"type:integer;not null;check:connect_meeting_guest_links_max_uses_check,max_uses BETWEEN 1 AND 500"`
 	UseCount       int    `gorm:"type:integer;not null;default:0;check:connect_meeting_guest_links_use_count_check,use_count >= 0 AND use_count <= max_uses"`
 	// ExpiresAt is the organizer's explicit expiry, or nil for "until the
 	// occurrence ends". Either way the link expires no later than the
@@ -682,7 +683,7 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 	}
 	label := strings.TrimSpace(input.Label)
 	if !clean(input.OccurrenceID, 80) || uses < 1 || uses > maxGuestLinkUses || (input.ExpiresInMinutes != nil && (*input.ExpiresInMinutes < 1 || *input.ExpiresInMinutes > maxGuestLinkMinutes)) {
-		return invalid("Choose an occurrence, 1 to 50 uses and an expiry of up to 30 days.")
+		return invalid(fmt.Sprintf("Choose an occurrence, 1 to %d uses and an expiry of up to 30 days.", maxGuestLinkUses))
 	}
 	if label != "" {
 		if cleaned, ok := cleanGuestName(label); !ok || utf8.RuneCountInString(label) > maxGuestLinkLabel {
@@ -1589,6 +1590,10 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 		if e := s.requireCallSeat(tx, call, callSeat{GuestID: gc.Guest.ID}, now); e != nil {
 			return e
 		}
+		entry, e := s.readMeetingEntry(tx, call, callSeat{GuestID: gc.Guest.ID}, now)
+		if e != nil {
+			return e
+		}
 		if e := endGuestGrantsLocked(tx, []string{gc.Guest.ID}); e != nil {
 			return e
 		}
@@ -1600,6 +1605,9 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 		// T039: ended for all and the guest's moderation row (refusals and the
 		// row write), then the one read-only rule for what it may publish.
 		if _, e := meetingGuestCallSources(tx, gc, call, guestCallSources(call.Kind), now); e != nil {
+			return e
+		}
+		if e := applyMeetingEntry(tx, nil, call, gc.Guest.ID, entry, now); e != nil {
 			return e
 		}
 		sources, e := guestGrantSources(tx, call, gc.Guest.ID)

@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -98,7 +99,7 @@ func (input companyPolicyInput) applyTo(p ConnectCompanyPolicy, role string) (Co
 		if e := input.GuestLinkMaxMinutes.apply(&next.GuestLinkMaxMinutes, minGuestLinkMinutes, maxGuestLinkPolicyMinutes, "Guest links can work for 5 minutes to 30 days."); e != nil {
 			return next, e
 		}
-		if e := input.GuestLinkMaxUses.apply(&next.GuestLinkMaxUses, 1, maxGuestLinkPolicyUses, "A guest link can admit 1 to 50 guests."); e != nil {
+		if e := input.GuestLinkMaxUses.apply(&next.GuestLinkMaxUses, 1, maxGuestLinkPolicyUses, fmt.Sprintf("A guest link can admit 1 to %d guests.", maxGuestLinkPolicyUses)); e != nil {
 			return next, e
 		}
 	}
