@@ -38,7 +38,7 @@ tags: [meetings, guests, before-release, android]
     timeout: 120000
 - tapOn:
     id: meeting-person
-    index: 0
+    index: 1
 - extendedWaitUntil:
     visible:
       id: person-promote_cohost
