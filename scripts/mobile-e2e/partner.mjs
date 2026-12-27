@@ -24,6 +24,8 @@
 // A guest without an account: the first word is "guest", then
 //   knock:<name>          opens the working guest link of the test data and asks to join
 //   again                 asks once more after a refusal
+//   visit:<link>          opens a guest link and does nothing more   ask:<name>  types the name there and asks to join
+//   until:<button>=<text> presses a button every 10 seconds until a text is there (up to 10 minutes)
 // Only the test server on this computer. Needs Chrome, and the package playwright-core (or its folder in QA_PLAYWRIGHT).
 // Exit codes: 0 all steps done, 1 a step failed (with a picture), 2 wrong use.
 import { mkdirSync, readdirSync } from "node:fs";
@@ -152,6 +154,21 @@ const DO = {
     await page.goto("/" + readJson("guest-links.json")[link].split("/").slice(3).join("/"));
     await page.getByRole("textbox", { name: /name/i }).fill(name);
     await button(/^ask to join$/i).click();
+  },
+  visit: async (link) => page.goto("/" + readJson("guest-links.json")[link].split("/").slice(3).join("/")),
+  ask: async (name) => {
+    await page.getByRole("textbox", { name: /name/i }).first().fill(name, { timeout: 600_000 });
+    await button(/^ask to join$/i).click();
+  },
+  until: async (words) => {
+    const [name, text] = words.split("=");
+    const there = page.getByText(new RegExp(text, "i")).first();
+    for (let turn = 0; turn < 60; turn++) {
+      if (await there.isVisible()) return;
+      await button(new RegExp(name, "i")).click({ timeout: 5000 }).catch(() => {});
+      await there.waitFor({ timeout: 10_000 }).catch(() => {});
+    }
+    throw new Error(`"${text}" never came`);
   },
   again: async () => button(/^ask again|^ask to join/i).click({ timeout: 600_000 }),
   mic: toggle(/^(microphone$|mic (on|off))/i),

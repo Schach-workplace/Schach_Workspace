@@ -79,24 +79,31 @@ tags: [guests, meetings, before-release, android]
       id: knock-card
     timeout: 120000
 - assertVisible: '${QA_GUEST + " wants to join"}'
+# The card folds away after 15 seconds, the dot on People stays. The guest reads "Nobody has answered yet" after 5 minutes
 - extendedWaitUntil:
     notVisible:
       id: knock-card
-    timeout: 315000
-    optional: true
-- assertVisible: '${QA_GUEST + " wants to join"}'
-
-# 4. Let in, then removed
-- tapOn:
-    id: knock-approve
-- extendedWaitUntil:
-    visible: '.* joined'
     timeout: 60000
+- repeat:
+    times: 11
+    commands:
+      - extendedWaitUntil:
+          visible: This text is never there
+          timeout: 27000
+          optional: true
 - tapOn:
     id: meeting-people
 - extendedWaitUntil:
-    visible: 'In the meeting, 2'
+    visible: '${QA_GUEST + ", Guest.*"}'
     timeout: 20000
+- takeScreenshot: Guest-still-waits
+
+# 4. Let in, then removed
+- tapOn:
+    id: meeting-approve
+- extendedWaitUntil:
+    visible: 'In the meeting, 2'
+    timeout: 60000
 - tapOn: '${QA_GUEST + ".*More for.*"}'
 - scrollUntilVisible:
     element:
@@ -116,19 +123,22 @@ tags: [guests, meetings, before-release, android]
 - extendedWaitUntil:
     visible: '${QA_GUEST + " wants to join"}'
     timeout: 120000
-- takeScreenshot: Guest-back
 - tapOn:
     id: knock-approve
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
-    visible: '.* joined'
-    timeout: 60000
+    notVisible:
+      id: knock-card
+    timeout: 20000
+- takeScreenshot: Guest-back
 
 # 6. Rejected twice: the second no is the last
 - extendedWaitUntil:
     visible: '${QA_GUEST_NO + " wants to join"}'
-    timeout: 120000
+    timeout: 400000
 - tapOn:
     id: knock-reject
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible: '.* can ask one more time.'
     timeout: 10000
@@ -137,6 +147,7 @@ tags: [guests, meetings, before-release, android]
     timeout: 120000
 - tapOn:
     id: knock-reject
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible: '.* cannot ask again with this link.'
     timeout: 10000
