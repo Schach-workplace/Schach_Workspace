@@ -104,9 +104,9 @@ export function parseTaskCSV(text: string, data: WorkspaceData): CreateTaskInput
     if (!['critical', 'high', 'medium', 'low'].includes(priority))
       fail('Priority must be critical, high, medium or low.');
     const hours = get('estimated hours');
-    const estimatedHours = hours ? Number(hours) : 1;
-    if (!Number.isFinite(estimatedHours) || estimatedHours < 0 || estimatedHours > 10000)
-      fail('Estimated hours must be a number between 0 and 10,000.');
+    const estimatedHours = hours ? Number(hours) : 0;
+    if (!Number.isFinite(estimatedHours) || estimatedHours < 0 || estimatedHours > 100000)
+      fail('Estimated hours must be a number between 0 and 100,000.');
     let reviewerId = department!.headId;
     if (!reviewerId || reviewerId === ownerPerson.id)
       reviewerId =

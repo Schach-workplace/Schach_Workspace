@@ -61,7 +61,7 @@ describe("parseTaskCSV mirrors the browser import", () => {
       reviewerId: "head",
       departmentId: "d1",
       priority: "medium",
-      estimatedHours: 1,
+      estimatedHours: 0,
     });
   });
   it.each([
@@ -72,7 +72,7 @@ describe("parseTaskCSV mirrors the browser import", () => {
     [`${header}\nA,,,Nope,2026-10-20,,`, 'Row 2: Project "Nope" does not exist in this company.'],
     [`${header}\nA,,,,2026-02-30,,`, "Row 2: Due date must be a real date in YYYY-MM-DD format."],
     [`${header}\nA,,,,2026-10-20,urgent,`, "Row 2: Priority must be critical, high, medium or low."],
-    [`${header}\nA,,,,2026-10-20,,lots`, "Row 2: Estimated hours must be a number between 0 and 10,000."],
+    [`${header}\nA,,,,2026-10-20,,lots`, "Row 2: Estimated hours must be a number between 0 and 100,000."],
     [`${header}\nA,,,,2026-10-20`, "Row 2: expected 7 columns, found 5. Quote commas inside text."],
     [`${header}\nA",,,,2026-10-20,,`, "CSV has a misplaced quote. Use the downloadable template."],
     [`${header}\n"A,,,,2026-10-20,,`, "CSV has an unclosed quoted field."],
