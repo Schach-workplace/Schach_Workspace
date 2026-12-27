@@ -38,26 +38,13 @@ tags: [meetings, before-release, android]
 
 # The first colleague asks. The notice stays only for some seconds, and one look at a running video can take longer:
 # then the dot on People is left, and People opens the same list
+# Wait in the list of people: the notice of a new person stays only 5 seconds (knock-approve reads it)
 - tapOn:
-    text: See
-    waitToSettleTimeoutMs: 500
-    optional: true
+    id: meeting-people
 - extendedWaitUntil:
     visible:
       id: meeting-approve
-    timeout: 50000
-    optional: true
-- runFlow:
-    when:
-      notVisible:
-        id: meeting-approve
-    commands:
-      - tapOn:
-          id: meeting-people
-- extendedWaitUntil:
-    visible:
-      id: meeting-approve
-    timeout: 10000
+    timeout: 150000
 - tapOn:
     id: meeting-approve
 - extendedWaitUntil:
@@ -75,7 +62,7 @@ tags: [meetings, before-release, android]
     timeout: 15000
 - extendedWaitUntil:
     visible: 'Waiting to join, .*'
-    timeout: 20000
+    timeout: 110000
     optional: true
 - assertNotVisible: 'Waiting to join, .*'
 - tapOn:

@@ -107,7 +107,8 @@ tags: [auth, now]
       - takeScreenshot: JoinInvite-company
       - tapOn:
           id: join-submit
-      - assertVisible: 'Use at least 8 characters[.]'
+      # The page jumps to the first missing field; the next message is below the edge
+      - assertVisible: 'Enter your name[.]|Use at least 8 characters[.]'
       # A name set by the company is fixed text
       - runFlow:
           when:
@@ -119,8 +120,7 @@ tags: [auth, now]
             - inputText: ${QA_JOIN_NAME}
             - hideKeyboard
       - scrollUntilVisible:
-          element:
-            id: join-password
+          element: 'Use at least 8 characters[.]'
           direction: DOWN
       - tapOn:
           id: join-password
