@@ -87,7 +87,18 @@ tags: [meetings, guests, before-release, android]
     visible: '1 person is waiting to join.*'
     timeout: 170000
 - takeScreenshot: Knock-folded
-- tapOn: See
+# The notice stays 5 seconds; when the tap comes late, the list opens from the bar
+- tapOn:
+    text: See
+    waitToSettleTimeoutMs: 500
+    retryTapIfNoChange: false
+    optional: true
+- runFlow:
+    when:
+      notVisible: 'Waiting to join.*'
+    commands:
+      - tapOn:
+          id: meeting-people
 - extendedWaitUntil:
     visible: '${QA_GUEST + ", Guest.*"}'
     timeout: 10000
