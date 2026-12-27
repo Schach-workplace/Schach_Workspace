@@ -32,6 +32,7 @@ import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { MAX_STEPS, canWriteRecap, noRecapText, recapMissing, recapNotice, type RecapEdit } from "./recapWords";
 import { SourceLines } from "./SourceLines";
 import { useRecap, type RecapState } from "./useRecap";
+import { useMeetingNames } from "../useCompanyPeople";
 
 const PAGE = "/meeting/recap";
 const PRIORITIES = ["low", "medium", "high", "critical"].map((value) => ({ value, label: taskPriorityLabel(value) ?? value }));
@@ -42,7 +43,7 @@ export type RecapEditScreenProps = {
 };
 
 export function RecapEditScreen({ call, recapId = "" }: RecapEditScreenProps) {
-  const { company, foreground, work } = useWorkspace();
+  const { company, foreground } = useWorkspace();
   const say = useMessage();
   const state = useRecap({ company, call, foreground, pick: () => recapId });
   const { status, sources, recap, edit, working } = state;
@@ -51,7 +52,8 @@ export function RecapEditScreen({ call, recapId = "" }: RecapEditScreenProps) {
   const linesSent = useUnsavedForm(state.chosen.length > 0);
   const draftSent = useUnsavedForm(state.changed);
 
-  const name = (id: string) => work?.people.find((one) => one.id === id)?.name ?? "Company member";
+  const nameOf = useMeetingNames();
+  const name = (id: string) => nameOf(id) ?? "Company member";
   const missing = edit ? recapMissing(edit) : [];
   const choosing = status === "ready" && !recap;
   const drafting = status === "ready" && recap?.state === "draft" && recap.mine && !!edit;

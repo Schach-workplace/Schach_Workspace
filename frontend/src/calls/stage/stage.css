@@ -196,7 +196,7 @@
 .connect-call-video-connect .connect-direct-status[data-active='true'] > [role='status'] { color: var(--call-accent, #3f7552); }
 .connect-call-video-connect .connect-direct-duration { color: var(--call-ink, #242725); }
 .connect-call-video-connect .connect-call-stage-bar .connect-call-quality-weak { color: #a6372c; }
-.meeting-theme-dark .connect-call-video-connect .connect-call-stage-bar .connect-call-quality-weak { color: #ffb3a8; }
+.connect-call-compact .connect-call-video-connect .connect-call-stage-bar .connect-call-quality-weak { color: #ffb3a8; }
 .connect-call-video-connect .connect-call-stage-button,
 .connect-call-video-connect .connect-call-layout-switch button,
 .connect-call-video-connect .connect-call-pin { min-height: 32px; border-color: #737d72; border-radius: 6px; }

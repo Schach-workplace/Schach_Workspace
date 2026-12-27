@@ -4,6 +4,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearCompanyPeople } from "../../../../shared/communication/companyPeople";
 import { clearMeetingDrafts } from "../../../../shared/communication/meetings";
 import { NativeApiError } from "../../client";
 import type { AppMessage } from "../shell/messages";
@@ -100,6 +101,7 @@ const saved = {
 };
 let rooms: object[];
 let answers: (path: string, body: any) => unknown;
+let directory: () => unknown;
 
 let root: Root;
 let host: HTMLElement;
@@ -108,6 +110,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T06:00:00Z") }); // 11:30 am in India
   vi.clearAllMocks();
   clearMeetingDrafts();
+  clearCompanyPeople();
   env.router.canGoBack.mockReturnValue(true);
   env.strip = null;
   env.keys = 0;
@@ -115,9 +118,11 @@ beforeEach(() => {
     { id: "aditi-dm", kind: "dm", title: "Direct message", peerId: "aditi", peerName: "Aditi Rao" },
     { id: "tower", kind: "group", title: "Phoenix Tower" }, { id: "site", kind: "group", title: "Site team" },
   ];
+  directory = () => ({ people: [] });
   answers = (path, body) => (path.endsWith("/conversations") ? { id: "made" } : { ...saved, kind: body.kind });
   env.client.request.mockReset().mockImplementation(async (path: string, method?: string, body?: unknown) => {
     if (method) return answers(path, body);
+    if (path.includes("/connect/v2/search/people")) return directory();
     if (path.endsWith("/conversations")) return { conversations: rooms };
     if (path.includes("/conversations/"))
       return { members: (members[path.split("/").at(-1)!] ?? []).map((userId) => ({ userId, displayName: userId })) };
@@ -208,6 +213,27 @@ describe("with several people", () => {
     expect(said()).toMatchObject({ kind: "done", title: "Meeting scheduled" });
     expect(env.free).toHaveBeenCalled();
     expect(env.router.back).toHaveBeenCalledOnce();
+  });
+
+  it("shows every colleague, also of other departments, and invites them", async () => {
+    directory = () => ({ people: [{ id: "me", name: "Rohan Mehta" }, { id: "farida", name: "Farida Shaikh" }, { id: "omar", name: "Omar Ali" }] });
+    await show();
+    await type("Meeting title", "All together");
+    await choose("Aditi Rao", "Farida Shaikh", "Omar Ali");
+    await press("Tomorrow");
+    await press("Schedule meeting");
+    expect(sent().find(([path]) => path.endsWith("/conversations"))?.[1]).toMatchObject({ participantIds: ["aditi", "farida", "omar"] });
+    expect(sent().at(-1)?.[1]).toMatchObject({ inviteeIds: ["aditi", "farida", "omar"] });
+  });
+
+  it("says that people are missing in the list when it did not load", async () => {
+    directory = () => { throw new Error("Offline"); };
+    await show();
+    expect(host.textContent).toContain("Not all colleagues could be loaded. The list may be incomplete.");
+    directory = () => ({ people: [{ id: "farida", name: "Farida Shaikh" }] });
+    await press("Try again");
+    expect(host.textContent).not.toContain("Not all colleagues");
+    await choose("Farida Shaikh");
   });
 
   it("needs nobody of the company when guests can join, and then opens the link", async () => {

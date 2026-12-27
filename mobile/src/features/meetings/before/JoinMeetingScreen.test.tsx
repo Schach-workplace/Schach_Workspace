@@ -12,6 +12,7 @@ const env = vi.hoisted(() => ({
   openSettings: vi.fn(),
   comeBack: (_state: string) => {},
 }));
+vi.mock("../../../client", () => ({ client: { request: vi.fn(async () => ({ people: [] })) } }));
 vi.mock("./useJoinMeeting", () => ({ useJoinMeeting: () => env.join }));
 vi.mock("./useDevicePreview", () => ({ useDevicePreview: () => env.preview }));
 vi.mock("./useSoundChoice", () => ({

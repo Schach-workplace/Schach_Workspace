@@ -5,7 +5,7 @@ import { HELP_TOPICS, helpArticle } from '../../../shared/help';
 import HelpCenter from './HelpCenter';
 
 const pages = [
-  { id: 'calendar' as const, label: 'Calendar' },
+  { id: 'meetings' as const, label: 'Meetings' },
   { id: 'connect' as const, label: 'Connect' },
 ];
 const meeting = helpArticle('plan-a-meeting')!;
@@ -28,8 +28,8 @@ it('shows every topic, and an article with both ways and the button to its page'
   expect(screen.getByRole('region', { name: 'On the website' }).querySelectorAll('ol > li')).toHaveLength(meeting.web!.steps.length);
   expect(screen.getByRole('region', { name: 'In the app' }).querySelectorAll('ol > li')).toHaveLength(meeting.app!.steps.length);
   expect(document.body.textContent).not.toContain('**');
-  fireEvent.click(screen.getByRole('button', { name: 'Open Calendar' }));
-  expect(onOpen).toHaveBeenCalledExactlyOnceWith('calendar');
+  fireEvent.click(screen.getByRole('button', { name: 'Open Meetings' }));
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith('meetings');
 });
 
 it('has no button to a page that this person does not have', async () => {
@@ -40,9 +40,9 @@ it('has no button to a page that this person does not have', async () => {
 });
 
 it('explains one page of the website', () => {
-  window.location.hash = '#/help?page=calendar';
+  window.location.hash = '#/help?page=meetings';
   render(<HelpCenter pages={pages} onOpen={vi.fn()} />);
-  expect(screen.getByRole('heading', { name: 'Help for Calendar' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Help for Meetings' })).toBeTruthy();
   expect(screen.getByText(meeting.title)).toBeTruthy();
 });
 

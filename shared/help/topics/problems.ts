@@ -205,7 +205,7 @@ export const problemsHelp: readonly HelpArticle[] = [
         "Stay in the call on the other device.",
         "Open **Connect** and open the chat of the call. Join the call there.",
         "When you read that you are in this call on another device, press **Move call here**.",
-        "For a meeting, open **Calendar**, press **Join meeting** and then **Move here**.",
+        "For a meeting, open **Meetings**, press **Join** and then **Move here**.",
       ],
     },
     app: {
@@ -317,12 +317,12 @@ export const problemsHelp: readonly HelpArticle[] = [
     words: ["guest", "link expired", "client cannot join", "invitation link", "outside", "new link"],
     who: "The organizer of the meeting makes new links.",
     web: {
-      where: ["Calendar", "Get guest link"],
-      open: "calendar",
+      where: ["Meetings", "Guest link"],
+      open: "meetings",
       steps: [
         "Ask the guest what the page says, and look at the list below.",
-        "To make a new link, open **Calendar** and find the meeting.",
-        "Press **Get guest link**.",
+        "To make a new link, open **Meetings** and find the meeting.",
+        "Press **Guest link**.",
         "Press **Copy link**, **WhatsApp** or **Email** and send it to the guest.",
       ],
     },

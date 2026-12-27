@@ -1,0 +1,432 @@
+.meeting-group > h2 {
+  margin: 0;
+  padding: 1.25rem 1.25rem 0.5rem;
+  color: var(--ink, inherit);
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.meeting-group > ul,
+.meeting-people-answers > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.meeting-row {
+  padding: 0.75rem 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.meeting-row-line {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.meeting-row-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.5rem;
+  background: #e9ecef;
+  color: #344054;
+}
+
+.meeting-row-words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.meeting-row-words :is(h3, h4) {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.meeting-row-words p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.5rem;
+  margin: 0.125rem 0 0;
+  color: #475467;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.meeting-row-live {
+  color: #1f6b3a;
+  font-weight: 600;
+}
+
+.meeting-row[data-status='cancelled'] :is(h3, h4) {
+  text-decoration: line-through;
+}
+
+.meeting-row-actions,
+.meeting-details-actions,
+.meeting-answers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.meeting-row-actions {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+li.meeting-row :is(button, .meeting-ics) {
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  font-size: 0.875rem;
+}
+
+.meeting-row-arrow {
+  transition: transform 160ms ease;
+}
+
+[aria-expanded='true'] > .meeting-row-arrow {
+  transform: rotate(180deg);
+}
+
+.meeting-answers {
+  padding: 0.625rem 0 0 3.25rem;
+}
+
+.meeting-answers > span {
+  margin-inline-end: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.meeting-answers button.button[aria-pressed='true'] {
+  border-color: #2f3437;
+  background: #2f3437;
+  color: #fff;
+}
+
+.meeting-details {
+  display: grid;
+  gap: 1rem;
+  margin: 0.25rem 0 0.5rem 3.25rem;
+  padding-top: 0.75rem;
+}
+
+.meeting-details .meeting-answers {
+  padding: 0;
+}
+
+.meeting-facts {
+  display: grid;
+  gap: 0.625rem;
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.meeting-facts > div {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.meeting-facts dt {
+  color: #475467;
+}
+
+.meeting-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.meeting-facts small {
+  display: block;
+  color: #475467;
+  font-size: 0.8125rem;
+}
+
+.meeting-description {
+  white-space: pre-wrap;
+}
+
+.meeting-details-note {
+  margin: 0;
+  color: #475467;
+  font-size: 0.875rem;
+}
+
+.meeting-people-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.meeting-people-head :is(h4, h5) {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.meeting-people-answers > ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 0 1.5rem;
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.meeting-people-answers li {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9375rem;
+}
+
+.meeting-people-answers li > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.meeting-answer {
+  flex: none;
+  color: #475467;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.meeting-answer[data-answer='accepted'] {
+  color: #1f6b3a;
+}
+
+.meeting-answer[data-answer='declined'] {
+  color: #a12b22;
+}
+
+.meeting-answer[data-answer='tentative'] {
+  color: #85470f;
+}
+
+.meeting-ics {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.75rem;
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+.meeting-more-menu {
+  gap: 0;
+  width: min(20rem, calc(100vw - 2rem));
+  padding: 0.25rem;
+}
+
+.meeting-more-menu button {
+  display: grid;
+  justify-content: start;
+  justify-items: start;
+  gap: 0;
+  width: 100%;
+  height: auto;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.9375rem;
+  text-align: start;
+  white-space: normal;
+}
+
+.meeting-more-menu small {
+  color: #475467;
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.meeting-more-menu [data-danger] {
+  color: #a12b22;
+}
+
+/* The page */
+.meetings-page {
+  display: grid;
+  gap: 1rem;
+}
+
+.meetings-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.meetings-side {
+  display: inline-flex;
+  padding: 0.25rem;
+  border-radius: 999px;
+  background: #e4e7ea;
+}
+
+.meetings-side button {
+  min-height: 2.5rem;
+  padding: 0 1.25rem;
+  border-radius: 999px;
+  font-size: 0.9375rem;
+}
+
+.meetings-side button[aria-pressed='true'] {
+  background: #2f3437;
+  color: #fff;
+}
+
+.meetings-bar .connect-modal-search {
+  flex: 1 1 14rem;
+  max-width: 24rem;
+}
+
+.meetings-new {
+  display: flex;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}
+
+.meetings-new button {
+  min-height: 2.75rem;
+  padding-inline: 1.125rem;
+  font-size: 0.9375rem;
+}
+
+.meetings-panel {
+  overflow: hidden;
+}
+
+.meetings-panel .meeting-empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 3rem 1.25rem;
+  text-align: center;
+}
+
+.meetings-panel .meeting-empty :is(h2, p) {
+  margin: 0;
+}
+
+.meetings-panel .meeting-empty h2 {
+  font-size: 1.125rem;
+}
+
+.meetings-more {
+  display: grid;
+  justify-items: center;
+  padding: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 639px) {
+  .meeting-group > h2,
+  .meeting-row {
+    padding-inline: 1rem;
+  }
+
+  .meeting-row-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .meeting-row-line {
+    flex-wrap: wrap;
+  }
+
+  /* The title keeps the whole line: what can be done stands below it */
+  .meeting-row-words {
+    flex-basis: calc(100% - 3.25rem);
+  }
+
+  .meeting-row-actions {
+    width: 100%;
+    padding-inline-start: 3.25rem;
+  }
+
+  .meeting-row-actions > :last-child {
+    margin-inline-start: auto;
+  }
+
+  /* Nothing but the arrow: it stays beside the title */
+  .meeting-row-line:not(:has(.meeting-row-actions .button)) .meeting-row-words {
+    flex-basis: 0;
+  }
+
+  .meeting-row-line:not(:has(.meeting-row-actions .button)) .meeting-row-actions {
+    width: auto;
+    padding-inline-start: 0;
+  }
+
+  li.meeting-row :is(button, .meeting-ics) {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .meeting-answers,
+  .meeting-details {
+    margin-inline-start: 0;
+    padding-inline-start: 0;
+  }
+
+  .meeting-answers > span {
+    flex-basis: 100%;
+  }
+
+  .meeting-facts > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .meetings-side,
+  .meetings-bar .connect-modal-search {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+
+  .meetings-side button {
+    flex: 1;
+  }
+
+  /* As in the app: over the list, above the bar at the bottom */
+  .meetings-new {
+    position: fixed;
+    z-index: 20;
+    inset-inline-end: 1rem;
+    bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
+
+  .meetings-new button {
+    min-height: 3.25rem;
+    border-radius: 999px;
+    box-shadow: 0 4px 14px rgb(16 24 40 / 22%);
+  }
+
+  .meetings-page {
+    padding-bottom: 5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meeting-row-arrow {
+    transition: none;
+  }
+}

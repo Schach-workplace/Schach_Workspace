@@ -9,7 +9,7 @@ import {
   useMaybeRoomContext,
 } from '@livekit/components-react';
 import { RoomEvent } from 'livekit-client';
-import { Building2, Ellipsis, Hand, MessageSquare, Moon, Phone, PhoneOff, Sun, Users } from 'lucide-react';
+import { Building2, Hand, LayoutGrid, MessageSquare, NotebookPen, Phone, PhoneOff, Settings2, UserPlus, Users } from 'lucide-react';
 import { initials } from '../../../shared/communication/callLayout';
 import {
   CALL_GONE_CODES,
@@ -78,6 +78,7 @@ import './ConnectCall.css';
 import { MeetingAdmissionPrompt } from './MeetingAdmissionPrompt';
 import { MeetingRoomInvite, MeetingRoomPanel, useMeetingInvitation, type MeetingRoomTab } from './MeetingRoomPanel';
 import { ConnectCallPanel, type ConnectCallTab } from './ConnectCallPanel';
+import { CallMediaButtons, CallMore, type CallTool } from './CallDock';
 import { CallRequestButtons, CallRequestNotices, type CallAnswer } from './CallRequests';
 
 export interface CallSummary {
@@ -192,6 +193,8 @@ function CallControlsBar({
   userId,
   inputs,
   onPushToTalk,
+  settingsOpen,
+  onSettings,
 }: {
   video: boolean;
   compact: boolean;
@@ -199,6 +202,8 @@ function CallControlsBar({
   inputs: PushToTalkInput[];
   /** Push-to-talk was turned on or off (a renewal keeps the microphone closed, T033). */
   onPushToTalk: (enabled: boolean) => void;
+  settingsOpen: boolean;
+  onSettings: (open: boolean) => void;
 }) {
   const room = useMaybeRoomContext() as unknown as MicrophoneRoomLike | undefined;
   const microphone = useMemo(() => (room && inputs.length > 0 ? deviceMicrophoneSwitch(room) : undefined), [room, inputs.length]);
@@ -237,8 +242,8 @@ function CallControlsBar({
         </div>
       )}
       <div className="connect-call-controls">
-        <ControlBar
-          variation={compact ? 'verbose' : 'minimal'}
+        {compact ? <CallMediaButtons microphone={!enabled} camera={video} /> : <ControlBar
+          variation="minimal"
           // Device choices are remembered per user by CallDeviceControls
           // (cleared at sign-out), not in LiveKit's unscoped localStorage.
           saveUserChoices={false}
@@ -249,9 +254,9 @@ function CallControlsBar({
             chat: false,
             leave: false,
           }}
-        />
+        />}
         {/* T032.01: microphone, camera and speaker choice. */}
-        <CallDeviceControls userId={userId} video={video} direct={compact} />
+        <CallDeviceControls userId={userId} video={video} direct={compact} open={settingsOpen} onOpen={onSettings} />
       </div>
     </>
   );
@@ -806,13 +811,19 @@ export default function CallRoom({
   failedRef.current = failed;
   const [ending, setEnding] = useState(false);
   const [error, setError] = useState('');
-  const [meetingDark, setMeetingDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreId = useId();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  // The view buttons of the stage stand in the top bar
+  const [barSlot, setBarSlot] = useState<HTMLElement | null>(null);
   const [exitAction, setExitAction] = useState<'leave' | 'end' | null>(null);
   const exitTrigger = useRef<HTMLElement | null>(null);
   // Someone else has been in the room at least once: no longer a ringing call.
   const [joined, setJoined] = useState(false);
   const [remoteActive, setRemoteActive] = useState(false);
+  const [people, setPeople] = useState(1);
   const onRemote = useCallback((count: number, active: boolean) => {
+    setPeople(count + 1);
     if (count > 0) setJoined(true);
     setRemoteActive(active);
   }, []);
@@ -948,8 +959,27 @@ export default function CallRoom({
     />
   );
   const controls = (
-    <CallControlsBar video={video} compact={compact} userId={userId} inputs={pushToTalk} onPushToTalk={onPushToTalk} />
+    <CallControlsBar video={video} compact={compact} userId={userId} inputs={pushToTalk} onPushToTalk={onPushToTalk}
+      settingsOpen={settingsOpen} onSettings={setSettingsOpen} />
   );
+  // People and chat have their own button in the row. The rest is under "More".
+  const meetingTool = (tab: MeetingRoomTab, label: string, Icon: CallTool['Icon']): CallTool =>
+    ({ key: tab, label, Icon, open: meetingTab === tab, controls: meetingPanelId, run: () => toggleMeetingPanel(tab) });
+  const callTool = (tab: ConnectCallTab, label: string, Icon: CallTool['Icon']): CallTool =>
+    ({ key: tab, label, Icon, open: connectTab === tab, controls: connectPanelId, run: () => toggleConnectPanel(tab) });
+  const dockTools: CallTool[] = company && meetingPresentation
+    ? [meetingTool('people', 'People', Users), meetingTool('chat', 'Meeting chat', MessageSquare)]
+    : connectTools ? [callTool('people', 'People', Users), callTool('chat', 'Call chat', MessageSquare)] : [];
+  const tools: CallTool[] = [
+    // On a phone the row has no room for it: there it stands here (MeetingCall.css)
+    ...(listening ? [] : [{ key: 'settings', label: 'Sound and camera', Icon: Settings2, run: () => setSettingsOpen(true) }]),
+    ...(company && meetingPresentation ? [
+      meetingTool('activity', 'Raise hand and polls', Hand),
+      meetingTool('notes', 'My notes', NotebookPen),
+      ...(breakoutTools ? [meetingTool('breakouts', 'Breakout rooms', LayoutGrid)] : []),
+      ...(meetingInvite ? [{ key: 'invite', label: 'Invite people', Icon: UserPlus, run: openInvite }] : []),
+    ] : connectTools ? [callTool('notes', 'My notes', NotebookPen)] : []),
+  ];
   const compactStatus = compact && (
     <div className="connect-direct-status" data-active={active}>
       {status}
@@ -960,7 +990,7 @@ export default function CallRoom({
     <Button className="meeting-invite-action" onClick={openInvite}>Invite people</Button>
   );
   const stageView = video ? (
-    <CallStage media={mediaState} slots={stageSlots} direct={direct} meeting={meetingPresentation} connect={connectPresentation} peerName={name} waiting={waitingForOthers} waitingAction={waitingAction} meetingStatus={compact ? compactStatus : undefined} />
+    <CallStage media={mediaState} slots={stageSlots} direct={direct} meeting={meetingPresentation} connect={connectPresentation} peerName={name} waiting={waitingForOthers} waitingAction={waitingAction} bar={compact ? barSlot : undefined} />
   ) : connectPresentation ? (
     <VoiceCallStage direct={direct} peerName={name} status={compactStatus} />
   ) : (
@@ -994,9 +1024,10 @@ export default function CallRoom({
         </span>
       ) : undefined}
       headerTrailing={compact ? (
-        <button className="meeting-theme-toggle" type="button" aria-label={meetingPresentation ? 'Dark meeting theme' : 'Dark call theme'} aria-pressed={meetingDark} onClick={() => setMeetingDark((dark) => !dark)}>
-          {meetingDark ? <Sun size={20} aria-hidden="true" /> : <Moon size={20} aria-hidden="true" />}
-        </button>
+        <>
+          {video && <div className="call-head-status">{compactStatus}</div>}
+          <div ref={setBarSlot} className="call-head-tools" />
+        </>
       ) : undefined}
       onEscapeKeyDown={compact ? (event) => {
         event.preventDefault();
@@ -1011,7 +1042,6 @@ export default function CallRoom({
         meetingPresentation && 'connect-meeting-call',
         connectPresentation && 'connect-conversation-call',
         connectPresentation && groupCall && 'connect-group-call',
-        compact && meetingDark && 'meeting-theme-dark',
       ].filter(Boolean).join(' ')}
       showClose={false}
     >
@@ -1186,31 +1216,26 @@ export default function CallRoom({
             <div className="connect-direct-notices">{notices}{connected && requestProps && <CallRequestNotices {...requestProps} />}</div>
             <div className="connect-direct-actions" role="group" aria-label="In-call controls">
               {!listening && <>{controls}{connected && requestProps && <CallRequestButtons {...requestProps} />}{share}</>}
-              {company && meetingPresentation && (
-                <>
-                  {([{ tab: 'activity', label: 'Hands, reactions and polls', text: 'Activity', Icon: Hand },
-                    { tab: 'chat', label: 'Meeting chat', text: 'Chat', Icon: MessageSquare },
-                    { tab: 'people', label: 'Meeting participants', text: 'People', Icon: Users },
-                    { tab: 'notes', label: 'More meeting tools', text: 'More', Icon: Ellipsis }] as const).map(({ tab, label, text, Icon }) => (
-                    <button key={tab} type="button" className="connect-direct-action meeting-tool-action" data-meeting-tool={tab} aria-label={label}
-                      aria-expanded={meetingTab === tab} aria-controls={meetingPanelId} onClick={() => toggleMeetingPanel(tab)}>
-                      <Icon size={20} aria-hidden="true" /><span>{text}</span>
-                    </button>
-                  ))}
-                </>
-              )}
-              {connectTools && (
-                <>
-                  {([{ tab: 'chat', label: 'Call chat', text: 'Chat', Icon: MessageSquare },
-                    { tab: 'people', label: 'Call participants', text: 'People', Icon: Users },
-                    { tab: 'notes', label: 'More call tools', text: 'More', Icon: Ellipsis }] as const).map(({ tab, label, text, Icon }) => (
-                    <button key={tab} type="button" className="connect-direct-action connect-call-tool-action" data-call-tool={tab} aria-label={label}
-                      aria-expanded={connectTab === tab} aria-controls={connectPanelId} onClick={() => toggleConnectPanel(tab)}>
-                      <Icon size={20} aria-hidden="true" /><span>{text}</span>
-                    </button>
-                  ))}
-                </>
-              )}
+              {dockTools.map(({ key, label, Icon, open, controls, run }) => (
+                <button key={key} type="button" className="connect-direct-action" data-tool={key} aria-expanded={open} aria-controls={controls}
+                  aria-label={key === 'people' ? undefined : label} onClick={run}>
+                  <Icon size={22} aria-hidden="true" />
+                  <span>{key === 'people' ? 'People' : 'Chat'}</span>{' '}
+                  {key === 'people' && <span className="call-dock-count">{people}</span>}
+                </button>
+              ))}
+              <CallMore
+                id={moreId}
+                label={meetingPresentation ? 'More meeting tools' : 'More call tools'}
+                open={moreOpen}
+                onOpen={setMoreOpen}
+                tools={tools}
+                end={(meetingPresentation || (connectPresentation && groupCall && !cancelOutgoing)) && canHangUp
+                  ? { key: 'end', label: endLabel, Icon: PhoneOff, danger: true, disabled: ending, run: () => confirmExit('end') }
+                  : undefined}
+              >
+                {callFeatures}
+              </CallMore>
               <button
                 type="button"
                 className="connect-direct-action connect-direct-hangup"
@@ -1219,16 +1244,8 @@ export default function CallRoom({
                 onClick={requestLeave}
               >
                 <PhoneOff size={20} aria-hidden="true" />
-                <span>{hangUpLabel === 'End call for everyone' ? 'End call' : hangUpLabel}</span>
+                <span>{/^(Leave|Cancel)/.exec(hangUpLabel)?.[0] ?? 'End call'}</span>
               </button>
-            </div>
-            <div className="connect-direct-options">
-              {callFeatures}
-              {(meetingPresentation || (connectPresentation && groupCall && !cancelOutgoing)) && canHangUp && (
-                <button type="button" className="connect-meeting-end" disabled={ending} onClick={() => confirmExit('end')}>
-                  {endLabel}
-                </button>
-              )}
             </div>
           </footer>
         ) : !listening && (

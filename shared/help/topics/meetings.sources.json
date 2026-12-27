@@ -1,61 +1,65 @@
 {
+  "find-a-meeting": {
+    "web": ["frontend/src/pages/Meetings.tsx", "frontend/src/communication/MeetingRow.tsx"],
+    "app": ["mobile/src/features/meetings/list/MeetingsScreen.tsx"]
+  },
   "plan-a-meeting": {
-    "web": ["frontend/src/pages/CalendarWorkload.tsx", "frontend/src/communication/MeetingScheduler.tsx"],
+    "web": ["frontend/src/pages/Meetings.tsx", "frontend/src/communication/MeetingScheduler.tsx", "frontend/src/communication/MeetingPeopleField.tsx"],
     "app": ["mobile/src/features/meetings/list/MeetingsScreen.tsx", "mobile/src/features/meetings/NewMeetingScreen.tsx", "mobile/src/features/meetings/MeetingFields.tsx", "mobile/src/features/meetings/LengthField.tsx", "mobile/src/features/meetings/meetingWords.ts"]
   },
   "start-a-meeting-now": {
-    "web": ["frontend/src/pages/CalendarWorkload.tsx", "frontend/src/communication/MeetingScheduler.tsx"],
+    "web": ["frontend/src/pages/Meetings.tsx", "frontend/src/communication/MeetingScheduler.tsx", "frontend/src/communication/MeetingPeopleField.tsx", "frontend/src/communication/MeetingPrejoin.tsx"],
     "app": ["mobile/src/features/meetings/list/MeetingsScreen.tsx", "mobile/src/features/meetings/NewMeetingScreen.tsx", "mobile/src/features/meetings/MeetingFields.tsx"]
   },
   "repeat-a-meeting": {
-    "web": ["frontend/src/pages/CalendarWorkload.tsx", "frontend/src/communication/MeetingScheduler.tsx"],
+    "web": ["frontend/src/pages/Meetings.tsx", "frontend/src/communication/MeetingScheduler.tsx", "frontend/src/communication/MeetingPeopleField.tsx"],
     "app": ["mobile/src/features/meetings/list/MeetingsScreen.tsx", "mobile/src/features/meetings/NewMeetingScreen.tsx", "mobile/src/features/meetings/MeetingFields.tsx", "mobile/src/features/meetings/RepeatFields.tsx", "mobile/src/features/meetings/meetingWords.ts"]
   },
   "answer-a-meeting-invitation": {
-    "web": ["frontend/src/communication/MeetingScheduler.tsx", "shared/communication/meetings.ts"],
+    "web": ["frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/MeetingScheduler.tsx", "shared/communication/meetings.ts"],
     "app": ["mobile/src/features/meetings/list/MeetingsScreen.tsx", "mobile/src/features/meetings/meetingWords.ts", "mobile/src/features/meetings/MeetingDetailScreen.tsx"]
   },
   "change-or-cancel-a-meeting": {
-    "web": ["frontend/src/communication/MeetingScheduler.tsx"],
+    "web": ["frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/MeetingScheduler.tsx"],
     "app": ["mobile/src/features/meetings/MeetingDetailScreen.tsx", "mobile/src/features/meetings/EditMeetingScreen.tsx", "mobile/src/features/meetings/MeetingMoreSheet.tsx", "mobile/src/features/meetings/MoveDateSheet.tsx"]
   },
   "invite-more-people": {
-    "web": ["frontend/src/communication/MeetingScheduler.tsx"],
+    "web": ["frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/MeetingScheduler.tsx"],
     "app": ["mobile/src/features/meetings/MeetingDetailScreen.tsx", "mobile/src/features/meetings/InvitePeopleSheet.tsx"]
   },
   "check-before-joining-a-meeting": {
-    "web": ["frontend/src/communication/MeetingScheduler.tsx", "frontend/src/communication/MeetingPrejoin.tsx"],
+    "web": ["frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/MeetingPrejoin.tsx"],
     "app": ["mobile/src/features/meetings/list/MeetingRow.tsx", "mobile/src/features/meetings/before/JoinMeetingScreen.tsx"]
   },
   "move-a-meeting-to-this-device": {
-    "web": ["frontend/src/communication/MeetingScheduler.tsx", "frontend/src/communication/MeetingPrejoin.tsx"],
+    "web": ["frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/MeetingPrejoin.tsx"],
     "app": ["mobile/src/features/meetings/list/MeetingRow.tsx", "mobile/src/features/meetings/before/JoinMeetingScreen.tsx"]
   },
   "share-a-guest-link": {
-    "web": ["frontend/src/communication/MeetingScheduler.tsx", "frontend/src/communication/MeetingGuestLink.tsx", "frontend/src/communication/MeetingGuestsPanel.tsx"],
+    "web": ["frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/MeetingGuestLink.tsx", "frontend/src/communication/MeetingGuestsPanel.tsx"],
     "app": ["mobile/src/features/meetings/MeetingDetailScreen.tsx", "mobile/src/features/guests/HostLinkSheet.tsx"]
   },
   "stop-a-guest-link": {
-    "web": ["frontend/src/communication/MeetingScheduler.tsx", "frontend/src/communication/MeetingGuestsPanel.tsx"],
+    "web": ["frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/MeetingGuestsPanel.tsx"],
     "app": ["mobile/src/features/meetings/MeetingDetailScreen.tsx", "mobile/src/features/guests/HostLinkSheet.tsx"]
   },
   "let-guests-in": {
-    "web": ["frontend/src/communication/MeetingScheduler.tsx", "frontend/src/communication/MeetingAdmissionPrompt.tsx", "frontend/src/communication/MeetingLobbyPanel.tsx"],
+    "web": ["frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/MeetingAdmissionPrompt.tsx", "frontend/src/communication/MeetingLobbyPanel.tsx"],
     "app": ["mobile/src/features/meetings/list/MeetingRow.tsx", "mobile/src/features/meetings/meetingWords.ts", "mobile/src/features/meetings/guests/KnockCard.tsx", "mobile/src/features/meetings/tools/MeetingToolsSheet.tsx", "mobile/src/features/meetings/room/WhoWaitsSheet.tsx"]
   },
   "join-as-a-guest": {
     "web": ["frontend/src/communication/GuestJoin.tsx", "frontend/src/communication/GuestWaiting.tsx", "frontend/src/communication/GuestIn.tsx", "frontend/src/communication/GuestMore.tsx"]
   },
   "lead-a-meeting": {
-    "web": ["frontend/src/communication/MeetingScheduler.tsx", "frontend/src/communication/MeetingRoomPanel.tsx", "frontend/src/communication/CallRoom.tsx", "frontend/src/communication/MeetingModerationPanel.tsx", "shared/communication/meetingModeration.ts"],
+    "web": ["frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/MeetingRoomPanel.tsx", "frontend/src/communication/CallRoom.tsx", "frontend/src/communication/MeetingModerationPanel.tsx", "shared/communication/meetingModeration.ts"],
     "app": ["mobile/src/features/meetings/list/MeetingRow.tsx", "mobile/src/features/meetings/tools/MeetingToolsSheet.tsx", "mobile/src/features/meetings/room/MeetingPeopleSheet.tsx", "mobile/src/features/meetings/room/meetingPeople.ts", "mobile/src/features/meetings/room/MuteAllSheet.tsx", "mobile/src/features/meetings/meetingWords.ts"]
   },
   "raise-your-hand-write-and-vote": {
-    "web": ["frontend/src/communication/MeetingScheduler.tsx", "frontend/src/communication/CallRoom.tsx", "frontend/src/communication/MeetingLivePanel.tsx"],
+    "web": ["frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/CallRoom.tsx", "frontend/src/communication/MeetingLivePanel.tsx"],
     "app": ["mobile/src/features/meetings/list/MeetingRow.tsx", "mobile/src/features/meetings/tools/MeetingToolsSheet.tsx", "mobile/src/features/meetings/tools/MeetingChatScreen.tsx", "mobile/src/features/meetings/tools/MeetingPollsSheet.tsx"]
   },
   "split-into-small-groups": {
-    "web": ["frontend/src/communication/MeetingScheduler.tsx", "frontend/src/communication/CallRoom.tsx", "frontend/src/communication/MeetingRoomPanel.tsx", "frontend/src/communication/BreakoutManager.tsx"],
+    "web": ["frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/CallRoom.tsx", "frontend/src/communication/MeetingRoomPanel.tsx", "frontend/src/communication/BreakoutManager.tsx"],
     "app": ["mobile/src/features/meetings/list/MeetingRow.tsx", "mobile/src/features/meetings/tools/MeetingToolsSheet.tsx", "mobile/src/features/meetings/tools/SmallGroupsSheet.tsx"]
   },
   "hold-a-webinar": {
@@ -63,19 +67,19 @@
     "app": ["mobile/src/features/chat/details/SessionRows.tsx", "mobile/src/features/chat/details/ChatSessions.tsx", "mobile/src/features/meetings/webinar/WebinarScreen.tsx", "mobile/src/features/meetings/webinar/WebinarQuestions.tsx"]
   },
   "record-a-meeting": {
-    "web": ["frontend/src/communication/CallRecordingControls.tsx", "frontend/src/communication/MeetingScheduler.tsx"],
+    "web": ["frontend/src/pages/Meetings.tsx", "frontend/src/communication/CallRecordingControls.tsx", "frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/CallRoom.tsx"],
     "app": ["mobile/src/features/meetings/tools/MeetingToolsSheet.tsx", "mobile/src/features/meetings/list/MeetingsScreen.tsx", "mobile/src/features/meetings/MeetingDetailScreen.tsx", "mobile/src/features/calls/sheets/RecordingNoticeSheet.tsx"]
   },
   "take-notes-in-a-meeting": {
-    "web": ["frontend/src/communication/MeetingScheduler.tsx", "frontend/src/communication/CallRoom.tsx", "frontend/src/communication/MeetingRoomPanel.tsx"],
+    "web": ["frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/CallRoom.tsx", "frontend/src/communication/MeetingRoomPanel.tsx"],
     "app": ["mobile/src/features/meetings/list/MeetingRow.tsx", "mobile/src/features/meetings/tools/MeetingToolsSheet.tsx", "mobile/src/features/meetings/tools/MeetingNotesSheet.tsx"]
   },
   "write-a-recap": {
-    "web": ["frontend/src/communication/MeetingScheduler.tsx", "frontend/src/communication/MeetingRecap.tsx"],
+    "web": ["frontend/src/pages/Meetings.tsx", "frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/MeetingRecap.tsx"],
     "app": ["mobile/src/features/meetings/list/MeetingsScreen.tsx", "mobile/src/features/meetings/MeetingDetailScreen.tsx", "mobile/src/features/meetings/result/MeetingRecapScreen.tsx", "mobile/src/features/meetings/result/RecapEditScreen.tsx"]
   },
   "turn-next-steps-into-tasks": {
-    "web": ["frontend/src/communication/MeetingScheduler.tsx", "frontend/src/communication/MeetingRecap.tsx"],
+    "web": ["frontend/src/pages/Meetings.tsx", "frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/MeetingRecap.tsx"],
     "app": ["mobile/src/features/meetings/list/MeetingsScreen.tsx", "mobile/src/features/meetings/MeetingDetailScreen.tsx", "mobile/src/features/meetings/result/MeetingRecapScreen.tsx", "mobile/src/features/meetings/result/RecapTaskSheet.tsx"]
   }
 }

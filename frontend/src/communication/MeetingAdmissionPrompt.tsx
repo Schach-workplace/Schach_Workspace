@@ -102,12 +102,12 @@ export function MeetingAdmissionPrompt({
   if (!waiting.length) return null;
   return (
     <section className="meeting-admission-prompt" aria-label="Meeting admission">
-      <h3 role="status">
+      <p role="status">
         <BellRing size={17} aria-hidden="true" />
         {waiting.length === 1
-          ? 'A participant is waiting in the lobby'
-          : `${waiting.length} participants are waiting in the lobby`}
-      </h3>
+          ? '1 person is waiting to join'
+          : `${waiting.length} people are waiting to join`}
+      </p>
       <ul>
         {waiting.map((entry) => (
           <li key={entry.id}>

@@ -304,7 +304,7 @@ function MeetingLiveContent({
       )}
       {section !== 'chat' && view.live && (
         <section aria-label="Raised hands" className="meeting-hands">
-          <h4>Raised hands</h4>
+          <h3>Raised hands</h3>
           {canAct && (
             <Button
               className="button button-primary"
@@ -346,7 +346,7 @@ function MeetingLiveContent({
         </section>
       )}
       {section !== 'chat' && <section aria-label="Polls" className="meeting-polls">
-        <h4>Polls</h4>
+        <h3>Polls</h3>
         {view.polls.length === 0 && <p className="meeting-history-empty"><BarChart3 size={16} aria-hidden="true" /> No polls.</p>}
         {view.polls.map((p) => (
           <fieldset key={p.id} disabled={!canAct || p.state !== 'open' || !!busy}>
@@ -391,7 +391,7 @@ function MeetingLiveContent({
         )}
       </section>}
       {section !== 'activity' && <section aria-label="Meeting chat" className="meeting-chat">
-        <h4 className={section === 'chat' ? 'sr-only' : undefined}>Meeting chat</h4>
+        <h3 className={section === 'chat' ? 'sr-only' : undefined}>Meeting chat</h3>
         {chat.length === 0 ? (
           <p className="meeting-history-empty"><MessageSquare size={16} aria-hidden="true" /> No messages yet.</p>
         ) : (
@@ -448,7 +448,13 @@ function MeetingLiveContent({
           >
             <label>
               <span className={section === 'chat' ? 'sr-only' : undefined}>Message</span>
-              <Textarea value={draft} rows={2} maxLength={2000} placeholder="Write a message…" onChange={(e) => { chatAttempt.edit(); setDraft(e.target.value); }} />
+              <Textarea value={draft} rows={2} maxLength={2000} placeholder="Write a message…" onChange={(e) => { chatAttempt.edit(); setDraft(e.target.value); }}
+                onKeyDown={(e) => {
+                  // As in every other chat: Enter sends, Shift and Enter make a new line
+                  if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  if (!busy && draft.trim()) void send();
+                }} />
             </label>
             <Button type="submit" className="button button-primary" disabled={!!busy || !draft.trim()}>
               Send

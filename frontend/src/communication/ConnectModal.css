@@ -103,6 +103,15 @@
   margin-inline-start: auto;
 }
 
+.connect-modal-actions > button[data-variant='destructive'] {
+  background: #b42318;
+  color: #fff;
+}
+
+.connect-modal-actions > button[data-variant='destructive']:hover {
+  background: #912018;
+}
+
 .connect-modal-actions > button {
   min-height: 2.375rem;
   padding-inline: 0.875rem;

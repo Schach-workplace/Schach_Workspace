@@ -3,6 +3,7 @@
 import { router, usePreventRemove } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { everybody } from "../../../../shared/communication/companyPeople";
 import { wallTimeIn, type Meeting, type MeetingForm, type MeetingKind } from "../../../../shared/communication/meetings";
 import { ActionStrip } from "../../ui/ActionStrip";
 import { Button } from "../../ui/Button";
@@ -35,6 +36,7 @@ import { typeWords, whenWords } from "./meetingWords";
 import { useFirstIssue } from "./useFirstIssue";
 import { deviceTimeZone } from "./useMeetingCalendar";
 import { useMeetingForm } from "./useMeetingForm";
+import { useCompanyPeople } from "./useCompanyPeople";
 
 const PAGE = { page: "/meeting/new", title: "New meeting", offlineTitle: "A new meeting needs internet" };
 const CHAT_FAILED = "The chats did not load. Check your internet, then try again.";
@@ -120,9 +122,9 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
   const group = !!chatKind && chatKind !== "dm";
   const one = !group && form.inviteeIds.length === 1;
   const found = useRef(""); // the chat that the app found or made for these people. Other people get another chat
-  const people = work.people
-    .filter(({ id, active }) => active && id !== me)
-    .map(({ id, name, title }) => ({ id, name, detail: title || undefined }));
+  // Everybody of the company, also people of other departments (owner, 27 December 2026)
+  const directory = useCompanyPeople(company);
+  const people = everybody(work.people, directory.people, me).map(({ id, name, title }) => ({ id, name, detail: title || undefined }));
   /** "": it is found or made when the meeting is sent. */
   const chatFor = (ids: readonly string[]) => (ids.length === 1 ? directChat(rooms ?? [], ids[0]) : "");
   function choose(inviteeIds: string[]) {
@@ -303,6 +305,13 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
                   help={one ? "The meeting belongs to your private chat with this person." : undefined}
                   error={errors.people}
                 />
+                {directory.state === "failed" ? (
+                  <Notice
+                    kind="red"
+                    text="Not all colleagues could be loaded. The list may be incomplete."
+                    action={{ label: "Try again", onPress: directory.retry }}
+                  />
+                ) : null}
                 <Card>
                   <OnOff
                     inCard

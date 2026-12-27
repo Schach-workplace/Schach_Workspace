@@ -10,6 +10,7 @@ import { useClock } from "../../home/useClock";
 import { PageFrame } from "../../shell/PageFrame";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { joinFromWords } from "../meetingTimes";
+import { useMeetingNames } from "../useCompanyPeople";
 import { useMeeting } from "../useMeeting";
 import { JoinMeetingScreen } from "./JoinMeetingScreen";
 
@@ -21,6 +22,7 @@ export function JoinMeetingPage({ meetingId, occurrenceId }: JoinMeetingPageProp
   const { company, foreground, call } = w;
   const view = useMeeting({ company, meetingId, occurrenceId, fallbackZone: "UTC", foreground });
   const now = useClock(foreground).getTime();
+  const nameOf = useMeetingNames();
   const { meeting, occurrence } = view;
   const [shown, setShown] = useState(false);
   // The person came here from the meeting that already runs on this phone
@@ -57,7 +59,7 @@ export function JoinMeetingPage({ meetingId, occurrenceId }: JoinMeetingPageProp
         zone={view.zone}
         oneToOne={chat?.kind === "dm"}
         roomKind={occurrence.callKind ?? meeting.callKind}
-        hostName={mine ? undefined : w.work?.people.find(({ id }) => id === meeting.organizerId)?.name}
+        hostName={mine ? undefined : nameOf(meeting.organizerId)}
         callId={occurrence.callId}
         mayBeOver={meeting.kind !== "instant"}
         onJoined={(conversationId) => {

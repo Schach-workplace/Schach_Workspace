@@ -11,6 +11,7 @@ export type View =
   | 'tasks'
   | 'projects'
   | 'calendar'
+  | 'meetings'
   | 'workload'
   | 'goals'
   | 'reports'

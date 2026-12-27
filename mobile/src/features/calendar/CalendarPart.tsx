@@ -8,6 +8,7 @@ import { Notice } from "../../ui/Notice";
 import { border, color, space, text } from "../../ui/theme";
 import { companyDate } from "../../workDates";
 import { shortDay, type MeetingContext } from "../meetings/list/groupMeetings";
+import { useMeetingNames } from "../meetings/useCompanyPeople";
 import { useOnReturn } from "../meetings/list/useOnReturn";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { DeadlineFilters } from "../tasks/useTaskDeadlines";
@@ -27,19 +28,18 @@ export type CalendarPartProps = {
 };
 
 export function CalendarPart({ from, to, filters, now, again, day, onDay, onMonth, onMonthName }: CalendarPartProps) {
-  const { work, conversations, session } = useWorkspace();
+  const { conversations, session } = useWorkspace();
   const calendar = useCalendarDays({ from, to, filters, again });
   useOnReturn(calendar.reloadMeetings);
   const { days, missing, loading, phoneZone, companyZone } = calendar;
   const today = companyDate(now, phoneZone);
   const at = now.getTime();
-  const people = work?.people;
+  const nameOf = useMeetingNames();
   const me = session?.user.id ?? "";
   const context = useMemo<MeetingContext>(() => {
-    const names = new Map(people?.map(({ id, name }) => [id, name]));
     const chats = new Map(conversations?.map((chat) => [chat.id, chat]));
-    return { zone: phoneZone, now: at, me, personName: (id) => names.get(id), chatOf: (id) => chats.get(id) };
-  }, [people, conversations, phoneZone, at, me]);
+    return { zone: phoneZone, now: at, me, personName: nameOf, chatOf: (id) => chats.get(id) };
+  }, [nameOf, conversations, phoneZone, at, me]);
   const marks = useMemo(
     () => Object.fromEntries(days.map((one) => [one.date, one.meetings.length + one.deadlines.length])),
     [days],

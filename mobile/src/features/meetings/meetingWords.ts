@@ -11,12 +11,7 @@ import type {
 import { formatWorkDate } from "../../workDates";
 
 /** Behind the name of a person. */
-export const answerWords: Record<MeetingResponse, string> = {
-  needs_action: "No answer yet",
-  accepted: "Going",
-  tentative: "Maybe",
-  declined: "Not going",
-};
+export { answerWords } from "../../../../shared/communication/meetingList";
 
 /** The three buttons under "Will you go?". */
 export const answerChoices: readonly { answer: MeetingResponse; label: string }[] = [

@@ -24,6 +24,7 @@ vi.mock('@livekit/components-react', () => ({
   ControlBar: () => null,
   isTrackReference: () => false,
   useIsMuted: () => false,
+  useLocalParticipantPermissions: () => undefined,
   useLocalParticipant: () => ({ isMicrophoneEnabled: h.mic, isCameraEnabled: false }),
   useRemoteParticipants: () => [],
   useTrackRefContext: () => ({}),
@@ -166,6 +167,7 @@ it('keeps private notes through breakout moves and clears them on genuine depart
   await start();
   const notes = () => {
     fireEvent.click(screen.getByRole('button', { name: 'More meeting tools' }));
+    fireEvent.click(screen.getByRole('button', { name: 'My notes' }));
     return screen.getByRole('textbox', { name: 'Your meeting notes' }) as HTMLTextAreaElement;
   };
   fireEvent.change(notes(), { target: { value: 'My private decisions' } });
@@ -228,7 +230,7 @@ it('lets a host plan, open, move, announce and close', async () => {
   for (const action of ['move', 'announce', 'close']) answers[`${BASE}/${action}`] = () => ({ changed: true, breakouts: open });
   await start();
   fireEvent.click(screen.getByRole('button', { name: 'More meeting tools' }));
-  fireEvent.click(await screen.findByRole('tab', { name: 'Rooms' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Breakout rooms' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Split people evenly' }));
   expect((screen.getByRole('combobox', { name: /Olaf/ }) as HTMLSelectElement).value).toBe('-1');
   fireEvent.click(screen.getByRole('button', { name: 'Open rooms' }));

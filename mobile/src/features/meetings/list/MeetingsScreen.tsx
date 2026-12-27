@@ -23,6 +23,7 @@ import { companyDate } from "../../../workDates";
 import { useClock } from "../../home/useClock";
 import { PageFrame } from "../../shell/PageFrame";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
+import { useMeetingNames } from "../useCompanyPeople";
 import { useMeetingActions } from "../useMeetingActions";
 import {
   groupMeetings,
@@ -175,11 +176,10 @@ function MeetingList({ side, onSide, search, onSearch, onNew }: MeetingListProps
   // --- Rows -----------------------------------------------------------------------------------------------
   const { rows, zone } = list;
   const words = search ?? "";
-  const people = work?.people;
+  const nameOf = useMeetingNames();
   const entries = useMemo<Entry[]>(() => {
-    const names = new Map(people?.map(({ id, name }) => [id, name]));
     const chats = new Map(conversations?.map((chat) => [chat.id, chat]));
-    const context: MeetingContext = { zone, now, me, personName: (id) => names.get(id), chatOf: (id) => chats.get(id) };
+    const context: MeetingContext = { zone, now, me, personName: nameOf, chatOf: (id) => chats.get(id) };
     const found = rows.filter((o) => matchesSearch(o, words, context));
     return groupMeetings(found, side, { zone, now }).flatMap((group): Entry[] => [
       { key: group.key, title: group.title },
@@ -190,7 +190,7 @@ function MeetingList({ side, onSide, search, onSearch, onNew }: MeetingListProps
         first: i === 0,
       })),
     ]);
-  }, [rows, words, side, zone, now, me, people, conversations]);
+  }, [rows, words, side, zone, now, me, nameOf, conversations]);
 
   const renderItem = ({ item }: ListRenderItemInfo<Entry>) => {
     if (!("meeting" in item)) return <SectionTitle title={item.title} />;

@@ -22,6 +22,7 @@ import { firstName } from "../../calls/parts/callTime";
 import { PageFrame } from "../../shell/PageFrame";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { OwnPicture } from "./OwnPicture";
+import { useMeetingNames } from "../useCompanyPeople";
 import { useDevicePreview } from "./useDevicePreview";
 import { useJoinMeeting } from "./useJoinMeeting";
 import { soundWords, useSoundChoice } from "./useSoundChoice";
@@ -356,11 +357,12 @@ function Problems({ children }: { children: ReactNode[] }) {
 /** "Aditi, Ananya and Neha are already here." Only people who are really in the call now. */
 function usePeopleHere(company: string, callId = ""): string {
   const w = useWorkspace();
+  const nameOf = useMeetingNames();
   const { facts } = useCallFacts({ company, callId, active: !!callId });
   if (!facts?.live) return "";
   const names = facts.participants
     .filter(({ userId, state }) => userId !== w.session?.user.id && (state === "media_active" || state === "reconnecting"))
-    .flatMap(({ userId }) => w.work?.people.find(({ id }) => id === userId)?.name ?? [])
+    .flatMap(({ userId }) => nameOf(userId) ?? [])
     .map(firstName);
   if (!names.length) return "";
   if (names.length === 1) return `${names[0]} is already here.`;

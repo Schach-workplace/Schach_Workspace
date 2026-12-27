@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Eye, EyeOff, Maximize, Minimize } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Eye, EyeOff, GalleryThumbnails, LayoutGrid, Maximize, Minimize } from 'lucide-react';
 import { galleryColumns, pageLabel, type StagePerson } from '../../../../shared/communication/callLayout';
 import type { CallMediaState } from '../../../../shared/communication/callMediaSession';
 import { degradedLabel } from '../../../../shared/communication/callVideo';
@@ -47,7 +48,7 @@ export function CallStage({
   meeting = false,
   waiting = false,
   waitingAction,
-  meetingStatus,
+  bar,
 }: {
   /** T029's link state, for the degraded mode. */
   media?: Pick<CallMediaState, 'reconnecting' | 'videoCap'>;
@@ -62,7 +63,8 @@ export function CallStage({
   meeting?: boolean;
   waiting?: boolean;
   waitingAction?: ReactNode;
-  meetingStatus?: ReactNode;
+  /** Where the view buttons stand: in the top bar of the call (null until it is there). Not given: above the video. */
+  bar?: HTMLElement | null;
 }) {
   const { layout, people, refs, video, degraded, count, view, dispatch, signals, size, ownQuality } = useCallStage({
     media,
@@ -143,6 +145,37 @@ export function CallStage({
   const notice = view.notice || fullscreen.problem;
   const waitingView = meeting && waiting && count <= 1 && layout.mode === 'speaker' &&
     !layout.order.some((key) => people.get(key)?.source === 'screen_share');
+  const buttons = (
+    <div className="connect-call-stage-bar">
+      {bar === undefined && <span className="connect-call-people">{count === 1 ? 'Only you are here' : `${count} people`}</span>}
+      <QualityBars quality={ownQuality} prefix="You: " />
+      {slots.toolbar}
+      {connect && pair && count === 2 && (
+        <button type="button" className="connect-call-stage-button" aria-pressed={previewHidden} title={previewHidden ? 'Show self preview' : 'Hide self preview'} onClick={changeSelfPreview}>
+          {previewHidden ? <Eye size={18} aria-hidden="true" /> : <EyeOff size={18} aria-hidden="true" />}
+          <span>{previewHidden ? 'Show self preview' : 'Hide self preview'}</span>
+        </button>
+      )}
+      {!pair && !layout.presentation && (
+        <div role="group" aria-label="Layout" className="connect-call-layout-switch">
+          <button type="button" aria-pressed={view.mode === 'speaker'} title="Speaker view" onClick={() => dispatch({ type: 'mode', mode: 'speaker' })}>
+            <GalleryThumbnails size={18} aria-hidden="true" />
+            <span>Speaker view</span>
+          </button>
+          <button type="button" aria-pressed={view.mode === 'gallery'} title="Gallery view" onClick={() => dispatch({ type: 'mode', mode: 'gallery' })}>
+            <LayoutGrid size={18} aria-hidden="true" />
+            <span>Gallery view</span>
+          </button>
+        </div>
+      )}
+      {fullscreen.supported && (
+        <button type="button" className="connect-call-stage-button" aria-pressed={fullscreen.on} title="Full screen" onClick={() => void fullscreen.toggle()}>
+          {fullscreen.on ? <Minimize size={18} aria-hidden="true" /> : <Maximize size={18} aria-hidden="true" />}
+          <span>Full screen</span>
+        </button>
+      )}
+    </div>
+  );
   return (
     <div
       ref={root}
@@ -158,38 +191,7 @@ export function CallStage({
       aria-label="Call video feeds"
       onKeyDown={onKeyDown}
     >
-      <div className="connect-call-stage-bar">
-        {meetingStatus ? (
-          <div className="meeting-stage-meta">
-            {meetingStatus}
-            <span className="connect-call-people">{count === 1 ? '1 participant' : `${count} people`}</span>
-          </div>
-        ) : <span className="connect-call-people">{count === 1 ? 'Only you are here' : `${count} people`}</span>}
-        <QualityBars quality={ownQuality} prefix="You: " />
-        {slots.toolbar}
-        {connect && pair && count === 2 && (
-          <button type="button" className="connect-call-stage-button" aria-pressed={previewHidden} onClick={changeSelfPreview}>
-            {previewHidden ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}
-            {previewHidden ? 'Show self preview' : 'Hide self preview'}
-          </button>
-        )}
-        {!pair && !layout.presentation && (
-          <div role="group" aria-label="Layout" className="connect-call-layout-switch">
-            <button type="button" aria-pressed={view.mode === 'speaker'} onClick={() => dispatch({ type: 'mode', mode: 'speaker' })}>
-              Speaker view
-            </button>
-            <button type="button" aria-pressed={view.mode === 'gallery'} onClick={() => dispatch({ type: 'mode', mode: 'gallery' })}>
-              Gallery view
-            </button>
-          </div>
-        )}
-        {fullscreen.supported && (
-          <button type="button" className="connect-call-stage-button" aria-pressed={fullscreen.on} onClick={() => void fullscreen.toggle()}>
-            {fullscreen.on ? <Minimize size={14} aria-hidden="true" /> : <Maximize size={14} aria-hidden="true" />}
-            Full screen
-          </button>
-        )}
-      </div>
+      {bar === undefined ? buttons : bar && createPortal(buttons, bar)}
       {degraded !== 'none' && <p className="connect-call-degraded">{degradedLabel(degraded)}</p>}
       {!!notice && (
         <p aria-live="polite" className="connect-hint">

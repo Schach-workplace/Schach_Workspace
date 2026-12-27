@@ -29,6 +29,7 @@ import { deviceTimeZone } from "../useMeetingCalendar";
 import { MAX_TITLE, planProblem, useWebinar, type WebinarPlan } from "./useWebinar";
 import { WebinarHost } from "./WebinarHost";
 import { WebinarQuestions } from "./WebinarQuestions";
+import { useMeetingNames } from "../useCompanyPeople";
 
 const NO_PLAN: WebinarPlan = { title: "", day: "", time: "10:00" };
 
@@ -52,8 +53,9 @@ function WebinarPage({ conversationId }: WebinarScreenProps) {
   useUnsavedForm(!!state.body.trim() || !!state.note.trim() || !!plan.title.trim());
 
   const me = session?.user.id;
-  const nameOf = (id: string) =>
-    id === me ? "You" : (work?.people.find((one) => one.id === id)?.name ?? "Somebody");
+  const nameOf = useMeetingNames();
+  const wordFor = (id: string) =>
+    id === me ? "You" : (nameOf(id) ?? "Somebody");
   const place = state.state ? webinarRegistration(state.state) : null;
   const canPlan = state.canManage && !open;
   const wrong = planProblem(plan, zone, now);
@@ -194,8 +196,8 @@ function WebinarPage({ conversationId }: WebinarScreenProps) {
                   />
                 )}
               </View>
-              <WebinarHost state={state} visible={foreground} nameOf={nameOf} />
-              <WebinarQuestions state={state} nameOf={nameOf} />
+              <WebinarHost state={state} visible={foreground} nameOf={wordFor} />
+              <WebinarQuestions state={state} nameOf={wordFor} />
             </>
           ) : null}
           {canPlan ? (

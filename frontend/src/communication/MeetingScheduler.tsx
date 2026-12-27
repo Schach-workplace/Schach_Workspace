@@ -7,7 +7,7 @@
 // a meeting ("this and following" for a running series), moves or cancels one
 // occurrence and invites people; a refusal because the meeting changed
 // meanwhile (409) offers a refresh.
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -20,9 +20,15 @@ import { SelectOption, WorkspaceSelect } from '@/components/ui/workspace-select'
 import { CalendarPlus, ChevronDown, Clock3, DoorOpen, Link2, MessageSquare, Phone, SlidersHorizontal, UserPlus, Users, Video } from 'lucide-react';
 import { ApiError, request } from '../data/api';
 import { Modal } from '../components/UI';
-import { ConnectModal, ConnectPeoplePicker, toggleConnectMember } from './ConnectModal';
+import { ConnectModal } from './ConnectModal';
 import { MeetingGuestsPanel } from './MeetingGuestsPanel';
 import { NewGuestLink } from './MeetingGuestLink';
+import { MeetingPeopleField } from './MeetingPeopleField';
+import { MeetingRow, type MeetingRowAction } from './MeetingRow';
+import { endOf, FIELD_ORDER, lengthLabel, MEETING_LENGTHS, scheduleIssues, timeZoneChoices, timeZoneLabel, whenLabel, type MeetingFormIssues } from './meetingForm';
+import { useCompanyPeople } from './useCompanyPeople';
+import { everybody } from '../../../shared/communication/companyPeople';
+import { groupMeetings, type MeetingSide } from '../../../shared/communication/meetingList';
 import { MemberMeetingLivePanel } from './MemberMeetingLivePanel';
 import { MeetingLobbyPanel } from './MeetingLobbyPanel';
 import { MeetingJoinDialog } from './MeetingJoinDialog';
@@ -48,8 +54,6 @@ import {
   meetingEditForm,
   meetingEditRequest,
   meetingErrorText,
-  meetingFormProblem,
-  meetingScheduleProblem,
   meetingPersonLabels,
   meetingRoomLabels,
   meetingNeedsRefresh,
@@ -177,33 +181,29 @@ const responses: MeetingResponse[] = ['accepted', 'tentative', 'declined'];
 
 type Editing = { kind: 'edit' | 'move' | 'invite' | 'roster' | 'transfer' | 'takeover' | 'cancelDate' | 'cancelSeries' | 'seriesRsvp'; occurrence: MeetingOccurrence } | null;
 
-type AgendaPerson = RecapPerson & { employeeId?: string; active?: boolean };
+type AgendaPerson = RecapPerson & { title?: string; employeeId?: string; active?: boolean };
 
-function agendaMeetings(occurrences: MeetingOccurrence[], now: number) {
-  return occurrences.map((occurrence) => {
-    const start = Date.parse(occurrence.startAt);
-    const scheduledEnd = Date.parse(occurrence.endAt);
-    const end = occurrence.endedAt ? Math.min(Date.parse(occurrence.endedAt), scheduledEnd) : scheduledEnd;
-    return { occurrence, start, end, status: occurrenceStatus(occurrence, now) };
-  }).sort((a, b) => {
-    if (a.status !== b.status) {
-      const order = { scheduled: 0, ended: 1, cancelled: 2 };
-      return order[a.status] - order[b.status];
-    }
-    return a.status === 'ended' ? b.end - a.end : a.start - b.start;
-  });
+/** The meetings of one day: what runs or comes, then what is over, then what was cancelled. */
+function dayOrder(occurrences: MeetingOccurrence[], now: number) {
+  const order = { scheduled: 0, ended: 1, cancelled: 2 };
+  const end = (o: MeetingOccurrence) => Math.min(o.endedAt ? Date.parse(o.endedAt) : Infinity, Date.parse(o.endAt));
+  return occurrences.map((o) => ({ o, status: occurrenceStatus(o, now) }))
+    .sort((a, b) => order[a.status] - order[b.status] || (a.status === 'ended' ? end(b.o) - end(a.o) : Date.parse(a.o.startAt) - Date.parse(b.o.startAt)))
+    .map(({ o }) => o);
 }
 
 export function MeetingAgenda({
   company,
   zone,
   occurrences,
-  names,
+  names: namesOf,
   onChanged,
   userId = '',
   now = Date.now,
   prejoinDevices,
   people = [],
+  side,
+  empty = 'No meetings on this day.',
 }: {
   company: string;
   zone: string;
@@ -217,6 +217,9 @@ export function MeetingAgenda({
   /** T038: the prejoin device seam (web getUserMedia by default; tests inject one). */
   prejoinDevices?: PrejoinDevices;
   people?: readonly AgendaPerson[];
+  /** The page Meetings: grouped by Today, Tomorrow, This week. Without it these are the meetings of one day. */
+  side?: MeetingSide;
+  empty?: ReactNode;
 }) {
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState<Problem | null>(null);
@@ -233,13 +236,18 @@ export function MeetingAgenda({
   // T039: the occurrence whose host controls are open.
   const [controlsFor, setControlsFor] = useState<MeetingOccurrence | null>(null);
   const [recapCall, setRecapCall] = useState('');
+  // Colleagues of other departments are not in the list of the workspace
+  const directory = useCompanyPeople(company);
+  const names = (id: string) => (people.some((person) => person.id === id) ? namesOf(id) : (directory.people.find((person) => person.id === id)?.name ?? namesOf(id)));
   const [recordingsFor, setRecordingsFor] = useState<MeetingOccurrence | null>(null);
   const agendaRef = useRef<HTMLDivElement>(null);
   const headingId = useId();
   const focusOccurrence = (id: string) => document.getElementById(`${headingId}-${id}`) ?? agendaRef.current;
   const [, refreshClock] = useState(0);
   const currentTime = now();
-  const ordered = agendaMeetings(occurrences, currentTime);
+  const groups = side
+    ? groupMeetings(occurrences, side, { zone, now: currentTime })
+    : [{ key: 'day', title: '', near: true, rows: dayOrder(occurrences, currentTime) }];
   const nextChange = Math.min(...occurrences.map((o) => nextMeetingBoundary(o, currentTime) ?? Infinity));
   useEffect(() => {
     if (!Number.isFinite(nextChange)) return;
@@ -276,8 +284,24 @@ export function MeetingAgenda({
     setEditing(null);
     onChanged();
   };
-  if (occurrences.length === 0) return <p className="meeting-empty">No meetings on this day.</p>;
-  const secondary = { variant: 'secondary' as const, size: 'workspace' as const, className: 'button button-secondary', disabled: !!busy };
+  const choose = (o: MeetingOccurrence, action: MeetingRowAction) => {
+    if (action === 'join') setJoining(o);
+    else if (action === 'link') setLinkFor(o);
+    else if (action === 'chat') setLiveFor(o);
+    else if (action === 'lobby') setLobbyFor(o);
+    else if (action === 'guests') setGuestsFor(o);
+    else if (action === 'controls') setControlsFor(o);
+    else if (action === 'recordings') setRecordingsFor(o);
+    else setEditing({ kind: action, occurrence: o });
+  };
+  const answer = (o: MeetingOccurrence, response: MeetingResponse) =>
+    void act(o.id + response, () =>
+      request(meetingPaths.rsvp(company, o.meetingId), {
+        method: 'POST',
+        body: { response, occurrenceId: o.id, expectedVersion: o.version },
+      }),
+    );
+  if (!groups.some((group) => group.rows.length)) return <div className="meeting-empty">{empty}</div>;
   return (
     <div className="meeting-agenda" ref={agendaRef} tabIndex={-1}>
       <ProblemNotice
@@ -287,202 +311,31 @@ export function MeetingAgenda({
           onChanged();
         }}
       />
-      <ul aria-label="Meetings">
-        {ordered.map(({ occurrence: o, start, status }) => {
-          const cancelled = status === 'cancelled';
-          const started = start <= currentTime || !!o.callId;
-          const scheduled = status === 'scheduled';
-          const canRespond = o.canRsvp !== false && canRespondToOccurrence(o, currentTime);
-          const canManage = scheduled && !!o.canManage;
-          const canManageOccurrence = scheduled && !!(o.canManageOccurrence ?? o.canManage);
-          const callIds = [...new Set([...(o.callIds ?? []), ...(o.callId ? [o.callId] : [])])];
-          const joinable = status === 'scheduled' && o.canJoin !== false && canJoinNow(o, currentTime);
-          const title = o.title ?? 'Meeting';
-          const time = occurrenceLabel(o, zone);
-          const organizer = o.organizerId ? names(o.organizerId) : '';
-          const response = o.response ?? 'needs_action';
-          const statusLabel = cancelled ? 'Cancelled' : status === 'ended' ? 'Meeting is over' : o.canTakeOver ? 'Organizer recovery available' : responseLabels[response];
-          const organizerTime = organizerTimeLabel(o, zone);
-          const label = `${title}, ${time}${status === 'scheduled' ? '' : `, ${statusLabel}`}`;
-          return (
-            <li key={o.id} className={cancelled ? 'meeting-row cancelled' : 'meeting-row'} aria-label={label}>
-              <Collapsible>
-                <div className="meeting-summary">
-                  <div className="meeting-main">
-                    <div className="meeting-title">
-                      <h4 id={`${headingId}-${o.id}`} tabIndex={-1}>{title}</h4>
-                      <span className="meeting-status" data-response={status === 'scheduled' ? response : status}>
-                        {statusLabel}
-                      </span>
-                    </div>
-                    <span className="meeting-time">
-                      <Clock3 size={15} aria-hidden="true" />
-                      <time dateTime={o.startAt}>
-                        {time} · {zone}
-                        {organizerTime && ` (${organizerTime})`}
-                      </time>
-                    </span>
-                    {(organizer || o.recurring || o.overridden) && (
-                      <span className="meeting-meta">
-                        {[organizer && `Organizer ${organizer}`, o.recurring && 'Repeats', o.overridden && 'Moved'].filter(Boolean).join(' · ')}
-                      </span>
-                    )}
-                  </div>
-                  <div className="meeting-actions">
-                    {joinable && (
-                      <Button className="button button-primary" disabled={!!busy} onClick={() => setJoining(o)}>
-                        {o.callKind === 'audio' ? <Phone size={16} aria-hidden="true" /> : <Video size={16} aria-hidden="true" />}
-                        {o.canManage && !o.callId ? (o.callKind === 'audio' ? 'Start voice meeting' : 'Start meeting') : (o.callKind === 'audio' ? 'Join voice meeting' : 'Join meeting')}
-                      </Button>
-                    )}
-                    {canManage && (
-                      <Button {...secondary} onClick={() => setLinkFor(o)}>
-                        <Link2 size={16} aria-hidden="true" /> Get guest link
-                      </Button>
-                    )}
-                    <CollapsibleTrigger asChild>
-                      <Button variant="secondary" size="workspace" className="button button-secondary meeting-options">
-                        Meeting options <ChevronDown size={16} aria-hidden="true" />
-                      </Button>
-                    </CollapsibleTrigger>
-                  </div>
-                </div>
-                <CollapsibleContent className="meeting-details">
-                  <div className="meeting-attendee-options">
-                    {canRespond && (
-                      <div className="meeting-detail-group">
-                        <h5>Your response</h5>
-                        {o.recurring && <span className="meeting-meta">This date</span>}
-                        <div
-                          className="meeting-responses"
-                          role="group"
-                          aria-label="Respond to invitation"
-                        >
-                          {responses.map((r) => (
-                            <Button
-                              key={r}
-                              {...secondary}
-                              aria-pressed={o.response === r}
-                              onClick={() =>
-                                void act(o.id + r, () =>
-                                  request(meetingPaths.rsvp(company, o.meetingId), {
-                                    method: 'POST',
-                                    body: {
-                                      response: r,
-                                      occurrenceId: o.id,
-                                      expectedVersion: o.version,
-                                    },
-                                  }),
-                                )
-                              }
-                            >
-                              {responseLabels[r]}
-                            </Button>
-                          ))}
-                        </div>
-                        {o.recurring && o.meetingVersion !== undefined && o.meetingState !== 'cancelled' && (
-                          <Button {...secondary} onClick={() => setEditing({ kind: 'seriesRsvp', occurrence: o })}>Respond to series</Button>
-                        )}
-                      </div>
-                    )}
-                    <a
-                      className="meeting-ics"
-                      href={`${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api${meetingPaths.ics(company, o.meetingId)}`}
-                      download="meeting.ics"
-                    >
-                      <CalendarPlus size={16} aria-hidden="true" /> Add to calendar (.ics)
-                    </a>
-                    <p className="meeting-meta">Calendar file is a snapshot. Invitations and changes are delivered in Connect.</p>
-                  </div>
-                  {!cancelled && (
-                    <div className="meeting-tool-groups">
-                      <div className="meeting-detail-group">
-                        <h5>Meeting tools</h5>
-                        <div className="meeting-details-actions">
-                          {joinable && (
-                            <Button {...secondary} onClick={() => setLobbyFor(o)}>
-                              <DoorOpen size={16} aria-hidden="true" /> Lobby
-                            </Button>
-                          )}
-                          {scheduled && <Button {...secondary} onClick={() => setGuestsFor(o)}>
-                            <Users size={16} aria-hidden="true" /> Guests
-                          </Button>}
-                          <Button {...secondary} onClick={() => setLiveFor(o)}>
-                            <MessageSquare size={16} aria-hidden="true" /> Meeting chat
-                          </Button>
-                          {scheduled && <Button {...secondary} onClick={() => setControlsFor(o)}>
-                            <SlidersHorizontal size={16} aria-hidden="true" /> People &amp; controls
-                          </Button>}
-                          {status === 'ended' && callIds.map((callId, index) => (
-                            <Button key={callId} {...secondary} onClick={() => setRecapCall(callId)}>
-                              {callIds.length > 1 ? `Meeting recap · session ${index + 1}` : 'Meeting recap'}
-                            </Button>
-                          ))}
-                          {status === 'ended' && callIds.length > 0 && <Button {...secondary} onClick={() => setRecordingsFor(o)}>Meeting recordings</Button>}
-                        </div>
-                      </div>
-                      {(canManage || o.canTakeOver || (o.recurring && canManageOccurrence)) && (
-                        <div className="meeting-detail-group">
-                          <h5>Organizer tools</h5>
-                          <div className="meeting-details-actions">
-                            {o.canTakeOver && userId && <Button {...secondary} onClick={() => setEditing({ kind: 'takeover', occurrence: o })}>Take over meeting</Button>}
-                            {canManage && (!started || o.recurring) && (
-                              <Button
-                                {...secondary}
-                                onClick={() => setEditing({ kind: 'edit', occurrence: o })}
-                              >
-                                {o.recurring ? 'Edit series' : 'Edit meeting'}
-                              </Button>
-                            )}
-                            {o.recurring && canManageOccurrence && !started && (
-                              <Button
-                                {...secondary}
-                                onClick={() => setEditing({ kind: 'move', occurrence: o })}
-                              >
-                                Move this one
-                              </Button>
-                            )}
-                            {canManage && (
-                              <Button
-                                {...secondary}
-                                onClick={() => setEditing({ kind: 'invite', occurrence: o })}
-                              >
-                                Invite
-                              </Button>
-                            )}
-                            {canManage && (
-                              <Button {...secondary} onClick={() => setEditing({ kind: 'roster', occurrence: o })}>Manage invitees</Button>
-                            )}
-                            {canManage && (!userId || userId === o.organizerId) && (
-                              <Button {...secondary} onClick={() => setEditing({ kind: 'transfer', occurrence: o })}>Transfer organizer</Button>
-                            )}
-                            {o.recurring && canManageOccurrence && (
-                              <Button
-                                {...secondary}
-                                onClick={() => setEditing({ kind: 'cancelDate', occurrence: o })}
-                              >
-                                Cancel this one
-                              </Button>
-                            )}
-                            {canManage && (
-                              <Button
-                                {...secondary}
-                                onClick={() => setEditing({ kind: 'cancelSeries', occurrence: o })}
-                              >
-                                {o.recurring ? 'Cancel series' : 'Cancel meeting'}
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </CollapsibleContent>
-              </Collapsible>
-            </li>
-          );
-        })}
-      </ul>
+      {groups.map((group) => (
+        <section key={group.key} className="meeting-group" aria-label={group.title || undefined}>
+          {group.title && <h2>{group.title}</h2>}
+          <ul aria-label={group.title ? `Meetings, ${group.title}` : 'Meetings'}>
+            {group.rows.map((o) => (
+              <MeetingRow
+                key={o.id}
+                company={company}
+                userId={userId}
+                meeting={o}
+                zone={zone}
+                now={currentTime}
+                near={group.near}
+                names={names}
+                busy={!!busy}
+                headingId={`${headingId}-${o.id}`}
+                headingLevel={group.title ? 'h3' : 'h4'}
+                onAction={(action) => choose(o, action)}
+                onAnswer={(response) => answer(o, response)}
+                onRecap={setRecapCall}
+              />
+            ))}
+          </ul>
+        </section>
+      ))}
       {editing?.kind === 'edit' && (
         <EditMeetingDialog company={company} meetingId={editing.occurrence.meetingId} zone={zone} now={now} onClose={() => setEditing(null)} onSaved={done} />
       )}
@@ -513,7 +366,7 @@ export function MeetingAgenda({
           roomKind={joining.callKind} devices={prejoinDevices} onClose={() => setJoining(null)} onJoined={onChanged} />
       )}
       {lobbyFor && (
-        <ConnectModal wide title={`Lobby · ${lobbyFor.title ?? 'Meeting'}`} description="Review who is waiting and manage admission for this meeting." onClose={() => setLobbyFor(null)}>
+        <ConnectModal wide title="People in the meeting" description={`${lobbyFor.title ?? 'Meeting'}. See who is in, and let in who waits.`} onClose={() => setLobbyFor(null)}>
           <MeetingLobbyPanel company={company} meetingId={lobbyFor.meetingId} occurrenceId={lobbyFor.id} names={names} />
         </ConnectModal>
       )}
@@ -523,7 +376,7 @@ export function MeetingAgenda({
         </ConnectModal>
       )}
       {guestsFor && (
-        <ConnectModal title={`Guests · ${guestsFor.title ?? 'Meeting'}`} description="Share guest links and manage who enters the meeting." onClose={() => setGuestsFor(null)}>
+        <ConnectModal title="Guests and their links" description={guestsFor.title ?? 'Meeting'} onClose={() => setGuestsFor(null)}>
           <MeetingGuestsPanel
             company={company}
             meetingId={guestsFor.meetingId}
@@ -533,7 +386,7 @@ export function MeetingAgenda({
         </ConnectModal>
       )}
       {controlsFor && (
-        <ConnectModal wide title={`People & controls · ${controlsFor.title ?? 'Meeting'}`} description="Manage participants and meeting rooms." onClose={() => setControlsFor(null)} fallbackFocus={() => focusOccurrence(controlsFor.id)}>
+        <ConnectModal wide title="Host tools" description={controlsFor.title ?? 'Meeting'} onClose={() => setControlsFor(null)} fallbackFocus={() => focusOccurrence(controlsFor.id)}>
           <div className="meeting-controls-dialog">
           <MeetingModerationPanel company={company} meetingId={controlsFor.meetingId} occurrenceId={controlsFor.id} userId={userId} />
           <MeetingBreakouts company={company} meetingId={controlsFor.meetingId} occurrenceId={controlsFor.id} />
@@ -541,7 +394,7 @@ export function MeetingAgenda({
         </ConnectModal>
       )}
       {recordingsFor && (
-        <ConnectModal wide title={`Meeting recordings · ${recordingsFor.title ?? 'Meeting'}`} description="Available recordings of this meeting." onClose={() => setRecordingsFor(null)} fallbackFocus={() => focusOccurrence(recordingsFor.id)}>
+        <ConnectModal wide title="Recordings" description={recordingsFor.title ?? 'Meeting'} onClose={() => setRecordingsFor(null)} fallbackFocus={() => focusOccurrence(recordingsFor.id)}>
           <OccurrenceCallRecordings company={company} conversationId={recordingsFor.conversationId} occurrenceId={recordingsFor.id} people={people} />
         </ConnectModal>
       )}
@@ -655,8 +508,17 @@ function MeetingChangeDialog({ company, userId, occurrence, kind, zone, names, p
     employeeId: people?.find((member) => member.id === person.userId)?.employeeId,
   })));
   const ready = valid && (!useMembers || (!!memberResult && !memberResult.failed)) && (kind !== 'transfer' || !!recipient) && (kind !== 'roster' || chosen.length <= 100);
-  const title = { roster: 'Manage invitees', transfer: 'Transfer organizer', takeover: 'Take over meeting', cancelDate: 'Cancel this date', cancelSeries: occurrence.recurring ? 'Cancel series' : 'Cancel meeting', seriesRsvp: 'Respond to series' }[kind];
-  const description = { roster: 'Update the meeting roster.', transfer: 'Choose who will organize future meeting dates.', takeover: 'Recover a meeting whose organizer lost access.', cancelDate: 'Cancel this meeting date.', cancelSeries: 'Cancel upcoming meeting dates.', seriesRsvp: 'Respond to future meeting dates.' }[kind];
+  const allDates = occurrence.recurring;
+  const words = {
+    roster: { title: 'Change people', send: 'Save people' },
+    transfer: { title: 'Give to another organizer', send: 'Give to this person' },
+    takeover: { title: 'Take over this meeting?', send: 'Take over meeting' },
+    cancelDate: { title: 'Cancel this date?', send: 'Cancel this date' },
+    cancelSeries: { title: allDates ? 'Cancel all dates?' : 'Cancel this meeting?', send: allDates ? 'Cancel all dates' : 'Cancel meeting' },
+    seriesRsvp: { title: 'Answer for all dates', send: 'Save answer' },
+  }[kind];
+  const cancels = kind === 'cancelDate' || kind === 'cancelSeries';
+  const formId = useId();
   async function submit() {
     if (!meeting || !ready || busy) return;
     setBusy(true);
@@ -681,123 +543,143 @@ function MeetingChangeDialog({ company, userId, occurrence, kind, zone, names, p
     }
   }
   return (
-    <ConnectModal title={title} description={description} onClose={onClose} fallbackFocus={fallbackFocus} closeFocus={() => saved.current ? fallbackFocus() : null}>
-      <form className="meeting-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        {!meeting && !problem && <p role="status">Loading meeting details…</p>}
-        {meeting && !valid && <p role="status">This action is no longer available for the meeting.</p>}
+    <ConnectModal
+      title={words.title}
+      description={[occurrence.title ?? meeting?.title ?? 'Meeting', kind === 'cancelDate' && occurrenceLabel(occurrence, zone)].filter(Boolean).join(', ')}
+      onClose={() => { if (!busy) onClose(); }}
+      fallbackFocus={fallbackFocus}
+      closeFocus={() => saved.current ? fallbackFocus() : null}
+      footer={
+        <div className="connect-modal-actions">
+          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>{cancels ? 'Keep meeting' : 'Back'}</Button>
+          <Button type="submit" form={formId} variant={cancels ? 'destructive' : 'default'} disabled={!ready || busy}>{busy ? 'Saving…' : words.send}</Button>
+        </div>
+      }
+    >
+      <FieldGroup as="form" id={formId} className="meeting-schedule-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <ProblemNotice problem={problem} onRefresh={() => void load()} />
+        {!meeting && !problem && <p role="status">Loading the meeting…</p>}
+        {meeting && !valid && <p role="status">This is not possible any more. The meeting is over or was changed.</p>}
         {valid && kind === 'roster' && <>
-          <p>Choose attendees for this meeting. The organizer stays on the roster. Removing an invitee changes meeting access. Conversation membership and live participant removal are managed separately.</p>
-          <fieldset><legend>Invitees</legend>
-            {candidates.map((person) => <label key={person.userId} className="check-field">
-              <input type="checkbox" checked={chosen.includes(person.userId)} disabled={busy || (person.active === false && !chosen.includes(person.userId))}
-                onChange={(e) => setChosen((ids) => e.target.checked ? [...ids, person.userId] : ids.filter((id) => id !== person.userId))} />
-              {labels.get(person.userId)}{person.active === false ? ' (no longer in conversation)' : ''}
-            </label>)}
-          </fieldset>
+          <MeetingPeopleField
+            hint="You can choose people of the chat that belongs to this meeting. Who is taken off can no longer join."
+            people={candidates.map((person) => ({
+              id: person.userId,
+              name: labels.get(person.userId) ?? 'Member',
+              title: person.active === false ? 'Not in the chat any more' : undefined,
+              fixed: person.active === false && !chosen.includes(person.userId) ? 'Not in the chat any more' : undefined,
+            }))}
+            value={chosen}
+            onChange={setChosen}
+            disabled={busy}
+            state={!memberResult ? 'loading' : memberResult.failed ? 'failed' : 'ready'}
+            onRetry={() => setMemberRetry((retry) => retry + 1)}
+          />
           <CapacityNote invitees={chosen.length} capacity={current?.capacity ?? meeting?.capacity} />
         </>}
         {valid && kind === 'transfer' && <>
-          <p>The new organizer will manage the meeting and its future dates. Current session host controls are separate.</p>
-          <label>New organizer
-            <WorkspaceSelect aria-label="New organizer" value={recipient} disabled={busy} onValueChange={setRecipient}>
-              <SelectOption value="">Choose a member</SelectOption>
+          <p>This person then plans and changes the meeting and all its future dates. You stay invited.</p>
+          <Field>
+            <FieldLabel htmlFor={formId + '-person'}>New organizer</FieldLabel>
+            <WorkspaceSelect id={formId + '-person'} value={recipient} disabled={busy} onValueChange={setRecipient}>
+              <SelectOption value="">Choose a person</SelectOption>
               {members.map((person) => <SelectOption key={person.userId} value={person.userId}>{labels.get(person.userId)}</SelectOption>)}
             </WorkspaceSelect>
-          </label>
-          {recipient && <p className="meeting-meta">Transfer ownership to {labels.get(recipient)}?</p>}
+          </Field>
+          {!memberResult && <p role="status">Loading the people…</p>}
+          {memberResult?.failed && <Alert className="meeting-load-message"><AlertDescription>The people could not be loaded.</AlertDescription><Button type="button" variant="outline" onClick={() => setMemberRetry((retry) => retry + 1)}>Try again</Button></Alert>}
         </>}
-        {valid && kind === 'takeover' && <p>Take over <strong>{meeting?.title}</strong>? You will become its organizer and manage its future meeting dates and invitations.</p>}
-        {valid && kind === 'seriesRsvp' && <>
-          <p>Set your response for the series. Answers already saved for individual dates take precedence.</p>
-          <fieldset><legend>Series response</legend>
-            {responses.map((r) => <label key={r} className="check-field"><input type="radio" name="series-response" value={r} checked={response === r} onChange={() => setResponse(r)} />{responseLabels[r]}</label>)}
-          </fieldset>
-        </>}
-        {valid && kind === 'cancelDate' && current && <p>Cancel only {occurrenceLabel(current, zone)}? Other dates remain scheduled.</p>}
-        {valid && kind === 'cancelSeries' && <p>Cancel {eligible.length} remaining {eligible.length === 1 ? 'date' : 'dates'}? Completed meetings stay in history.</p>}
-        {useMembers && !memberResult && <p role="status">Loading conversation members…</p>}
-        {useMembers && memberResult?.failed && <div role="alert">Conversation members could not be loaded. <Button type="button" variant="outline" onClick={() => setMemberRetry((retry) => retry + 1)}>Retry</Button></div>}
-        <ProblemNotice problem={problem} onRefresh={() => void load()} />
-        <div className="meeting-actions">
-          <Button type="button" className="button button-secondary" onClick={onClose} disabled={busy}>Back</Button>
-          <Button type="submit" className="button button-primary" disabled={!ready || busy}>{kind === 'transfer' ? 'Confirm transfer' : kind === 'takeover' ? 'Confirm takeover' : kind === 'roster' ? 'Save invitees' : kind === 'seriesRsvp' ? 'Save series response' : 'Confirm cancellation'}</Button>
-        </div>
-      </form>
+        {valid && kind === 'takeover' && <p>The organizer has no access any more. You become the organizer and can change the meeting and its future dates.</p>}
+        {valid && kind === 'seriesRsvp' && <FieldSet className="meeting-fieldset">
+          <FieldLegend variant="label">Will you go?</FieldLegend>
+          <FieldGroup className="meeting-kind-options">
+            {responses.map((r) => <FieldLabel key={r} className="meeting-kind-choice"><Input type="radio" name="series-response" value={r} disabled={busy} checked={response === r} onChange={() => setResponse(r)} />{responseLabels[r]}</FieldLabel>)}
+          </FieldGroup>
+          <FieldDescription>A date that you answered on its own keeps that answer.</FieldDescription>
+        </FieldSet>}
+        {valid && kind === 'cancelDate' && <p>Only this date is cancelled. The other dates stay. Everybody who is invited is told.</p>}
+        {valid && kind === 'cancelSeries' && <p>{allDates ? `${eligible.length} ${eligible.length === 1 ? 'date is' : 'dates are'} cancelled. ` : ''}Everybody who is invited is told. {allDates ? 'Dates that are over stay in Past.' : 'You cannot undo this.'}</p>}
+      </FieldGroup>
     </ConnectModal>
   );
 }
 
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+/** Only when it matters: the present number of seats is no question for five people. */
 function CapacityNote({ invitees, capacity }: { invitees: number; capacity?: number }) {
-  return <>
-    <FieldDescription>{invitees} of 100 invitees selected. {capacity ? `The room has ${capacity} ${capacity === 1 ? 'seat' : 'seats'}, shared by members, guests and the host.` : 'The room has a separate live participant limit.'}</FieldDescription>
-    {!!capacity && invitees + 1 > capacity && <Alert><AlertDescription>There are more invitees than room seats. Some attendees may have to wait until a seat opens.</AlertDescription></Alert>}
-  </>;
+  if (!capacity || invitees + 1 <= capacity) return null;
+  return <Alert role="status"><AlertDescription>{`${invitees} ${invitees === 1 ? 'person is' : 'people are'} invited, but the meeting has ${capacity} ${capacity === 1 ? 'seat' : 'seats'}. Some may have to wait until a seat is free.`}</AlertDescription></Alert>;
 }
 
-/** Time, zone, duration, repeat and reminder fields shared by schedule and edit. */
-function MeetingTimeFields({
-  form,
-  set,
-  zone,
-  repeat,
-  disabled,
-  repeatPreview,
-}: {
+/** The words under a field that say what is wrong. The field points to them, so that a screen reader reads both. */
+function FieldProblem({ id, text }: { id: string; text?: string }) {
+  return text ? <p id={id} className="meeting-field-error">{text}</p> : null;
+}
+/** `aria-invalid` and the way to the words of FieldProblem. */
+const wrong = (id: string, text?: string) => (text ? { 'aria-invalid': true, 'aria-describedby': id } : {});
+
+type FormPart = {
   form: MeetingForm;
   set: (patch: Partial<MeetingForm>) => void;
   zone: string;
-  repeat: boolean;
   disabled?: boolean;
-  repeatPreview?: string;
-}) {
+  issues?: MeetingFormIssues;
+};
+
+/** Date, start, length and repeating: shared by a new meeting and an old one. */
+function MeetingTimeFields({ form, set, zone, repeat, disabled, repeatPreview, issues = {} }: FormPart & { repeat: boolean; repeatPreview?: string }) {
   const id = useId();
+  const [otherLength, setOtherLength] = useState(false);
   const preview = useMemo(
     () => (form.kind === 'instant' ? null : resolveWallTime(`${form.date}T${form.time}`, form.timeZone)),
     [form.kind, form.date, form.time, form.timeZone],
   );
+  const typed = otherLength || !MEETING_LENGTHS.some((minutes) => String(minutes) === String(form.durationMinutes));
   const recurrencePreview = repeat ? (repeatPreview ?? meetingRecurrencePreview(form)) : '';
+  const note = preview ? resolutionNote(`${form.date}T${form.time}`, form.timeZone, preview.resolution) : '';
   return (
     <>
-      {form.kind !== 'instant' && (
-        <>
-          <FieldGroup className="meeting-date-time">
+      <FieldGroup className="meeting-when-fields">
+        {form.kind !== 'instant' && (
+          <>
             <Field>
               <FieldLabel htmlFor={id + '-date'}>Date</FieldLabel>
-              <Input id={id + '-date'} type="date" disabled={disabled} value={form.date} onChange={(e) => set({ date: e.target.value })} />
+              <Input id={id + '-date'} data-field="when" type="date" disabled={disabled} value={form.date} {...wrong(id + '-when', issues.when)} onChange={(e) => set({ date: e.target.value })} />
             </Field>
             <Field>
-              <FieldLabel htmlFor={id + '-time'}>Time</FieldLabel>
-              <Input id={id + '-time'} type="time" disabled={disabled} value={form.time} onChange={(e) => set({ time: e.target.value })} />
+              <FieldLabel htmlFor={id + '-time'}>Start</FieldLabel>
+              <Input id={id + '-time'} type="time" disabled={disabled} value={form.time} {...wrong(id + '-when', issues.when)} onChange={(e) => set({ time: e.target.value })} />
             </Field>
-          </FieldGroup>
-        </>
-      )}
-      <FieldGroup className="meeting-time-options">
-        <Field className="meeting-time-zone">
-          <FieldLabel htmlFor={id + '-zone'}>Time zone</FieldLabel>
-          <Input id={id + '-zone'} disabled={disabled} value={form.timeZone} onChange={(e) => set({ timeZone: e.target.value.trim() })} />
-        </Field>
+          </>
+        )}
         <Field>
-          <FieldLabel htmlFor={id + '-duration'}>Duration (minutes)</FieldLabel>
-          <Input id={id + '-duration'} inputMode="numeric" disabled={disabled} value={form.durationMinutes} onChange={(e) => set({ durationMinutes: e.target.value })} />
+          <FieldLabel htmlFor={id + '-length'}>Length</FieldLabel>
+          <WorkspaceSelect
+            id={id + '-length'}
+            disabled={disabled}
+            value={typed ? 'other' : String(form.durationMinutes)}
+            onValueChange={(value) => {
+              setOtherLength(value === 'other');
+              if (value !== 'other') set({ durationMinutes: Number(value) });
+            }}
+          >
+            {MEETING_LENGTHS.map((minutes) => <SelectOption key={minutes} value={String(minutes)}>{lengthLabel(minutes)}</SelectOption>)}
+            <SelectOption value="other">Other length</SelectOption>
+          </WorkspaceSelect>
         </Field>
-        {form.kind !== 'instant' && (
+        {typed && (
           <Field>
-            <FieldLabel htmlFor={id + '-reminder'}>Reminder</FieldLabel>
-            <WorkspaceSelect id={id + '-reminder'} disabled={disabled} value={form.reminderMinutes} onValueChange={(value) => set({ reminderMinutes: Number(value) })}>
-              {MEETING_REMINDER_CHOICES.map((minutes) => (
-                <SelectOption key={minutes} value={minutes}>{reminderLabel(minutes)}</SelectOption>
-              ))}
-            </WorkspaceSelect>
+            <FieldLabel htmlFor={id + '-duration'}>Duration (minutes)</FieldLabel>
+            <Input id={id + '-duration'} data-field="length" inputMode="numeric" disabled={disabled} value={form.durationMinutes} {...wrong(id + '-length-problem', issues.length)} onChange={(e) => set({ durationMinutes: e.target.value })} />
           </Field>
         )}
       </FieldGroup>
-      {preview && (
-        <FieldDescription role="status">
-          {resolutionNote(`${form.date}T${form.time}`, form.timeZone, preview.resolution) ||
-            `Starts ${wallTimeIn(preview.ms, zone).replace('T', ' ')} your time (${zone}).`}
+      <FieldProblem id={id + '-when'} text={issues.when} />
+      <FieldProblem id={id + '-length-problem'} text={issues.length} />
+      {preview && !issues.when && (
+        <FieldDescription role="status" className="meeting-when-line">
+          {note || whenLabel(preview.ms, endOf(preview.ms, form.durationMinutes), zone, form.timeZone)}
         </FieldDescription>
       )}
       {repeat && (
@@ -805,19 +687,19 @@ function MeetingTimeFields({
           <FieldLegend variant="label">Repeat options</FieldLegend>
           <FieldGroup className="meeting-repeat-options">
             <Field>
-              <FieldLabel htmlFor={id + '-frequency'}>Frequency</FieldLabel>
+              <FieldLabel htmlFor={id + '-frequency'}>How often</FieldLabel>
               <WorkspaceSelect id={id + '-frequency'} disabled={disabled} value={form.frequency} onValueChange={(value) => set({ frequency: value as MeetingForm['frequency'], byDay: [] })}>
-                <SelectOption value="daily">Daily</SelectOption>
-                <SelectOption value="weekly">Weekly</SelectOption>
-                <SelectOption value="monthly">Monthly</SelectOption>
+                <SelectOption value="daily">Every day</SelectOption>
+                <SelectOption value="weekly">Every week</SelectOption>
+                <SelectOption value="monthly">Every month</SelectOption>
               </WorkspaceSelect>
             </Field>
             <Field>
-              <FieldLabel htmlFor={id + '-interval'}>Repeat interval</FieldLabel>
-              <Input id={id + '-interval'} inputMode="numeric" disabled={disabled} value={form.interval} onChange={(e) => set({ interval: e.target.value })} />
+              <FieldLabel htmlFor={id + '-interval'}>{{ daily: 'Every how many days', weekly: 'Every how many weeks', monthly: 'Every how many months' }[form.frequency]}</FieldLabel>
+              <Input id={id + '-interval'} data-field="repeat" inputMode="numeric" disabled={disabled} value={form.interval} {...wrong(id + '-repeat', issues.repeat)} onChange={(e) => set({ interval: e.target.value })} />
             </Field>
             <Field>
-              <FieldLabel htmlFor={id + '-end'}>Series ends</FieldLabel>
+              <FieldLabel htmlFor={id + '-end'}>Ends</FieldLabel>
               <WorkspaceSelect id={id + '-end'} value={form.end} disabled={disabled} onValueChange={(value) => set({ end: value as MeetingForm['end'], until: form.until || form.date })}>
                 <SelectOption value="count">After a number of meetings</SelectOption>
                 <SelectOption value="until">On a date</SelectOption>
@@ -826,14 +708,13 @@ function MeetingTimeFields({
             <Field>
               {form.end === 'count' ? <>
                 <FieldLabel htmlFor={id + '-count'}>Number of meetings</FieldLabel>
-                <Input id={id + '-count'} inputMode="numeric" disabled={disabled} value={form.count} onChange={(e) => set({ count: e.target.value })} />
+                <Input id={id + '-count'} data-field="repeatEnd" inputMode="numeric" disabled={disabled} value={form.count} {...wrong(id + '-repeat-end', issues.repeatEnd)} onChange={(e) => set({ count: e.target.value })} />
               </> : <>
-                <FieldLabel htmlFor={id + '-until'}>Until</FieldLabel>
-                <Input id={id + '-until'} type="date" min={form.date} disabled={disabled} value={form.until} onChange={(e) => set({ until: e.target.value })} />
+                <FieldLabel htmlFor={id + '-until'}>Last date</FieldLabel>
+                <Input id={id + '-until'} data-field="repeatEnd" type="date" min={form.date} disabled={disabled} value={form.until} {...wrong(id + '-repeat-end', issues.repeatEnd)} onChange={(e) => set({ until: e.target.value })} />
               </>}
             </Field>
           </FieldGroup>
-          {!!recurrencePreview && <FieldDescription role="status">{recurrencePreview}</FieldDescription>}
           {form.frequency === 'weekly' && (
             <FieldSet className="meeting-fieldset">
               <FieldLegend variant="label">Weekdays</FieldLegend>
@@ -851,12 +732,42 @@ function MeetingTimeFields({
                   </Field>
                 ))}
               </FieldGroup>
-              <FieldDescription>Leave weekdays empty to repeat on the first meeting’s weekday.</FieldDescription>
+              <FieldDescription>Choose none to repeat on the weekday of the first meeting.</FieldDescription>
             </FieldSet>
           )}
+          <FieldProblem id={id + '-repeat'} text={issues.repeat} />
+          <FieldProblem id={id + '-repeat-end'} text={issues.repeatEnd} />
+          {!!recurrencePreview && !issues.repeat && !issues.repeatEnd && <FieldDescription role="status">{recurrencePreview}</FieldDescription>}
         </FieldSet>
       )}
     </>
+  );
+}
+
+/** Reminder and time zone: most people never change them. */
+function MeetingExtraFields({ form, set, disabled, issues = {} }: Omit<FormPart, 'zone'>) {
+  const id = useId();
+  const zones = useMemo(() => timeZoneChoices(form.timeZone), [form.timeZone]);
+  return (
+    <FieldGroup className="meeting-extra-fields">
+      {form.kind !== 'instant' && (
+        <Field>
+          <FieldLabel htmlFor={id + '-reminder'}>Reminder</FieldLabel>
+          <WorkspaceSelect id={id + '-reminder'} disabled={disabled} value={form.reminderMinutes} onValueChange={(value) => set({ reminderMinutes: Number(value) })}>
+            {MEETING_REMINDER_CHOICES.map((minutes) => (
+              <SelectOption key={minutes} value={minutes}>{reminderLabel(minutes)}</SelectOption>
+            ))}
+          </WorkspaceSelect>
+        </Field>
+      )}
+      <Field>
+        <FieldLabel htmlFor={id + '-zone'}>Time zone</FieldLabel>
+        <select id={id + '-zone'} data-field="zone" className="meeting-zone-select" disabled={disabled} value={form.timeZone} {...wrong(id + '-zone-problem', issues.zone)} onChange={(e) => set({ timeZone: e.target.value })}>
+          {zones.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        <FieldProblem id={id + '-zone-problem'} text={issues.zone} />
+      </Field>
+    </FieldGroup>
   );
 }
 
@@ -900,11 +811,19 @@ export function EditMeetingDialog({
     void load();
   }, [load]);
   const set = (patch: Partial<MeetingForm>) => setForm((f) => (f ? { ...f, ...patch } : f));
+  const formId = useId();
+  const [tried, setTried] = useState(0);
+  const issues: MeetingFormIssues = form ? scheduleIssues(form, { past: true }) : {};
+  const shown = tried ? issues : {};
+  const wanted = useRef<string | undefined>(undefined);
+  wanted.current = FIELD_ORDER.find((field) => issues[field]);
+  useEffect(() => {
+    if (tried) document.getElementById(formId)?.querySelector<HTMLElement>(`[data-field="${wanted.current}"]`)?.focus();
+  }, [tried, formId]);
   async function submit() {
     if (!meeting || !initial || !form) return;
-    const issue = meetingFormProblem(form);
-    if (issue) {
-      setProblem({ text: issue, refresh: false });
+    if (FIELD_ORDER.some((field) => issues[field])) {
+      setTried((times) => times + 1);
       return;
     }
     setBusy(true);
@@ -920,36 +839,51 @@ export function EditMeetingDialog({
   }
   const scope = meeting ? editScopeNote(meeting, now()) : '';
   return (
-    <Modal open onClose={onClose} title={meeting?.kind === 'recurring' ? 'Edit series' : 'Edit meeting'} description="Invitees see the change in their calendar.">
-      <form
-        className="meeting-form"
+    <ConnectModal
+      wide
+      title={meeting?.kind === 'recurring' ? 'Edit series' : 'Edit meeting'}
+      description="Everybody who is invited sees the change."
+      onClose={() => { if (!busy) onClose(); }}
+      footer={
+        <div className="connect-modal-actions">
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="submit" form={formId} variant="default" disabled={busy || !form}>{busy ? 'Saving…' : 'Save changes'}</Button>
+        </div>
+      }
+    >
+      <FieldGroup
+        as="form"
+        id={formId}
+        noValidate
+        className="meeting-schedule-form"
+        aria-busy={busy}
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
         }}
       >
-        {scope && (
-          <p className="timezone-note" role="note">
-            {scope}
-          </p>
-        )}
+        <ProblemNotice problem={problem} onRefresh={() => void load()} />
+        {!form && !problem && <p role="status">Loading the meeting…</p>}
+        {scope && <p className="timezone-note" role="note">{scope}</p>}
         {form && (
           <>
-            <label>
-              Title
-              <input value={form.title} onChange={(e) => set({ title: e.target.value })} />
-            </label>
-            <label>Description<Textarea rows={3} disabled={busy} value={form.description} onChange={(e) => set({ description: e.target.value })} /></label>
-            <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === 'recurring'} disabled={busy}
+            <Field>
+              <FieldLabel htmlFor={formId + '-title'}>Title</FieldLabel>
+              <Input id={formId + '-title'} data-field="title" disabled={busy} value={form.title} {...wrong(formId + '-title-problem', shown.title)} onChange={(e) => set({ title: e.target.value })} />
+              <FieldProblem id={formId + '-title-problem'} text={shown.title} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={formId + '-description'}>Description</FieldLabel>
+              <Textarea id={formId + '-description'} data-field="description" rows={3} disabled={busy} value={form.description} {...wrong(formId + '-description-problem', shown.description)} onChange={(e) => set({ description: e.target.value })} />
+              <FieldProblem id={formId + '-description-problem'} text={shown.description} />
+            </Field>
+            <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === 'recurring'} disabled={busy} issues={shown}
               repeatPreview={meeting && initial ? editRecurrencePreview(meeting, initial, form, now()) : undefined} />
+            <MeetingExtraFields form={form} set={set} disabled={busy} issues={shown} />
           </>
         )}
-        <ProblemNotice problem={problem} onRefresh={() => void load()} />
-        <Button type="submit" className="button button-primary" disabled={busy || !form}>
-          Save
-        </Button>
-      </form>
-    </Modal>
+      </FieldGroup>
+    </ConnectModal>
   );
 }
 
@@ -970,6 +904,7 @@ export function MoveOccurrenceDialog({
   const [duration, setDuration] = useState(String(Math.round((Date.parse(occurrence.endAt) - Date.parse(occurrence.startAt)) / 60000)));
   const [problem, setProblem] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
+  const formId = useId();
   const preview = resolveWallTime(`${date}T${time}`, occurrence.timeZone);
   async function submit() {
     const issue = !preview ? 'Choose a valid date and time.' : meetingDurationProblem(duration);
@@ -992,37 +927,51 @@ export function MoveOccurrenceDialog({
     }
   }
   return (
-    <Modal open onClose={onClose} title="Move this meeting" description={`Only this meeting moves. Time in ${occurrence.timeZone}.`}>
-      <form
-        className="meeting-form"
+    <ConnectModal
+      title="Move this meeting"
+      description={occurrence.recurring ? 'Only this date moves. The other dates stay.' : 'Everybody who is invited sees the new time.'}
+      onClose={() => { if (!busy) onClose(); }}
+      footer={
+        <div className="connect-modal-actions">
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="submit" form={formId} variant="default" disabled={busy}>{busy ? 'Moving…' : 'Move meeting'}</Button>
+        </div>
+      }
+    >
+      <FieldGroup
+        as="form"
+        id={formId}
+        noValidate
+        className="meeting-schedule-form"
+        aria-busy={busy}
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
         }}
       >
-        <label>
-          Date
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        </label>
-        <label>
-          Time
-          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-        </label>
-        <label>
-          Duration (minutes)
-          <input inputMode="numeric" value={duration} onChange={(e) => setDuration(e.target.value)} />
-        </label>
+        <ProblemNotice problem={problem} onRefresh={onSaved} />
+        <FieldGroup className="meeting-when-fields">
+          <Field>
+            <FieldLabel htmlFor={formId + '-date'}>Date</FieldLabel>
+            <Input id={formId + '-date'} type="date" disabled={busy} value={date} onChange={(e) => setDate(e.target.value)} />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={formId + '-time'}>Start</FieldLabel>
+            <Input id={formId + '-time'} type="time" disabled={busy} value={time} onChange={(e) => setTime(e.target.value)} />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={formId + '-duration'}>Duration (minutes)</FieldLabel>
+            <Input id={formId + '-duration'} inputMode="numeric" disabled={busy} value={duration} onChange={(e) => setDuration(e.target.value)} />
+          </Field>
+        </FieldGroup>
+        <FieldDescription>Times are in {timeZoneLabel(occurrence.timeZone)}.</FieldDescription>
         {preview && preview.resolution !== 'exact' && (
           <p className="timezone-note" role="status">
             {resolutionNote(`${date}T${time}`, occurrence.timeZone, preview.resolution)}
           </p>
         )}
-        <ProblemNotice problem={problem} onRefresh={onSaved} />
-        <Button type="submit" className="button button-primary" disabled={busy}>
-          Move
-        </Button>
-      </form>
-    </Modal>
+      </FieldGroup>
+    </ConnectModal>
   );
 }
 
@@ -1053,7 +1002,8 @@ export function InviteDialog({
   const [destination, setDestination] = useState<'members' | 'guests'>('members');
   const [guestLinksOpened, setGuestLinksOpened] = useState(false);
   const formId = useId();
-  const memberResult = useRoomMembers(company, conversationId, '');
+  const [memberRetry, setMemberRetry] = useState(0);
+  const memberResult = useRoomMembers(company, conversationId, '', memberRetry);
   const load = useCallback(async () => {
     setProblem(null);
     try {
@@ -1085,14 +1035,13 @@ export function InviteDialog({
     }
   }
   return (
-    <ConnectModal layer={layer} onClose={onClose} title="Invite people" description={meeting?.title || 'Add participants to this meeting.'}
+    <ConnectModal layer={layer} onClose={onClose} title="Invite people" description={meeting?.title || 'Meeting'}
       footer={
         <>
-          {destination === 'members' && <span className="connect-modal-selection" role="status">{chosen.length} selected</span>}
           <div className="connect-modal-actions">
             <Button variant="outline" onClick={onClose}>{destination === 'guests' ? 'Done' : 'Cancel'}</Button>
             {destination === 'members' && <Button type="submit" variant="default" form={formId} disabled={!meeting?.canManage || busy || chosen.length === 0 || plannedInvitees > 100}>
-              <UserPlus aria-hidden="true" data-icon="inline-start" />{busy ? 'Inviting…' : 'Invite'}
+              <UserPlus aria-hidden="true" data-icon="inline-start" />{busy ? 'Inviting…' : chosen.length > 1 ? `Invite ${chosen.length} people` : 'Invite'}
             </Button>}
           </div>
         </>
@@ -1100,29 +1049,33 @@ export function InviteDialog({
       <div className="meeting-invite-dialog">
         <ProblemNotice problem={problem} onRefresh={() => void load()} />
         {!meeting && !problem && <p role="status" className="connect-modal-hint">Loading invitation tools…</p>}
-        {meeting && !meeting.canManage && <p role="status" className="connect-modal-empty">Only the meeting organizer can invite people.</p>}
+        {meeting && !meeting.canManage && <p role="status" className="connect-modal-empty">Only the organizer of a planned meeting can invite people.</p>}
         {meeting?.canManage && <>
           <div className="connect-modal-options meeting-invite-switch" role="group" aria-label="Invitation method">
             <Button type="button" variant="ghost" aria-pressed={destination === 'members'} disabled={busy} onClick={() => setDestination('members')}>
-              <Users aria-hidden="true" /> Members
+              <Users aria-hidden="true" /> Colleagues
             </Button>
             <Button type="button" variant="ghost" aria-pressed={destination === 'guests'} disabled={busy} onClick={() => { setDestination('guests'); setGuestLinksOpened(true); }}>
               <Link2 aria-hidden="true" /> Guest link
             </Button>
           </div>
           <form id={formId} className="meeting-invite-form" hidden={destination !== 'members'} onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); void submit(); }}>
-            {!memberResult && <p role="status" className="connect-modal-hint">Loading conversation members…</p>}
-            {memberResult?.failed && <p role="alert" className="meeting-meta">Conversation members could not be loaded.</p>}
-            {memberResult && !memberResult.failed && (candidates.length > 0 ? (
-              <ConnectPeoplePicker heading="Conversation members" hint="Choose people from this meeting's conversation."
-                people={candidates.map((m) => ({ id: m.userId, name: candidateLabels.get(m.userId) ?? 'Member' }))}
-                selected={chosen} onPick={(id) => setChosen((current) => current.includes(id) || alreadyInvited + current.length < 100 ? toggleConnectMember(current, id) : current)}
-                disabled={busy} />
-            ) : <p className="connect-modal-empty" role="status">Everyone in this conversation is invited.</p>)}
-            <div className="meeting-invite-capacity"><CapacityNote invitees={plannedInvitees} capacity={meeting.occurrences.find((o) => o.id === occurrenceId)?.capacity ?? meeting.capacity} /></div>
+            {memberResult && !memberResult.failed && candidates.length === 0
+              ? <p className="connect-modal-empty" role="status">Everybody in the chat of this meeting is invited. To invite somebody else, add this person to the chat first.</p>
+              : <MeetingPeopleField
+                  hint="You can choose people of the chat that belongs to this meeting."
+                  people={candidates.map((m) => ({ id: m.userId, name: candidateLabels.get(m.userId) ?? 'Member' }))}
+                  value={chosen}
+                  onChange={setChosen}
+                  disabled={busy}
+                  most={Math.max(0, 100 - alreadyInvited)}
+                  state={!memberResult ? 'loading' : memberResult.failed ? 'failed' : 'ready'}
+                  onRetry={() => setMemberRetry((retry) => retry + 1)}
+                />}
+            <CapacityNote invitees={plannedInvitees} capacity={meeting.occurrences.find((o) => o.id === occurrenceId)?.capacity ?? meeting.capacity} />
           </form>
           {guestLinksOpened && <div hidden={destination !== 'guests'}>
-            <p className="connect-modal-hint meeting-guest-intro">Share a link with someone outside Workspace. They can request to join this meeting without an account.</p>
+            <p className="connect-modal-hint meeting-guest-intro">Send a link to somebody outside the company. They ask to join without an account, and you let them in.</p>
             <MeetingGuestsPanel company={company} meetingId={meetingId} occurrenceId={occurrenceId} canManage linksOnly />
           </div>}
         </>}
@@ -1283,6 +1236,7 @@ export function ScheduleMeetingDialog({
   onClose,
   onScheduled,
   capacity,
+  kind,
 }: {
   company: string;
   userId: string;
@@ -1292,9 +1246,11 @@ export function ScheduleMeetingDialog({
   onClose: () => void;
   onScheduled: (meeting: Meeting) => void;
   capacity?: number;
+  /** What the button said: Start now, or plan for later. A meeting that was not finished keeps its own. */
+  kind?: MeetingForm['kind'];
 }) {
   const draftKey = meetingDraftKey({ companyId: company, userId });
-  const [form, setForm] = useState<MeetingForm>(() => recallMeetingDraft(draftKey) ?? emptyMeetingForm(zone, date));
+  const [form, setForm] = useState<MeetingForm>(() => recallMeetingDraft(draftKey) ?? { ...emptyMeetingForm(zone, date), ...(kind ? { kind } : {}) });
   const [restored, setRestored] = useState(() => !!recallMeetingDraft(draftKey));
   const initial = useRef(form);
   const [roomList, setRoomList] = useState<{ rooms: MeetingRoom[]; failed: boolean }>();
@@ -1307,12 +1263,38 @@ export function ScheduleMeetingDialog({
   const [planned, setPlanned] = useState<Meeting | null>(null); // made, and its guest link is shown
   const formId = useId();
   const problemNotice = useRef<HTMLDivElement>(null);
+  const outsideNotice = useRef<HTMLDivElement>(null);
+  const [tried, setTried] = useState(0); // how often it was sent with something missing: the first wrong field gets the cursor
+  const [more, setMore] = useState(() => !!form.conversationId || !!form.description || form.callKind === 'audio' || form.timeZone !== zone);
+  const directory = useCompanyPeople(company);
   const set = (patch: Partial<MeetingForm>) => setForm((f) => ({ ...f, ...patch }));
   const rooms = meetingRoomLabels(roomList?.rooms ?? []);
   // Only a conversation that the person chose. Without one it follows from the people.
   const chosenRoom = form.conversationId !== found && rooms.has(form.conversationId) ? form.conversationId : '';
   const memberResult = useRoomMembers(company, chosenRoom, userId, memberRetry);
-  const labels = meetingPersonLabels(people.filter((person) => person.id !== userId && person.active !== false));
+  const colleagues = useMemo(() => {
+    const all = everybody(people, directory.people, userId);
+    const names = meetingPersonLabels(all.map((person) => ({ ...person, employeeId: person.employeeId || person.title })));
+    return all.map(({ id, name, title, employeeId }) => {
+      const label = names.get(id) ?? name;
+      // Two people with the same name: the job tells them apart, or the number when there is one
+      return { id, name, label, title: label === name ? title : [title, employeeId].filter(Boolean).join(', ') };
+    });
+  }, [people, directory.people, userId]);
+  const labels = new Map(colleagues.map(({ id, label }) => [id, label]));
+  const issues: MeetingFormIssues = {
+    ...scheduleIssues(form),
+    ...(!chosenRoom && !form.inviteeIds.length && !withGuests
+      ? { people: 'Choose at least one person, or let people outside the company join.' }
+      : {}),
+  };
+  const shown = tried ? issues : {};
+  const firstIssue = FIELD_ORDER.find((field) => issues[field]);
+  const wanted = useRef(firstIssue);
+  wanted.current = firstIssue;
+  useEffect(() => {
+    if (tried) document.getElementById(formId)?.querySelector<HTMLElement>(`[data-field="${wanted.current}"]`)?.focus();
+  }, [tried, formId]);
   const isMember = (id: string) => !!memberResult?.members.some((member) => member.userId === id);
   const outside = memberResult && !memberResult.failed ? form.inviteeIds.filter((id) => !isMember(id)) : [];
   const waiting = !!chosenRoom && (!memberResult || memberResult.failed);
@@ -1336,13 +1318,13 @@ export function ScheduleMeetingDialog({
   }, [problem]);
   async function submit() {
     if (busy) return;
-    if (outside.length || waiting) return;
-    const issue =
-      !chosenRoom && !form.inviteeIds.length && !withGuests
-        ? 'Choose at least one person, or let people outside the company join.'
-        : meetingScheduleProblem({ ...form, conversationId: chosenRoom || 'from-people' });
-    if (issue) {
-      setProblem(issue);
+    if (firstIssue) {
+      if (firstIssue === 'description' || firstIssue === 'zone') setMore(true);
+      setTried((times) => times + 1);
+      return;
+    }
+    if (outside.length || waiting) {
+      outsideNotice.current?.focus();
       return;
     }
     setBusy(true);
@@ -1394,7 +1376,7 @@ export function ScheduleMeetingDialog({
       >
         <NewGuestLink company={company} meetingId={planned.id} occurrenceId={first.id} title={planned.title} />
         {planned.kind === 'recurring' && (
-          <p className="meeting-meta">This link is for the first date only. For another date, use Get guest link on that date.</p>
+          <p className="meeting-meta">This link is for the first date only. For another date, press Guest link at that date.</p>
         )}
       </ConnectModal>
     );
@@ -1403,8 +1385,8 @@ export function ScheduleMeetingDialog({
     <ConnectModal
       key="form"
       wide
-      title="Schedule meeting"
-      description="Invitations and meeting changes are delivered in Connect."
+      title="New meeting"
+      description="Everybody you choose gets an invitation."
       onClose={() => {
         if (busy) return;
         if (restored || JSON.stringify(form) !== JSON.stringify(initial.current)) meetingRetryKey(draftKey, form, () => crypto.randomUUID());
@@ -1415,8 +1397,8 @@ export function ScheduleMeetingDialog({
           <DialogClose asChild>
             <Button type="button" variant="outline" disabled={busy}>Cancel</Button>
           </DialogClose>
-          <Button type="submit" form={formId} variant="default" disabled={busy || !!outside.length || waiting}>
-            {busy ? 'Saving…' : form.kind === 'instant' ? 'Start meeting' : 'Schedule'}
+          <Button type="submit" form={formId} variant="default" disabled={busy}>
+            {busy ? (form.kind === 'instant' ? 'Starting…' : 'Scheduling…') : form.kind === 'instant' ? 'Start meeting' : 'Schedule meeting'}
           </Button>
         </div>
       }
@@ -1424,6 +1406,7 @@ export function ScheduleMeetingDialog({
       <FieldGroup
         as="form"
         id={formId}
+        noValidate
         className="meeting-schedule-form"
         aria-busy={busy}
         onSubmit={(e) => {
@@ -1435,12 +1418,13 @@ export function ScheduleMeetingDialog({
           <AlertDescription>Your saved meeting draft has been restored.</AlertDescription>
           <Button type="button" variant="outline" disabled={busy} onClick={() => {
             forgetMeetingDraft(draftKey);
-            const fresh = emptyMeetingForm(zone, date);
+            const fresh = { ...emptyMeetingForm(zone, date), ...(kind ? { kind } : {}) };
             initial.current = fresh;
             setForm(fresh);
             setFound('');
             setRestored(false);
             setProblem('');
+            setTried(0);
           }}>Discard draft</Button>
         </Alert>}
         {problem && (
@@ -1448,39 +1432,48 @@ export function ScheduleMeetingDialog({
             <AlertDescription>{problem}</AlertDescription>
           </Alert>
         )}
-        <FieldGroup className="meeting-schedule-main">
-          <Field>
-            <FieldLabel htmlFor={formId + '-invite'}>People</FieldLabel>
-            <WorkspaceSelect
-              multiple
-              id={formId + '-invite'}
-              placeholder={withGuests ? 'Only guests from outside' : 'Choose people'}
-              aria-label="People"
-              disabled={busy}
-              value={form.inviteeIds}
-              onValueChange={(inviteeIds) => {
-                // Other people get another conversation, but not one that the person chose
-                const conversationId = chosenRoom;
-                setFound('');
-                set({ inviteeIds, conversationId });
-              }}
-            >
-              {[...labels].map(([id, name]) => (
-                <SelectOption key={id} value={id}>{name}</SelectOption>
-              ))}
-            </WorkspaceSelect>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor={formId + '-title'}>Title</FieldLabel>
-            <Input
-              id={formId + '-title'}
-              placeholder="e.g. Weekly project sync"
-              disabled={busy}
-              value={form.title}
-              onChange={(e) => set({ title: e.target.value })}
-            />
-          </Field>
-        </FieldGroup>
+        <Field>
+          <FieldLabel htmlFor={formId + '-title'}>Title</FieldLabel>
+          <Input
+            id={formId + '-title'}
+            data-field="title"
+            placeholder="For example, weekly project meeting"
+            disabled={busy}
+            value={form.title}
+            {...wrong(formId + '-title-problem', shown.title)}
+            onChange={(e) => set({ title: e.target.value })}
+          />
+          <FieldProblem id={formId + '-title-problem'} text={shown.title} />
+        </Field>
+        <MeetingPeopleField
+          people={colleagues}
+          value={form.inviteeIds}
+          disabled={busy}
+          state={directory.state}
+          onRetry={directory.retry}
+          error={shown.people}
+          onChange={(inviteeIds) => {
+            // Other people get another conversation, but not one that the person chose
+            const conversationId = chosenRoom;
+            setFound('');
+            set({ inviteeIds, conversationId });
+          }}
+        />
+        {(outside.length > 0 || memberResult?.failed || (chosenRoom && !memberResult)) && (
+          <Alert ref={outsideNotice} tabIndex={-1} className="meeting-load-message">
+            <AlertDescription>
+              {outside.length > 0
+                ? `Not in the chat “${rooms.get(chosenRoom)}”: ${outside.map((id) => labels.get(id) ?? 'a former colleague').join(', ')}.`
+                : memberResult?.failed ? 'The people of the chosen chat could not be loaded.' : 'Checking who is in the chosen chat…'}
+            </AlertDescription>
+            {outside.length > 0 && <>
+              <Button type="button" variant="outline" disabled={busy} onClick={() => set({ conversationId: '' })}>Use a chat with only these people</Button>
+              <Button type="button" variant="outline" disabled={busy} onClick={() => set({ inviteeIds: form.inviteeIds.filter(isMember) })}>Remove them from the meeting</Button>
+            </>}
+            {memberResult?.failed && <Button type="button" variant="outline" onClick={() => setMemberRetry((retry) => retry + 1)}>Try again</Button>}
+          </Alert>
+        )}
+        <CapacityNote invitees={form.inviteeIds.length} capacity={capacity} />
         <Field orientation="horizontal">
           <Checkbox id={formId + '-guests'} disabled={busy} checked={withGuests} onCheckedChange={(on) => setWithGuests(on === true)} aria-describedby={formId + '-guests-hint'} />
           <FieldContent>
@@ -1488,19 +1481,6 @@ export function ScheduleMeetingDialog({
             <FieldDescription id={formId + '-guests-hint'}>You get a link to send right after this. You let each guest in.</FieldDescription>
           </FieldContent>
         </Field>
-        <Field>
-          <FieldLabel htmlFor={formId + '-description'}>Description (optional)</FieldLabel>
-          <Textarea id={formId + '-description'} rows={2} disabled={busy} value={form.description} onChange={(e) => set({ description: e.target.value })} />
-        </Field>
-        {roomList?.failed && (
-          <Alert variant="destructive" className="meeting-load-message">
-            <AlertDescription>Conversations could not be loaded.</AlertDescription>
-            <Button type="button" variant="outline" onClick={() => {
-              setRoomList(undefined);
-              setRoomRetry((retry) => retry + 1);
-            }}>Retry</Button>
-          </Alert>
-        )}
         <FieldSet className="meeting-fieldset">
           <FieldLegend variant="label">When</FieldLegend>
           <FieldGroup className="meeting-kind-options">
@@ -1518,48 +1498,60 @@ export function ScheduleMeetingDialog({
             ))}
           </FieldGroup>
         </FieldSet>
-        <Field>
-          <FieldLabel htmlFor={formId + '-room-kind'}>Meeting type</FieldLabel>
-          <WorkspaceSelect id={formId + '-room-kind'} value={form.callKind} disabled={busy} onValueChange={(value) => set({ callKind: value as MeetingForm['callKind'] })}>
-            <SelectOption value="video">Video meeting</SelectOption>
-            <SelectOption value="audio">Voice meeting</SelectOption>
-          </WorkspaceSelect>
-        </Field>
-        <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === 'recurring'} disabled={busy} />
-        <Field>
-          <FieldLabel htmlFor={formId + '-room'}>Conversation <span className="text-muted-foreground">(optional)</span></FieldLabel>
-          <WorkspaceSelect
-            id={formId + '-room'}
-            aria-label="Conversation"
-            disabled={busy || !roomList}
-            value={chosenRoom}
-            onValueChange={(conversationId) => {
-              setFound('');
-              set({ conversationId });
-            }}
-          >
-            <SelectOption value="">{!roomList ? 'Loading conversations…' : withGuests && !form.inviteeIds.length ? 'Your own conversation for meetings with guests' : 'Conversation with only these people'}</SelectOption>
-            {(roomList?.rooms ?? []).map((room) => (
-              <SelectOption key={room.id} value={room.id}>
-                {rooms.get(room.id)}
-              </SelectOption>
-            ))}
-          </WorkspaceSelect>
-          <FieldDescription>If there is no conversation yet, it is made with the meeting. Guests never see it.</FieldDescription>
-        </Field>
-        {chosenRoom && !memberResult && <FieldDescription role="status">Loading conversation members…</FieldDescription>}
-        {memberResult?.failed && (
-          <Alert variant="destructive" className="meeting-load-message">
-            <AlertDescription>Conversation members could not be loaded.</AlertDescription>
-            <Button type="button" variant="outline" onClick={() => setMemberRetry((retry) => retry + 1)}>Retry</Button>
-          </Alert>
-        )}
-        {outside.length > 0 && <Alert>
-          <AlertDescription>Not in this conversation: {outside.map((id) => labels.get(id) ?? 'a former member').join(', ')}.</AlertDescription>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => set({ conversationId: '' })}>Use a conversation with only these people</Button>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => set({ inviteeIds: form.inviteeIds.filter(isMember) })}>Remove them from the meeting</Button>
-        </Alert>}
-        <CapacityNote invitees={form.inviteeIds.length} capacity={capacity} />
+        <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === 'recurring'} disabled={busy} issues={shown} />
+        <Collapsible open={more} onOpenChange={setMore} className="meeting-more">
+          <CollapsibleTrigger asChild>
+            <Button type="button" variant="ghost" className="meeting-options">
+              More options <ChevronDown aria-hidden="true" />
+            </Button>
+          </CollapsibleTrigger>
+          {!more && <FieldDescription>Description, video or voice, chat, reminder and time zone.</FieldDescription>}
+          <CollapsibleContent className="meeting-more-fields">
+            <Field>
+              <FieldLabel htmlFor={formId + '-description'}>Description</FieldLabel>
+              <Textarea id={formId + '-description'} data-field="description" rows={3} disabled={busy} value={form.description} {...wrong(formId + '-description-problem', shown.description)} onChange={(e) => set({ description: e.target.value })} />
+              <FieldProblem id={formId + '-description-problem'} text={shown.description} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={formId + '-room-kind'}>Meeting type</FieldLabel>
+              <WorkspaceSelect id={formId + '-room-kind'} value={form.callKind} disabled={busy} onValueChange={(value) => set({ callKind: value as MeetingForm['callKind'] })}>
+                <SelectOption value="video">Video meeting</SelectOption>
+                <SelectOption value="audio">Voice meeting</SelectOption>
+              </WorkspaceSelect>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={formId + '-room'}>Chat</FieldLabel>
+              <WorkspaceSelect
+                id={formId + '-room'}
+                disabled={busy || !roomList}
+                value={chosenRoom}
+                aria-describedby={formId + '-room-hint'}
+                onValueChange={(conversationId) => {
+                  setFound('');
+                  set({ conversationId });
+                }}
+              >
+                <SelectOption value="">{!roomList ? 'Loading chats…' : withGuests && !form.inviteeIds.length ? 'Your own chat for meetings with guests' : 'Chat with only these people'}</SelectOption>
+                {(roomList?.rooms ?? []).map((room) => (
+                  <SelectOption key={room.id} value={room.id}>
+                    {rooms.get(room.id)}
+                  </SelectOption>
+                ))}
+              </WorkspaceSelect>
+              <FieldDescription id={formId + '-room-hint'}>If there is no chat yet, it is made with the meeting. Guests never see it.</FieldDescription>
+            </Field>
+            {roomList?.failed && (
+              <Alert variant="destructive" className="meeting-load-message">
+                <AlertDescription>Your chats could not be loaded.</AlertDescription>
+                <Button type="button" variant="outline" onClick={() => {
+                  setRoomList(undefined);
+                  setRoomRetry((retry) => retry + 1);
+                }}>Try again</Button>
+              </Alert>
+            )}
+            <MeetingExtraFields form={form} set={set} disabled={busy} issues={shown} />
+          </CollapsibleContent>
+        </Collapsible>
       </FieldGroup>
     </ConnectModal>
   );

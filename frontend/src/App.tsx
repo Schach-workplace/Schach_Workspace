@@ -53,6 +53,7 @@ import {
   ShieldCheck,
   Target,
   UsersRound,
+  Video,
   Wallet,
   X,
   History,
@@ -97,6 +98,7 @@ import Organization, { roleNames } from './pages/Organization';
 import { InboxPage, SettingsPage } from './pages/InboxSettings';
 import FinancePage from './pages/Finance';
 import WorkRequestsPage from './pages/WorkRequests';
+import { MeetingsPage } from './pages/Meetings';
 
 const navigation = [
   { id: 'connect' as View, label: 'Connect', icon: UsersRound, group: 'workspace' },
@@ -105,6 +107,7 @@ const navigation = [
   { id: 'tasks' as View, label: 'All tasks', icon: ClipboardList, group: 'workspace' },
   { id: 'projects' as View, label: 'Projects', icon: FolderKanban, group: 'workspace' },
   { id: 'requests' as View, label: 'Requests', icon: ArrowRightLeft, group: 'workspace' },
+  { id: 'meetings' as View, label: 'Meetings', icon: Video, group: 'workspace' },
   { id: 'calendar' as View, label: 'Calendar', icon: CalendarDays, group: 'workspace' },
   { id: 'workload' as View, label: 'Workload', icon: Gauge, group: 'management' },
   { id: 'goals' as View, label: 'Goals', icon: Target, group: 'management' },
@@ -143,6 +146,10 @@ const headings: Record<View, { title: string; description: string }> = {
   requests: {
     title: 'Work requests',
     description: 'Ask another team for work and see when they will deliver it.',
+  },
+  meetings: {
+    title: 'Meetings',
+    description: 'Join, plan and look back at your meetings.',
   },
   calendar: {
     title: 'Calendar',
@@ -1202,6 +1209,7 @@ function WorkspaceApp() {
             <WorkRequestsPage key={`${data.company.id}:${data.readBasis ?? ''}`} onTask={openTask} />
           )}
           {view === 'calendar' && <CalendarPage onTask={openTask} />}
+          {view === 'meetings' && <MeetingsPage />}
           {view === 'workload' && <WorkloadPage onTask={openTask} />}
           {view === 'goals' && <GoalsPage onTask={openTask} />}
           {view === 'reports' && <ReportsPage onTask={openTask} />}

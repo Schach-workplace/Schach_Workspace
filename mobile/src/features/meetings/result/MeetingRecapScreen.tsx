@@ -43,6 +43,7 @@ import { RecapWordsSheet } from "./RecapWordsSheet";
 import { canWriteRecap, endedWords, noRecapText, recapNotice, recapSecond, recapTitle, stepSecond, todayIn } from "./recapWords";
 import { useMeetingFiles } from "./useMeetingFiles";
 import { useRecap, type RecapState } from "./useRecap";
+import { useMeetingNames } from "../useCompanyPeople";
 
 const PAGE = "/meeting/recap";
 const PARTS = ["First part", "Second part", "Third part", "Fourth part"];
@@ -157,7 +158,8 @@ function OfCall({ call, title, subtitle, conversationId, occurrenceId, parts }: 
   });
 
   const { recap, sources, status } = state;
-  const name = (id: string) => work?.people.find((one) => one.id === id)?.name ?? "Company member";
+  const nameOf = useMeetingNames();
+  const name = (id: string) => nameOf(id) ?? "Company member";
   const others = state.recaps.filter(({ id }) => id !== recap?.id);
   const canWrite = canWriteRecap(sources);
   const played = files.recordings.find((one) => one.id === playing && one.canPlay);

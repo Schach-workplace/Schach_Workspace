@@ -25,6 +25,7 @@ import {
 import { useWorkspace } from '../store';
 import { CompanyCallRecordings } from '../communication/CallRecordings';
 import { MeetingJoinDialog } from '../communication/MeetingJoinDialog';
+import { timeZoneLabel } from '../communication/meetingForm';
 import type { MeetingOccurrence } from '../../../shared/communication/meetings';
 import type { Task } from '../types';
 import {
@@ -231,17 +232,17 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
           />
           Open work only
         </Label>
-        <span className="timezone-note">Deadlines in {calendarZone}</span>
+        <span className="timezone-note">Deadlines in {timeZoneLabel(calendarZone)}</span>
         {!demo && (
           <>
-            <span className="timezone-note">Meetings in {meetingZone}</span>
+            <span className="timezone-note">Meetings in {timeZoneLabel(meetingZone)}</span>
             <Button
               variant="secondary"
               size="workspace"
               className="button button-secondary"
               onClick={() => setScheduling(true)}
             >
-              Schedule meeting
+              New meeting
             </Button>
           </>
         )}

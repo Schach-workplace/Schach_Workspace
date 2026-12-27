@@ -19,7 +19,7 @@
     "app": ["mobile/src/features/calls/parts/CallControls.tsx", "mobile/src/features/calls/sheets/SoundSheet.tsx", "mobile/src/features/calls/one/CallBlockedScreen.tsx", "mobile/src/features/meetings/before/JoinMeetingScreen.tsx"]
   },
   "move-a-call-to-this-device": {
-    "web": ["frontend/src/communication/Calls.tsx", "frontend/src/communication/MeetingScheduler.tsx", "frontend/src/communication/MeetingPrejoin.tsx"],
+    "web": ["frontend/src/communication/Calls.tsx", "frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/MeetingPrejoin.tsx"],
     "app": ["mobile/src/features/calls/start/RunningCallLine.tsx", "mobile/src/features/meetings/MeetingDetailScreen.tsx", "mobile/src/features/meetings/before/JoinMeetingScreen.tsx"]
   },
   "open-a-page-without-access": {
@@ -31,7 +31,7 @@
     "app": ["mobile/src/features/tasks/EditTaskScreen.tsx", "mobile/src/features/shell/LeaveForm.tsx", "mobile/src/features/shell/keepForm.ts"]
   },
   "fix-a-guest-link": {
-    "web": ["frontend/src/communication/MeetingScheduler.tsx", "frontend/src/communication/MeetingGuestLink.tsx", "frontend/src/communication/GuestAnswers.ts"],
+    "web": ["frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/MeetingGuestLink.tsx", "frontend/src/communication/GuestAnswers.ts"],
     "app": ["mobile/src/features/meetings/MeetingDetailScreen.tsx", "mobile/src/features/guests/HostLinkSheet.tsx"]
   }
 }

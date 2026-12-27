@@ -55,7 +55,7 @@ export const callsHelp: readonly HelpArticle[] = [
         "Open **Connect** and open the group chat.",
         "Press **Voice call** or **Video call** at the top. The people of the group are called.",
         "Press **People** in the call to see who is there.",
-        "Press **Leave call** to go. The others can go on talking.",
+        "Press **Leave** to go. The others can go on talking.",
       ],
     },
     app: {
@@ -123,11 +123,11 @@ export const callsHelp: readonly HelpArticle[] = [
       where: ["Connect", "Voice call"],
       open: "connect",
       steps: [
-        "Press **Microphone** at the bottom of the call to mute yourself. Press it again to talk.",
-        "Press **Camera** to show or hide your picture. In a voice call press **Video** first.",
-        "Press **Settings** to choose another **Microphone**, **Camera** or **Speaker**.",
-        "Press **Chat** to write, **People** to see who is there, and **More** for private notes.",
-        "Press **Leave call** or **End call** to go.",
+        "Press **Mic on** at the bottom of the call to mute yourself. It then says **Mic off**. Press it again to talk.",
+        "Press **Video on** or **Video off** to hide or show your picture. In a voice call press **Video** first.",
+        "Press **Settings** to choose another **Microphone**, **Camera** or **Speaker**. On a phone it is under **More**, **Sound and camera**.",
+        "Press **Chat** to write, **People** to see who is there, and **More** for **My notes** and other tools.",
+        "Press the red button **Leave** or **End call** to go.",
       ],
     },
     app: {
@@ -164,7 +164,7 @@ export const callsHelp: readonly HelpArticle[] = [
       steps: [
         "In a group video call press **Pin** on the picture of the person or on the shared screen.",
         "Press **Unpin** to go back.",
-        "Press **Full screen** to use the whole display.",
+        "On a computer press **Full screen** to use the whole display.",
         "Press **Speaker view** for one large picture, or **Gallery view** for everybody.",
       ],
     },
@@ -255,7 +255,7 @@ export const callsHelp: readonly HelpArticle[] = [
         "Open **Connect** and open the group or channel.",
         "Press **Conversation actions** at the top, then **Call tools**.",
         "Press **Start huddle**. When a talk is running already, join it there.",
-        "Press **Leave call** to go. The others can stay.",
+        "Press **Leave** to go. The others can stay.",
       ],
     },
     app: {

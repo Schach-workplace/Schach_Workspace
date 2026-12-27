@@ -3,6 +3,7 @@
 // (realtime sockets, captures, remembered preferences) next to its call sites.
 import { clearAllBusinessAttempts } from "../business/attempts";
 import { clearAllDrafts } from "./drafts";
+import { clearCompanyPeople } from "./companyPeople";
 import { clearExportRetryKeys } from "./exportSelection";
 import { clearRoomInvitationCache } from "./membership";
 import { clearMeetingDrafts } from "./meetings";
@@ -39,6 +40,7 @@ export const sharedScopeStores = [
   "channel_files",
   "boards",
   "caption_display",
+  "company_people",
 ];
 
 // Drafts carry message bodies, history positions and checkpoints.
@@ -94,3 +96,5 @@ export {
   resetConnectScope,
   type ScopeResetReason,
 } from "./scopeReset";
+// Names and job titles of all colleagues, read for the meetings of one company.
+registerScopeReset("company_people", () => clearCompanyPeople());

@@ -22,6 +22,7 @@ import { MeetingFields } from "./MeetingFields";
 import { meetingIssues, previewIssues } from "./meetingFormCheck";
 import { problemWords } from "./meetingProblem";
 import { seatWords } from "./meetingWords";
+import { useMeetingNames } from "./useCompanyPeople";
 import { useFirstIssue } from "./useFirstIssue";
 import { deviceTimeZone } from "./useMeetingCalendar";
 import { useEditMeeting } from "./useMeetingForm";
@@ -33,6 +34,7 @@ export function EditMeetingScreen({ meetingId }: { meetingId: string }) {
   const { company, work } = w;
   const { strip } = useConnection();
   const say = useMessage();
+  const nameOf = useMeetingNames();
   const now = useClock(w.foreground).getTime();
   const [phoneZone] = useState(() => deviceTimeZone("UTC"));
   const [saved, setSaved] = useState(false);
@@ -100,7 +102,7 @@ export function EditMeetingScreen({ meetingId }: { meetingId: string }) {
   const people = [
     ...roster.members.map(({ userId }) => ({
       id: userId,
-      name: known(userId)?.name ?? edit.labels.get(userId) ?? "Member",
+      name: nameOf(userId) ?? edit.labels.get(userId) ?? "Member",
       detail: known(userId)?.title || undefined,
     })),
     // Somebody who left the chat can only be taken off

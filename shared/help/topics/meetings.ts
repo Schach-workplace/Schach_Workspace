@@ -2,6 +2,36 @@ import type { HelpArticle } from "../types";
 
 export const meetingsHelp: readonly HelpArticle[] = [
   {
+    id: "find-a-meeting",
+    topic: "meetings",
+    title: "Find a meeting, coming up or past",
+    summary: "See all your meetings in one list, with the time, the people and their answers.",
+    words: ["my meetings", "list", "search", "history", "old meeting", "who comes", "today", "details"],
+    web: {
+      where: ["Meetings"],
+      open: "meetings",
+      steps: [
+        "Open **Meetings** in the menu on the left.",
+        "Choose **Coming up** or **Past**.",
+        "Write a word in **Find a meeting** to search.",
+        "Press **Details** at a meeting to see the time, the people and who comes.",
+        "Press **Add to my calendar** there to save it in your own calendar.",
+      ],
+    },
+    app: {
+      where: ["More", "Meetings"],
+      open: "/meetings",
+      steps: [
+        "Open **More**, then **Meetings**.",
+        "Choose **Coming up** or **Past**.",
+        "Tap the magnifier at the top to search.",
+        "Tap a meeting to see the time, the people and who comes.",
+      ],
+    },
+    tips: ["You see only meetings that you plan or are invited to.", "The meetings also stand in the Calendar, on their day."],
+    related: ["answer-a-meeting-invitation", "check-before-joining-a-meeting", "plan-a-meeting"],
+  },
+  {
     id: "plan-a-meeting",
     topic: "meetings",
     title: "Plan a meeting",
@@ -10,15 +40,15 @@ export const meetingsHelp: readonly HelpArticle[] = [
     words: ["schedule", "invite", "calendar", "appointment", "call", "guest", "new meeting"],
     who: "Everybody except viewers.",
     web: {
-      where: ["Calendar", "Schedule meeting"],
-      open: "calendar",
+      where: ["Meetings", "New meeting"],
+      open: "meetings",
       steps: [
-        "Open **Calendar** in the menu on the left and press **Schedule meeting**.",
-        "Choose the colleagues in **People**. Leave it empty when only guests come.",
+        "Open **Meetings** in the menu on the left and press **New meeting**.",
+        "Write a **Title**.",
+        "Choose the colleagues in **People**. You see everybody in the company and can choose several. Leave it empty when only guests come.",
         "Tick **People outside the company can join** when guests come.",
-        "Write a **Title**. Leave **Once** chosen for a single meeting.",
-        "Choose the **Date**, the **Time** and the **Duration (minutes)**.",
-        "Press **Schedule**. With guests you now see the link to send to them.",
+        "Leave **Once** chosen. Choose the **Date**, the **Start** and the **Length**.",
+        "Press **Schedule meeting**. With guests you now see the link to send to them.",
       ],
     },
     app: {
@@ -26,7 +56,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
       open: "/meetings",
       steps: [
         "Open **More**, then **Meetings**, and tap **New meeting**.",
-        "Choose the colleagues in **People**. For a meeting with guests only, leave it empty.",
+        "Choose the colleagues in **People**. You see everybody in the company and can choose several. For a meeting with guests only, leave it empty.",
         "Turn on **Guests can join** when people from outside come.",
         "Write the **Meeting title** and choose **One time**.",
         "Choose the **Day**, when it **Starts** and how long it **Lasts**.",
@@ -35,6 +65,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
     },
     tips: [
       "A meeting lasts from 5 minutes to one day. You can invite up to 100 people.",
+      "You can choose colleagues of every department.",
       "You can choose a meeting with sound only, a reminder and another time zone.",
       "Guests never see your chats. You let each guest in.",
       "Your text is kept when you leave the form before you are finished.",
@@ -56,14 +87,14 @@ export const meetingsHelp: readonly HelpArticle[] = [
     words: ["instant meeting", "quick meeting", "immediately", "right now"],
     who: "Everybody except viewers.",
     web: {
-      where: ["Calendar", "Schedule meeting", "Start now"],
-      open: "calendar",
+      where: ["Meetings", "Start now"],
+      open: "meetings",
       steps: [
-        "Open **Calendar** and press **Schedule meeting**.",
+        "Open **Meetings** in the menu on the left and press **Start now**.",
+        "Write a **Title**.",
         "Choose the **People**, and tick **People outside the company can join** when guests come.",
-        "Write a **Title** and choose **Start now**.",
         "Press **Start meeting**.",
-        "Check your camera and microphone, then join.",
+        "Check your camera and microphone, then press **Join now**.",
       ],
     },
     app: {
@@ -90,15 +121,15 @@ export const meetingsHelp: readonly HelpArticle[] = [
     words: ["recurring", "series", "weekly", "daily", "monthly", "every week", "regular"],
     who: "Everybody except viewers.",
     web: {
-      where: ["Calendar", "Schedule meeting", "Repeats"],
-      open: "calendar",
+      where: ["Meetings", "New meeting", "Repeats"],
+      open: "meetings",
       steps: [
-        "Open **Calendar** and press **Schedule meeting**.",
-        "Choose the people, write a **Title** and choose **Repeats**.",
-        "Choose the first **Date** and the **Time**.",
-        "Choose **Daily**, **Weekly** or **Monthly** in **Frequency**. For a weekly meeting choose the **Weekdays**.",
-        "Choose in **Series ends** when it stops.",
-        "Press **Schedule**.",
+        "Open **Meetings** in the menu on the left and press **New meeting**.",
+        "Write a **Title**, choose the **People** and choose **Repeats**.",
+        "Choose the first **Date**, the **Start** and the **Length**.",
+        "Choose **Every day**, **Every week** or **Every month** in **How often**. For a weekly meeting choose the **Weekdays**.",
+        "Choose in **Ends** when it stops.",
+        "Press **Schedule meeting**.",
       ],
     },
     app: {
@@ -127,13 +158,13 @@ export const meetingsHelp: readonly HelpArticle[] = [
     summary: "Answer an invitation with yes, maybe or no. You can change the answer later.",
     words: ["rsvp", "accept", "decline", "invitation", "going", "not going", "maybe", "attend"],
     web: {
-      where: ["Calendar", "Meeting options"],
-      open: "calendar",
+      where: ["Meetings"],
+      open: "meetings",
       steps: [
-        "Open **Calendar** and press the day of the meeting.",
-        "Press **Meeting options** at the meeting.",
-        "Choose **Going**, **Maybe** or **Not going**.",
-        "For all dates of a repeating meeting use **Respond to series**, then **Save series response**.",
+        "Open **Meetings** in the menu on the left.",
+        "Press **Yes**, **Maybe** or **No** at the meeting.",
+        "To change it later, press **Details** at the meeting and choose another answer.",
+        "For all dates of a repeating meeting press **Details**, **More** and **Answer for all dates**. Then press **Save answer**.",
       ],
     },
     app: {
@@ -160,13 +191,13 @@ export const meetingsHelp: readonly HelpArticle[] = [
     words: ["edit", "reschedule", "postpone", "delete meeting", "new time", "organizer", "hand over"],
     who: "Only the organizer, which is the person who planned the meeting.",
     web: {
-      where: ["Calendar", "Meeting options"],
-      open: "calendar",
+      where: ["Meetings", "Details"],
+      open: "meetings",
       steps: [
-        "Open **Calendar**, press the day and then **Meeting options** at the meeting.",
-        "Press **Edit meeting** or **Edit series**, change it and press **Save**.",
-        "To move one date of a series, press **Move this one**, choose the time and press **Move**.",
-        "To cancel, press **Cancel meeting**, **Cancel series** or **Cancel this one**, then **Confirm cancellation**.",
+        "Open **Meetings** in the menu on the left and press **Details** at the meeting.",
+        "Press **Edit meeting** or **Edit series**, change it and press **Save changes**.",
+        "To move one date of a series, press **More** and **Move this date**. Choose the time and press **Move meeting**.",
+        "To cancel, press **More** and then **Cancel meeting**, **Cancel this date** or **Cancel all dates**. Press the red button to confirm.",
       ],
     },
     app: {
@@ -182,7 +213,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
     tips: [
       "A cancelled meeting cannot be brought back. Plan a new one.",
       "A change of a series counts for the next dates. Past dates stay as they were.",
-      "Will somebody else lead it from now on? Use Transfer organizer on the website, or More and Give to another organizer in the app.",
+      "Will somebody else lead it from now on? Use More and then Give to another organizer.",
     ],
     problems: [
       { problem: "You do not see how to change the meeting.", answer: "Only the organizer can change it. Ask the organizer." },
@@ -198,12 +229,12 @@ export const meetingsHelp: readonly HelpArticle[] = [
     words: ["add people", "participants", "attendees", "invite", "remove invitation"],
     who: "Only the organizer of the meeting.",
     web: {
-      where: ["Calendar", "Meeting options", "Invite"],
-      open: "calendar",
+      where: ["Meetings", "Details", "Invite people"],
+      open: "meetings",
       steps: [
-        "Open **Calendar**, press the day and then **Meeting options** at the meeting.",
-        "Press **Invite**.",
-        "Choose the people in **Members**. For somebody from outside use **Guest link**.",
+        "Open **Meetings** in the menu on the left and press **Details** at the meeting.",
+        "Press **Invite people**.",
+        "Choose the people in **Colleagues**. For somebody from outside use **Guest link**.",
         "Press **Invite**.",
       ],
     },
@@ -218,11 +249,11 @@ export const meetingsHelp: readonly HelpArticle[] = [
       ],
     },
     tips: [
-      "In a running meeting: press People and then Invite people on the website. In the app tap More, then Invite.",
+      "In a running meeting: press More and then Invite people on the website. In the app tap More, then Invite.",
       "A meeting can have up to 100 invited people.",
     ],
     problems: [
-      { problem: "A colleague is not in the list.", answer: "You can only invite people of the chat that belongs to the meeting. Add the person to that chat first." },
+      { problem: "A colleague is not in the list.", answer: "After planning you can only invite people of the chat that belongs to the meeting. Add the person to that chat first. In a new meeting you can choose everybody." },
     ],
     related: ["share-a-guest-link", "change-or-cancel-a-meeting"],
   },
@@ -233,10 +264,10 @@ export const meetingsHelp: readonly HelpArticle[] = [
     summary: "See your picture, test the microphone, then join with or without them.",
     words: ["join", "enter", "preview", "test microphone", "test camera", "muted", "start meeting"],
     web: {
-      where: ["Calendar", "Join meeting"],
-      open: "calendar",
+      where: ["Meetings", "Join"],
+      open: "meetings",
       steps: [
-        "Open **Calendar**, press the day and then **Join meeting**. The organizer may see **Start meeting**.",
+        "Open **Meetings** in the menu on the left and press **Join** at the meeting. The organizer may see **Start**.",
         "Look at **Camera preview** and speak to test the **Microphone level**.",
         "Choose with **Join with camera** and **Join muted** how you enter.",
         "Press **Join now**.",
@@ -270,10 +301,10 @@ export const meetingsHelp: readonly HelpArticle[] = [
     summary: "Go from the computer to the phone, or back, without leaving the meeting first.",
     words: ["switch device", "hand over", "phone to laptop", "another device", "continue"],
     web: {
-      where: ["Calendar", "Join meeting", "Move here"],
-      open: "calendar",
+      where: ["Meetings", "Join", "Move here"],
+      open: "meetings",
       steps: [
-        "Open **Calendar** on this computer, press the day and then **Join meeting**.",
+        "Open **Meetings** on this computer and press **Join** at the meeting.",
         "You read that you are in this meeting on another device.",
         "Press **Move here**.",
       ],
@@ -298,12 +329,12 @@ export const meetingsHelp: readonly HelpArticle[] = [
     words: ["guest", "external", "customer", "client", "supplier", "whatsapp", "email", "url", "outside"],
     who: "The organizer, and the host of the running meeting.",
     web: {
-      where: ["Calendar", "Get guest link"],
-      open: "calendar",
+      where: ["Meetings", "Guest link"],
+      open: "meetings",
       steps: [
-        "Open **Calendar**, press the day and then **Get guest link** at the meeting.",
+        "Open **Meetings** in the menu on the left and press **Guest link** at the meeting.",
         "Press **WhatsApp** or **Email**, or press **Copy link** and paste it anywhere.",
-        "For more choices, open **Meeting options** and then **Guests**.",
+        "For more choices, press **Details**, **More** and **Guests and their links**.",
         "Under **More options** choose how many people can use the link and until when. Then press **Create guest link**.",
       ],
     },
@@ -338,11 +369,11 @@ export const meetingsHelp: readonly HelpArticle[] = [
     words: ["revoke", "cancel link", "wrong person", "disable link", "block"],
     who: "The organizer, and the host of the running meeting.",
     web: {
-      where: ["Calendar", "Meeting options", "Guests"],
-      open: "calendar",
+      where: ["Meetings", "Details", "More", "Guests and their links"],
+      open: "meetings",
       steps: [
-        "Open **Calendar**, press the day and then **Meeting options** at the meeting.",
-        "Press **Guests**.",
+        "Open **Meetings** in the menu on the left and press **Details** at the meeting.",
+        "Press **More** and then **Guests and their links**.",
         "Find the link in the list and press **Revoke**.",
       ],
     },
@@ -370,12 +401,12 @@ export const meetingsHelp: readonly HelpArticle[] = [
     words: ["waiting room", "lobby", "admit", "approve", "reject", "turn away", "knock", "seats"],
     who: "The host and the co-hosts of the meeting.",
     web: {
-      where: ["Calendar", "Meeting options", "Lobby"],
-      open: "calendar",
+      where: ["Meetings", "Details", "More", "People in the meeting"],
+      open: "meetings",
       steps: [
         "During the meeting a notice tells you that somebody is waiting.",
         "Press **Admit** to let the person in, or **Turn away** to refuse.",
-        "To see everybody who waits, open **Meeting options** at the meeting in **Calendar** and press **Lobby**.",
+        "To see everybody who waits, open **Meetings**, press **Details** at the meeting, then **More** and **People in the meeting**.",
         "Tick **Everyone waits in the lobby** there when colleagues have to wait too.",
       ],
     },
@@ -395,7 +426,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
       "Live captions must be off before a guest can come in. The app can turn them off when you approve.",
     ],
     problems: [
-      { problem: "There is no seat left.", answer: "Raise the number of seats: Seats in the lobby on the website, or Who has to wait in the app." },
+      { problem: "There is no seat left.", answer: "Raise the number of seats: Seats in People in the meeting on the website, or Who has to wait in the app." },
     ],
     related: ["share-a-guest-link", "lead-a-meeting"],
   },
@@ -437,15 +468,15 @@ export const meetingsHelp: readonly HelpArticle[] = [
     words: ["host", "co-host", "mute all", "kick", "remove", "lock", "presenter", "moderator", "end meeting"],
     who: "The host and the co-hosts. Only the host names co-hosts, gives the meeting to another host and ends it for everyone.",
     web: {
-      where: ["Calendar", "Meeting options", "People & controls"],
-      open: "calendar",
+      where: ["Meetings", "Join", "People & controls"],
+      open: "meetings",
       steps: [
         "Press **People** in the meeting, then **People & controls**.",
         "Use **Mute**, **Stop video** or **Stop screen share** at the person.",
         "Press **Mute everyone** for silence, and **Don't let people unmute** to keep it.",
         "Press **Make co-host** to get help, or **Remove from meeting** to put somebody out.",
         "Press **Lock meeting** when nobody else should come in.",
-        "To close it for all, press **End meeting for everyone** when you leave.",
+        "To close it for all, press **More** and then **End meeting for everyone**.",
       ],
     },
     app: {
@@ -465,6 +496,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
       "A removed colleague can come back only after you use Let back in.",
       "Guests cannot be co-hosts.",
       "Is the host gone? A co-host in the meeting can take over.",
+      "Before the meeting the website has the same controls at the meeting under Details, More and Host tools.",
     ],
     related: ["let-guests-in", "split-into-small-groups"],
   },
@@ -476,12 +508,12 @@ export const meetingsHelp: readonly HelpArticle[] = [
     words: ["hand", "question", "chat", "poll", "vote", "reaction", "emoji", "survey"],
     who: "Everybody in the meeting. Only the host and the co-hosts start and close a poll.",
     web: {
-      where: ["Calendar", "Join meeting"],
-      open: "calendar",
+      where: ["Meetings", "Join"],
+      open: "meetings",
       steps: [
-        "Press **Activity** in the meeting, then **Raise hand**. Press **Lower my hand** when you have spoken.",
-        "Press **Chat**, write your message and press **Send**.",
-        "To vote, press **Activity** and choose your answer in the poll.",
+        "Press **More** in the meeting, then **Raise hand and polls**. Press **Raise hand**, and **Lower my hand** when you have spoken.",
+        "Press **Chat** below, write your message and press **Send** or the Enter key.",
+        "To vote, choose your answer in the poll in **Raise hand and polls**.",
         "To ask everybody, write a **Question** and the **Options (one per line)** there. Press **Start poll**.",
         "Press **Close poll** when all have voted.",
       ],
@@ -512,10 +544,10 @@ export const meetingsHelp: readonly HelpArticle[] = [
     words: ["breakout rooms", "groups", "rooms", "teams", "split"],
     who: "The host and the co-hosts.",
     web: {
-      where: ["Calendar", "Join meeting"],
-      open: "calendar",
+      where: ["Meetings", "Join"],
+      open: "meetings",
       steps: [
-        "Press **More** in the meeting, then **Rooms**.",
+        "Press **More** in the meeting, then **Breakout rooms**.",
         "Choose the number of **Rooms** and press **Split people evenly**, or choose a room for each person.",
         "Press **Open rooms**.",
         "Use **Send to all rooms** to tell all groups something.",
@@ -590,13 +622,13 @@ export const meetingsHelp: readonly HelpArticle[] = [
     words: ["recording", "record", "watch", "play", "video of the meeting", "replay"],
     who: "The host and company admins who are in the meeting can record.",
     web: {
-      where: ["Calendar", "Meeting options", "Meeting recordings"],
-      open: "calendar",
+      where: ["Meetings", "Past", "Details", "Recordings"],
+      open: "meetings",
       steps: [
-        "Press **Record call** in the meeting. All see that it is recorded.",
-        "Press **Stop recording** when you are finished.",
-        "After the meeting open **Calendar**, press the day and then **Meeting options**.",
-        "Press **Meeting recordings** and play it.",
+        "Press **More** in the meeting, then **Record call**. All see that it is recorded.",
+        "Press **More** and **Stop recording** when you are finished.",
+        "After the meeting open **Meetings** and press **Past**.",
+        "Press **Details** at the meeting, then **Recordings**, and play it.",
       ],
     },
     app: {
@@ -623,10 +655,10 @@ export const meetingsHelp: readonly HelpArticle[] = [
     summary: "Write notes that only you see, and save them before you leave.",
     words: ["notes", "write down", "minutes", "private", "download"],
     web: {
-      where: ["Calendar", "Join meeting"],
-      open: "calendar",
+      where: ["Meetings", "Join"],
+      open: "meetings",
       steps: [
-        "Press **More** in the meeting. The page **Notes** opens.",
+        "Press **More** in the meeting, then **My notes**.",
         "Write your notes.",
         "Press **Download notes** before you leave.",
       ],
@@ -654,10 +686,10 @@ export const meetingsHelp: readonly HelpArticle[] = [
     words: ["recap", "summary", "minutes", "protocol", "result", "transcript", "decisions", "ai"],
     who: "People who took part and can read the transcript. Not viewers.",
     web: {
-      where: ["Calendar", "Meeting options", "Meeting recap"],
-      open: "calendar",
+      where: ["Meetings", "Past", "Details", "Meeting recap"],
+      open: "meetings",
       steps: [
-        "After the meeting open **Calendar**, press the day and then **Meeting options**.",
+        "After the meeting open **Meetings**, press **Past** and then **Details** at the meeting.",
         "Press **Meeting recap**, then **Choose transcript segments**.",
         "Tick the important parts, or press **Choose all that fit**. Press **Draft recap**.",
         "Read the **Summary** and the **Action items** and correct them.",
@@ -696,10 +728,10 @@ export const meetingsHelp: readonly HelpArticle[] = [
     words: ["action items", "next steps", "to do", "follow up", "create task", "link task"],
     who: "People who took part in the meeting and can read the recap. Not viewers.",
     web: {
-      where: ["Calendar", "Meeting options", "Meeting recap"],
-      open: "calendar",
+      where: ["Meetings", "Past", "Details", "Meeting recap"],
+      open: "meetings",
       steps: [
-        "Open **Calendar**, press the day and then **Meeting options** at the meeting.",
+        "Open **Meetings**, press **Past** and then **Details** at the meeting.",
         "Press **Meeting recap** and open the approved recap.",
         "Press **Create task** at the action item.",
         "Look who can open the task, then press **Confirm task**.",

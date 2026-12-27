@@ -40,13 +40,20 @@ export function CallDeviceControls({
   userId,
   video,
   direct = false,
+  open: shown,
+  onOpen,
 }: {
   userId: string;
   video: boolean;
   direct?: boolean;
+  /** Given together: another button can open the settings too. */
+  open?: boolean;
+  onOpen?: (open: boolean) => void;
 }) {
   const room = useMaybeRoomContext() as unknown as DeviceRoomLike | undefined;
-  const [open, setOpen] = useState(false);
+  const [own, setOwn] = useState(false);
+  const open = shown ?? own;
+  const setOpen = onOpen ?? setOwn;
   const [devices, setDevices] = useState<CallDeviceInfo[]>([]);
   const [active, setActive] = useState<Partial<Record<CallDeviceKind, string>>>({});
   const [notice, setNotice] = useState('');
@@ -154,7 +161,7 @@ export function CallDeviceControls({
         aria-label={direct ? 'Audio and video settings' : undefined}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => setOpen(!open)}
       >
         {direct ? (
           <>

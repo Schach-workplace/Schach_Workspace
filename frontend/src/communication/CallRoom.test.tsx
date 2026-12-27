@@ -110,9 +110,8 @@ it.each([
   expect(dialog.classList.contains('connect-group-call')).toBe(groupCall);
   if (kind === 'audio') expect(screen.getByRole('region', { name: 'Voice call participants' })).toBeTruthy();
   else expect(screen.getByRole('group', { name: 'Call video feeds' })).toBeTruthy();
-  const theme = screen.getByRole('button', { name: 'Dark call theme' });
-  fireEvent.click(theme);
-  expect(theme.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'More call tools' }));
+  expect(screen.getByRole('group', { name: 'More call tools' })).toBeTruthy();
   expect(roomProps.connect).toBe(true);
   expect(room.disconnect).not.toHaveBeenCalled();
 });
@@ -122,6 +121,7 @@ it('lets a group host leave personally or confirm ending for everyone', async ()
   const endCall = vi.fn(), onClose = vi.fn();
   render(<CallRoom connection={connection} groupCall name="Team" userId="bob" onClose={onClose} endCall={endCall} />);
   await screen.findByRole('dialog', { name: 'Group voice call' });
+  fireEvent.click(screen.getByRole('button', { name: 'More call tools' }));
   const end = screen.getByRole('button', { name: 'End call for everyone' });
   fireEvent.click(end);
   fireEvent.click(within(screen.getByRole('dialog', { name: 'End call for everyone?' })).getByRole('button', { name: 'Cancel' }));
@@ -164,15 +164,15 @@ it('puts Leave in the meeting controls and keeps End meeting as a separate host 
   expect(screen.getByRole('button', { name: 'Gallery view' })).toBeTruthy();
   const controls = screen.getByRole('group', { name: 'In-call controls' });
   const leave = screen.getByRole('button', { name: 'Leave meeting' });
+  // Ending for everybody is never beside my own way out: it stands under More, as the last one
+  expect(screen.queryByRole('button', { name: 'End meeting for everyone' })).toBeNull();
+  const more = screen.getByRole('button', { name: 'More meeting tools' });
+  fireEvent.click(more);
   const end = screen.getByRole('button', { name: 'End meeting for everyone' });
   expect(controls.contains(leave)).toBe(true);
-  expect(controls.contains(end)).toBe(false);
+  expect(within(controls).getAllByRole('button').at(-1)).toBe(leave);
   fireEvent.keyDown(dialog, { key: 'Escape' });
   expect(onClose).not.toHaveBeenCalled();
-  const theme = screen.getByRole('button', { name: 'Dark meeting theme' });
-  fireEvent.click(theme);
-  expect(theme.getAttribute('aria-pressed')).toBe('true');
-  expect(dialog.classList.contains('meeting-theme-dark')).toBe(true);
   expect(roomProps.connect).toBe(true);
   fireEvent.click(end);
   const endDialog = await screen.findByRole('dialog', { name: 'End meeting for everyone?' });

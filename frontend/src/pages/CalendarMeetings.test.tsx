@@ -87,22 +87,22 @@ it('shows the caller meetings in the day cell and the agenda, in the viewer zone
   const agenda = await screen.findByRole('list', { name: 'Meetings' });
   expect(within(agenda).getByRole('heading', { name: 'Team sync' })).toBeTruthy();
   expect(screen.getByRole('button', { name: /15:30 Team sync/ })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Schedule meeting' })).toBeTruthy();
-  const options = within(agenda).getByRole('button', { name: 'Meeting options' });
+  expect(screen.getByRole('button', { name: 'New meeting' })).toBeTruthy();
+  const options = within(agenda).getByRole('button', { name: 'Details, Team sync' });
   expect(options.getAttribute('aria-expanded')).toBe('false');
   expect(within(agenda).queryByRole('button', { name: 'Edit meeting' })).toBeNull();
   fireEvent.click(options);
   expect(options.getAttribute('aria-expanded')).toBe('true');
-  expect(within(agenda).getByRole('heading', { name: 'Your response' })).toBeTruthy();
-  expect(within(agenda).getByRole('heading', { name: 'Meeting tools' })).toBeTruthy();
-  expect(within(agenda).getByRole('group', { name: 'Respond to invitation' })).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Add to calendar (.ics)' }).getAttribute('href')).toContain(
+  const details = within(agenda).getByRole('group', { name: 'Details of Team sync' });
+  expect(within(details).getByRole('group', { name: 'Will you go? Team sync' })).toBeTruthy();
+  expect(within(details).getByRole('button', { name: 'Meeting chat' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Add to my calendar' }).getAttribute('href')).toContain(
     '/api/companies/c/meetings/meet-1/ics',
   );
   const read = s.urls.find((u) => u.startsWith('/api/companies/c/meetings?'));
   expect(read).toMatch(/from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}&timeZone=/);
   fireEvent.click(options);
-  expect(within(agenda).queryByRole('heading', { name: 'Your response' })).toBeNull();
+  expect(within(agenda).queryByRole('group', { name: 'Details of Team sync' })).toBeNull();
 });
 
 it('does not read meetings in demo mode', async () => {
@@ -110,7 +110,7 @@ it('does not read meetings in demo mode', async () => {
   mount();
   await waitFor(() => expect(screen.getByText(/Deadlines in/)).toBeTruthy());
   expect(s.urls.some((u) => u.includes('/meetings'))).toBe(false);
-  expect(screen.queryByRole('button', { name: 'Schedule meeting' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'New meeting' })).toBeNull();
 });
 
 it('previews four meetings and opens the complete day agenda from the overflow', async () => {

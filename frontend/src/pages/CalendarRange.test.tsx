@@ -278,5 +278,5 @@ it('uses the complete response company-date projection when bootstrap timezone i
   mount();
   await waitFor(() => expect(screen.getByText('107 deadlines on this day')).toBeTruthy());
   expect(screen.getByText('Timed local midnight')).toBeTruthy();
-  expect(screen.getByText('Deadlines in Asia/Kolkata')).toBeTruthy();
+  expect(screen.getByText(/^Deadlines in Kolkata/)).toBeTruthy();
 });

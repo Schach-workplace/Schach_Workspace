@@ -52,6 +52,7 @@ import { ReminderSheet } from "./ReminderSheet";
 import { useMeeting } from "./useMeeting";
 import { useMeetingActions } from "./useMeetingActions";
 import { WaitingPeople } from "./WaitingPeople";
+import { useMeetingNames } from "./useCompanyPeople";
 
 export type MeetingPanel = "join" | "lobby" | "link";
 export type MeetingDetailScreenProps = {
@@ -227,7 +228,8 @@ function MeetingPage({ page, view, meeting, date, now, otherDate, initialPanel, 
 
   // --- Words ------------------------------------------------------------------------------------------------
   const chat = w.conversations?.find(({ id }) => id === meeting.conversationId);
-  const personName = (id: string) => work?.people.find((person) => person.id === id)?.name ?? "Former member";
+  const nameOf = useMeetingNames();
+  const personName = (id: string) => nameOf(id) ?? "Former member";
   const isHost = meeting.organizerId === me;
   const recurring = meeting.kind === "recurring";
   const canManage = meeting.canManage && !cancelled && !ended;

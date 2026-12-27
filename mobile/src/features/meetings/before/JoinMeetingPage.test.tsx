@@ -16,6 +16,7 @@ const env = vi.hoisted(() => ({
   openCall: vi.fn(),
   gone: vi.fn(),
 }));
+vi.mock("../useCompanyPeople", () => ({ useMeetingNames: () => (id: string) => (id === "aditi" ? "Aditi Rao" : undefined) }));
 vi.mock("expo-router", () => ({
   router: env.router,
   Redirect: ({ href }: { href: string }) => createElement("i", { "data-redirect": href }),

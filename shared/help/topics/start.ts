@@ -232,7 +232,7 @@ export const startHelp: readonly HelpArticle[] = [
     web: {
       where: ["My work"],
       steps: [
-        "Press a name in the menu on the left. The first group is for daily work: **Connect** is the chat, **My work** has your own tasks.",
+        "Press a name in the menu on the left. The first group is for daily work: **Connect** is the chat, **My work** has your own tasks, and **Meetings** has all your meetings.",
         "The second group is for the company: **Workload**, **Goals**, **Finance**, **Reports** and **People**.",
         "Below them are **Inbox**, **Settings** and **Help**.",
         "Press **Collapse sidebar** at the top left to make the menu small.",

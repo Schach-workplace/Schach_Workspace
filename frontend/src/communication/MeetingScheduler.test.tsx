@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { chooseOption } from '../test/select';
+import { clearCompanyPeople } from '../../../shared/communication/companyPeople';
 import { clearMeetingDrafts, type MeetingOccurrence } from '../../../shared/communication/meetings';
 
 const api = vi.hoisted(() => ({
@@ -11,6 +12,7 @@ const api = vi.hoisted(() => ({
   invitation: null as unknown,
   duplicateNames: false,
   rooms: [] as object[],
+  directory: [] as object[],
 }));
 vi.mock('./webDevice', () => ({ registerWebDevice: async () => 'test-device' }));
 vi.mock('./realtime', () => ({ acquireRealtime: () => null }));
@@ -35,6 +37,7 @@ vi.mock('../data/api', () => {
       api.calls.push({ path, method: options.method, body: options.body });
       if (api.fail && path.endsWith(api.fail)) throw new ApiError('stale', 409, 'version_conflict');
       if (path.endsWith('/meeting-invitation')) return api.invitation;
+      if (path.includes('/connect/v2/search/people')) return { people: api.directory };
       if (path.endsWith('/conversations') && options.method === 'POST') return { id: 'made' };
       if (path.endsWith('/conversations')) return { conversations: api.rooms };
       if (path.endsWith('/meetings') && options.method === 'POST') return { ...meetingDetail(), ...(options.body as object) };
@@ -139,6 +142,8 @@ beforeEach(() => {
   api.calls = [];
   api.fail = '';
   api.invitation = null;
+  api.directory = [{ id: 'far', name: 'Farida', title: 'Site engineer' }];
+  clearCompanyPeople();
   detail.extra = {};
   detail.occurrences = ['2027-03-03', '2027-03-10', '2027-03-17', '2027-03-24'].map((day, i) =>
     occurrence({ id: `occ-${i}`, recurrenceLocal: `${day}T19:30`, localStart: `${day}T19:30`, startAt: `${day}T14:00:00Z`, endAt: `${day}T14:30:00Z` }),
@@ -147,7 +152,12 @@ beforeEach(() => {
 afterEach(cleanup);
 
 function openOptions() {
-  fireEvent.click(screen.getByRole('button', { name: 'Meeting options' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Details, / }));
+}
+/** The rare actions stand behind More. */
+function choose(name: string | RegExp) {
+  fireEvent.click(screen.getByRole('button', { name: /^More for / }));
+  fireEvent.click(screen.getByRole('button', { name }));
 }
 
 it('groups occurrences by the viewer date, not the organizer date', () => {
@@ -178,17 +188,18 @@ it('moves finished meetings below the current schedule as their end time passes'
     const titles = () => screen.getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent);
     const row = (name: RegExp) => within(screen.getByRole('listitem', { name }));
     expect(titles()).toEqual(['Current meeting', 'Next meeting', 'Ended early', 'Earlier meeting', 'Cancelled meeting']);
-    expect(row(/^Ended early/).getByText('Meeting is over')).toBeTruthy();
-    expect(row(/^Ended early/).queryByRole('button', { name: 'Join meeting' })).toBeNull();
-    expect(row(/^Current meeting/).getByRole('button', { name: 'Join meeting' })).toBeTruthy();
-    expect(row(/^Cancelled meeting/).getByText('Cancelled')).toBeTruthy();
+    expect(row(/^Ended early/).queryByText('Running now')).toBeNull();
+    expect(row(/^Ended early/).queryByRole('button', { name: /^Join / })).toBeNull();
+    expect(row(/^Current meeting/).getByText('Running now')).toBeTruthy();
+    expect(row(/^Current meeting/).getByRole('button', { name: /^Join / })).toBeTruthy();
+    expect(row(/^Cancelled meeting/).getByText(/, Cancelled$/)).toBeTruthy();
 
     act(() => vi.advanceTimersByTime(5 * 60_000));
 
     expect(titles()).toEqual(['Next meeting', 'Current meeting', 'Ended early', 'Earlier meeting', 'Cancelled meeting']);
-    expect(row(/^Current meeting/).getByText('Meeting is over')).toBeTruthy();
-    expect(row(/^Current meeting/).queryByRole('button', { name: 'Join meeting' })).toBeNull();
-    expect(row(/^Next meeting/).getByRole('button', { name: 'Start meeting' })).toBeTruthy();
+    expect(row(/^Current meeting/).queryByText('Running now')).toBeNull();
+    expect(row(/^Current meeting/).queryByRole('button', { name: /^Join / })).toBeNull();
+    expect(row(/^Next meeting/).getByRole('button', { name: /^Start / })).toBeTruthy();
   } finally {
     vi.useRealTimers();
   }
@@ -207,22 +218,22 @@ it('shows local and organizer times, answers for one occurrence with its version
     />,
   );
   expect(screen.getByText(/10:00/)).toBeTruthy();
-  expect(screen.getByText(/19:30–20:00 Asia\/Kolkata/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /^(Join|Start) meeting$/ })).toBeNull();
-  openOptions();
-  fireEvent.click(screen.getByRole('button', { name: 'Going' }));
+  expect(screen.queryByRole('button', { name: /^(Join|Start) / })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
   await waitFor(() => expect(onChanged).toHaveBeenCalled());
-  expect(api.calls[0]).toEqual({
+  expect(api.calls.find((c) => c.path.endsWith('/rsvp'))).toEqual({
     path: '/companies/company-1/meetings/meet-1/rsvp',
     method: 'POST',
     body: { response: 'accepted', occurrenceId: 'occ-1', expectedVersion: 3 },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel this one' }));
-  await screen.findByText(/Cancel only/);
+  if (!screen.queryByRole('button', { name: /^More for / })) openOptions();
+  expect(screen.getByText(/19:30–20:00 Asia\/Kolkata/)).toBeTruthy();
+  choose(/^Cancel this date/);
+  await screen.findByText(/^Only this date is cancelled/);
   expect(api.calls.some((c) => c.path.endsWith('/cancel'))).toBe(false);
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel this date' }));
   await waitFor(() => expect(api.calls.find((c) => c.path.endsWith('/cancel'))?.body).toEqual({ occurrenceId: 'occ-1', expectedVersion: 3 }));
-  const ics = screen.getByRole('link', { name: 'Add to calendar (.ics)' });
+  const ics = screen.getByRole('link', { name: 'Add to my calendar' });
   expect(ics.getAttribute('href')).toContain('/api/companies/company-1/meetings/meet-1/ics');
 });
 
@@ -237,7 +248,6 @@ it('reports a stale answer instead of overwriting a newer schedule', async () =>
       onChanged={vi.fn()}
     />,
   );
-  openOptions();
   fireEvent.click(screen.getByRole('button', { name: 'Maybe' }));
   expect((await screen.findByRole('alert')).textContent).toMatch(/changed/i);
 });
@@ -257,7 +267,7 @@ it('joins inside the window through the prejoin, the lobby and start, and never 
       prejoinDevices={devices}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Start meeting' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Start / }));
   const join = await screen.findByRole('button', { name: 'Join meeting' });
   await waitFor(() => expect((join as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(join);
@@ -277,8 +287,8 @@ it('joins inside the window through the prejoin, the lobby and start, and never 
       now={now}
     />,
   );
-  expect(screen.queryByRole('button', { name: /^(Join|Start) meeting$/ })).toBeNull();
-  expect(screen.getByText(/^Cancelled/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^(Join|Start) / })).toBeNull();
+  expect(screen.getByText(/, Cancelled$/)).toBeTruthy();
 });
 
 function CalendarProbe() {
@@ -324,7 +334,7 @@ it('edits a running series as this and following, sending only the changed rule'
   expect((screen.getByLabelText('Date') as HTMLInputElement).value).toBe('2027-03-17');
   expect(screen.getByText(/Last date 2027-03-24/)).toBeTruthy();
   fireEvent.click(screen.getByLabelText('Fri'));
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(onChanged).toHaveBeenCalled());
   const patch = api.calls.find((c) => c.method === 'PATCH');
   expect(patch).toEqual({
@@ -338,20 +348,25 @@ it('keeps blank and invalid numeric drafts and full multibyte text for correctio
   const onChanged = agenda(Date.parse('2027-03-01T00:00:00Z'));
   fireEvent.click(screen.getByRole('button', { name: 'Edit series' }));
   const title = await screen.findByLabelText('Title') as HTMLInputElement;
-  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  for (const [name, value] of [['Duration (minutes)', '1440'], ['Repeat interval', '2'], ['Number of meetings', '5']]) {
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  chooseOption(screen.getByRole('combobox', { name: 'Length' }), 'other');
+  for (const [name, value] of [['Duration (minutes)', '1440'], ['Every how many weeks', '2'], ['Number of meetings', '5']]) {
     const field = screen.getByLabelText(name) as HTMLInputElement;
     for (const invalid of ['', '1.5', '-30']) {
       fireEvent.change(field, { target: { value: invalid } });
       save();
       expect(field.value).toBe(invalid);
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toBeTruthy();
+      expect(document.activeElement).toBe(field);
       expect(api.calls.some((call) => call.method === 'PATCH')).toBe(false);
     }
     fireEvent.change(field, { target: { value } });
   }
   fireEvent.change(title, { target: { value: 'क'.repeat(67) } });
   save();
-  expect(screen.getByRole('alert').textContent).toContain('200 UTF-8 bytes');
+  expect(screen.getByText('This title is too long. Shorten it.')).toBeTruthy();
+  expect(document.activeElement).toBe(title);
   expect(title.value).toBe('क'.repeat(67));
   fireEvent.change(title, { target: { value: 'क'.repeat(66) } });
   save();
@@ -363,17 +378,17 @@ it('keeps blank and invalid numeric drafts and full multibyte text for correctio
 
 it('accepts a corrected five minute move without reinterpreting a pasted duration', async () => {
   const onChanged = agenda(Date.parse('2027-03-01T00:00:00Z'));
-  fireEvent.click(screen.getByRole('button', { name: 'Move this one' }));
+  choose(/^Move this date/);
   const duration = screen.getByLabelText('Duration (minutes)') as HTMLInputElement;
   for (const value of ['', '-30', '1.5']) {
     fireEvent.change(duration, { target: { value } });
-    fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move meeting' }));
     expect(duration.value).toBe(value);
     expect(screen.getByRole('alert').textContent).toContain('whole minutes');
     expect(api.calls.some((call) => call.method === 'PATCH')).toBe(false);
   }
   fireEvent.change(duration, { target: { value: '5' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Move meeting' }));
   await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
   expect(api.calls.find((call) => call.method === 'PATCH')?.body).toMatchObject({ durationMinutes: 5 });
 });
@@ -384,7 +399,7 @@ it('offers a refresh when the meeting changed meanwhile', async () => {
   await screen.findByLabelText('Title');
   api.fail = '/meetings/meet-1';
   fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Renamed' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   const alert = await screen.findByRole('alert');
   expect(alert.textContent).toMatch(/changed since you opened it/);
   api.fail = '';
@@ -395,21 +410,22 @@ it('offers a refresh when the meeting changed meanwhile', async () => {
 
 it('moves one occurrence in its own zone and invites people through /invite', async () => {
   const onChanged = agenda(Date.parse('2027-03-01T00:00:00Z'));
-  fireEvent.click(screen.getByRole('button', { name: 'Move this one' }));
-  expect(screen.getByText('Only this meeting moves. Time in Asia/Kolkata.')).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Time'), { target: { value: '20:00' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+  choose(/^Move this date/);
+  expect(screen.getByText('Only this date moves. The other dates stay.')).toBeTruthy();
+  expect(screen.getByText(/^Times are in /).textContent).toContain('India Standard Time');
+  fireEvent.change(screen.getByLabelText('Start'), { target: { value: '20:00' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Move meeting' }));
   await waitFor(() => expect(onChanged).toHaveBeenCalled());
   expect(api.calls.find((c) => c.method === 'PATCH')).toEqual({
     path: '/companies/company-1/meetings/meet-1/occurrences/occ-2',
     method: 'PATCH',
     body: { expectedVersion: 3, localStart: '2027-03-17T20:00' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Invite' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Invite people' }));
   // Already invited (owner, alice) and inactive members are not offered.
-  const peer = await screen.findByLabelText('Peer');
-  expect(screen.queryByLabelText('Alice')).toBeNull();
-  expect(screen.queryByLabelText('Gone')).toBeNull();
+  const peer = await screen.findByRole('checkbox', { name: 'Peer' });
+  expect(screen.queryByRole('checkbox', { name: 'Alice' })).toBeNull();
+  expect(screen.queryByRole('checkbox', { name: 'Gone' })).toBeNull();
   fireEvent.click(peer);
   fireEvent.click(screen.getAllByRole('button', { name: 'Invite' }).at(-1)!);
   await waitFor(() => expect(api.calls.some((c) => c.path.endsWith('/invite'))).toBe(true));
@@ -428,7 +444,7 @@ it('offers confirmed series takeover only when the API reports eligibility', asy
   openOptions();
   expect(screen.queryByRole('button', { name: 'Transfer organizer' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Take over meeting' }));
-  const confirm = await screen.findByRole('button', { name: 'Confirm takeover' }) as HTMLButtonElement;
+  const confirm = await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Take over meeting' }) as HTMLButtonElement;
   await waitFor(() => expect(confirm.disabled).toBe(false));
   fireEvent.click(confirm);
   await waitFor(() => expect(api.calls.find((c) => c.path.endsWith('/organizer'))?.body).toEqual({ expectedVersion: 4, userId: 'alice' }));
@@ -440,15 +456,15 @@ it('labels duplicate names distinctly in the roster and repeats the transfer tar
     names={() => 'Member'} people={[{ id: 'alice', name: 'Sam', employeeId: 'SCH-A' }, { id: 'peer', name: 'Sam', employeeId: 'SCH-B' }]}
     onChanged={vi.fn()} now={() => Date.parse('2027-03-01T00:00:00Z')} />);
   openOptions();
-  fireEvent.click(screen.getByRole('button', { name: 'Manage invitees' }));
-  expect(await screen.findByLabelText('Sam · SCH-A')).toBeTruthy();
-  expect(screen.getByLabelText('Sam · SCH-B')).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: 'Change people' }));
+  expect(await screen.findByRole('checkbox', { name: 'Sam · SCH-A' })).toBeTruthy();
+  expect(screen.getByRole('checkbox', { name: 'Sam · SCH-B' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Transfer organizer' }));
+  choose('Give to another organizer');
   const selector = await screen.findByRole('combobox', { name: 'New organizer' });
   await waitFor(() => expect(api.calls.filter((c) => c.path.endsWith('/conversations/room-1')).length).toBeGreaterThan(1));
   chooseOption(selector, 'peer');
-  expect(await screen.findByText('Transfer ownership to Sam · SCH-B?')).toBeTruthy();
+  expect(selector.textContent).toBe('Sam · SCH-B');
 });
 
 // Owner, 26 December 2026: one form, and nobody chooses a conversation
@@ -461,9 +477,7 @@ async function planWith(...names: string[]) {
   return onScheduled;
 }
 async function pick(...names: string[]) {
-  fireEvent.click(screen.getByLabelText('People'));
   for (const name of names) fireEvent.click(await screen.findByRole('checkbox', { name }));
-  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
 }
 const posted = () => api.calls.filter(({ method }) => method === 'POST').map(({ path, body }) => [path.split('/').at(-1), body]);
 const schedule = async () => {
@@ -482,6 +496,46 @@ it('plans with one person in the private conversation', async () => {
     ['meetings', expect.objectContaining({ conversationId: 'made', inviteeIds: ['alice'], title: 'Slab pour' })],
   ]);
   expect(onScheduled).toHaveBeenCalledOnce();
+});
+
+it('shows every colleague by name, also from other departments, and invites several of them', async () => {
+  api.directory = [{ id: 'owner', name: 'Owner', title: '' }, { id: 'alice', name: 'Alice', title: '' }, { id: 'far', name: 'Farida', title: 'Site engineer' }, { id: 'omar', name: 'Omar', title: 'Accountant' }];
+  await planWith('Alice', 'Farida Site engineer', 'Omar Accountant');
+  const list = within(screen.getByRole('list', { name: 'Colleagues' }));
+  expect(list.getAllByRole('checkbox')).toHaveLength(5);
+  expect(list.queryByRole('checkbox', { name: 'Owner' })).toBeNull();
+  expect(screen.getByText('3 people chosen')).toBeTruthy();
+  const search = screen.getByRole('searchbox', { name: 'Find a colleague by name or job' });
+  fireEvent.change(search, { target: { value: 'ACCOUNT' } });
+  expect(list.getAllByRole('checkbox')).toHaveLength(1);
+  fireEvent.change(search, { target: { value: 'nobody like this' } });
+  expect(screen.getByText('Nobody matches “nobody like this”.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Omar' }));
+  await schedule();
+  expect(posted()[0]).toEqual(['conversations', { kind: 'group', title: 'Alice, Farida', public: false, participantIds: ['alice', 'far'] }]);
+});
+
+it('keeps the known people when the list of colleagues does not load, and tries again', async () => {
+  api.fail = 'limit=50';
+  await planWith('Alice');
+  expect(await screen.findByText('Not all colleagues could be loaded. The list may be incomplete.')).toBeTruthy();
+  api.fail = '';
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('checkbox', { name: 'Farida Site engineer' })).toBeTruthy();
+});
+
+it('puts the cursor into the first wrong field and says what is wrong there', async () => {
+  await planWith();
+  fireEvent.change(screen.getByLabelText('Title'), { target: { value: ' ' } });
+  await schedule();
+  const title = screen.getByLabelText('Title');
+  expect(document.activeElement).toBe(title);
+  expect(document.getElementById(title.getAttribute('aria-describedby')!)?.textContent).toBe('Give the meeting a title.');
+  fireEvent.change(title, { target: { value: 'Slab pour' } });
+  expect(title.getAttribute('aria-invalid')).toBeNull();
+  await schedule();
+  expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Find a colleague by name or job' }));
+  expect(posted()).toEqual([]);
 });
 
 it('takes the group that these people have, and makes one when there is none', async () => {
@@ -529,7 +583,7 @@ it('needs nobody of the company when people from outside can join', async () => 
 
 it('gets a guest link from the meeting with one press', async () => {
   agenda(Date.parse('2027-03-01T00:00:00Z'));
-  fireEvent.click(screen.getByRole('button', { name: 'Get guest link' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Guest link, / }));
   expect(((await screen.findByRole('textbox', { name: 'Guest link' })) as HTMLInputElement).value).toContain('invite=');
   expect(posted()).toEqual([['guest-links', { occurrenceId: 'occ-2', maxUses: 10 }]]);
 });
@@ -539,12 +593,13 @@ it('says who is missing, and who is not in a conversation that was chosen', asyn
   await schedule();
   expect(screen.getByText('Choose at least one person, or let people outside the company join.')).toBeTruthy();
   await pick('Dev');
-  const room = screen.getByRole('combobox', { name: 'Conversation' });
+  fireEvent.click(screen.getByRole('button', { name: 'More options' }));
+  const room = screen.getByRole('combobox', { name: 'Chat' });
   chooseOption(room, 'room-1');
-  expect(await screen.findByText('Not in this conversation: Dev.')).toBeTruthy();
+  expect(await screen.findByText(/^Not in the chat “.+”: Dev\.$/)).toBeTruthy();
   await schedule();
   expect(posted()).toEqual([]);
-  fireEvent.click(screen.getByRole('button', { name: 'Use a conversation with only these people' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Use a chat with only these people' }));
   await schedule();
   expect(posted().at(-1)).toEqual(['meetings', expect.objectContaining({ conversationId: 'made', inviteeIds: ['dev'] })]);
 });
@@ -578,8 +633,8 @@ it('restores an unsent scheduling draft after closing the dialog', async () => {
 
 it('creates a guest link for the selected recurring occurrence and preserves it while switching invitation methods', async () => {
   agenda(Date.parse('2027-03-01T00:00:00Z'));
-  fireEvent.click(screen.getByRole('button', { name: 'Invite' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Peer' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Invite people' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Peer' }));
   fireEvent.click(screen.getByRole('button', { name: 'Guest link' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Create guest link' }));
   const link = await screen.findByRole('textbox', { name: 'Guest link' }) as HTMLInputElement;
@@ -589,8 +644,8 @@ it('creates a guest link for the selected recurring occurrence and preserves it 
     method: 'POST',
     body: { occurrenceId: 'occ-2', maxUses: 10 },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Members' }));
-  expect(screen.getByRole('button', { name: 'Peer' }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Colleagues' }));
+  expect((screen.getByRole('checkbox', { name: 'Peer' }) as HTMLInputElement).checked).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Guest link' }));
   expect(screen.getByRole('textbox', { name: 'Guest link' })).toBe(link);
   expect(api.calls.filter((c) => c.path.endsWith('/guest-links') && c.method === 'POST')).toHaveLength(1);
@@ -612,11 +667,12 @@ it('manages one occurrence kept by a series a split ended, but not the series', 
     />,
   );
   openOptions();
-  for (const name of ['Edit series', 'Invite', 'Cancel series']) expect(screen.queryByRole('button', { name })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Move this one' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel this one' }));
-  await screen.findByText(/Cancel only/);
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
+  for (const name of ['Edit series', 'Invite people', 'Change people']) expect(screen.queryByRole('button', { name })).toBeNull();
+  if (!screen.queryByRole('button', { name: /^More for / })) openOptions();
+  expect(screen.getByText(/19:30–20:00 Asia\/Kolkata/)).toBeTruthy();
+  choose(/^Cancel this date/);
+  await screen.findByText(/^Only this date is cancelled/);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel this date' }));
   await waitFor(() => expect(onChanged).toHaveBeenCalled());
   expect(api.calls.find((c) => c.path.endsWith('/cancel'))).toEqual({
     path: '/companies/company-1/meetings/meet-1/cancel',
@@ -629,10 +685,9 @@ it('keeps ended dates in history and removes response and management actions', (
   const ended = occurrence({ endedAt: '2027-03-17T14:01:00Z', meetingState: 'cancelled', callIds: ['first', 'second'] });
   render(<MeetingAgenda company="company-1" zone="UTC" occurrences={[ended]} names={() => 'Owner'} onChanged={vi.fn()} now={() => Date.parse('2027-03-17T14:10:00Z')} />);
   openOptions();
-  expect(screen.getByText('Meeting is over')).toBeTruthy();
-  for (const name of ['Going', 'Lobby', 'Guests', 'Cancel series', 'Edit series', 'Transfer organizer']) expect(screen.queryByRole('button', { name })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Meeting recap · session 1' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Meeting recap · session 2' })).toBeTruthy();
+  for (const name of ['Yes', 'Change people', 'Edit series', /^More for /]) expect(screen.queryByRole('button', { name })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Meeting recap, part 1' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Meeting recap, part 2' })).toBeTruthy();
 });
 
 it('rechecks an open reminder at the join boundary and the effective end', async () => {
@@ -662,23 +717,23 @@ it('shows the early-ended invitation as ended without a join action', async () =
 
 it('replaces the invitee roster, transfers organizer, and records a whole-series response with its version', async () => {
   const onChanged = agenda(Date.parse('2027-03-01T00:00:00Z'));
-  fireEvent.click(screen.getByRole('button', { name: 'Manage invitees' }));
-  const alice = await screen.findByLabelText('Alice');
+  fireEvent.click(await screen.findByRole('button', { name: 'Change people' }));
+  const alice = await screen.findByRole('checkbox', { name: 'Alice' });
   expect((alice as HTMLInputElement).checked).toBe(true);
   fireEvent.click(alice);
-  fireEvent.click(screen.getByRole('button', { name: 'Save invitees' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save people' }));
   await waitFor(() => expect(api.calls.find((c) => c.method === 'PATCH')?.body).toEqual({ expectedVersion: 4, inviteeIds: [] }));
   await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
-  fireEvent.click(screen.getByRole('button', { name: 'Transfer organizer' }));
+  choose('Give to another organizer');
   const transfer = await screen.findByRole('combobox', { name: 'New organizer' });
   await waitFor(() => expect(api.calls.some((c) => c.path.endsWith('/conversations/room-1'))).toBeTruthy());
   chooseOption(transfer, 'peer');
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm transfer' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Give to this person' }));
   await waitFor(() => expect(api.calls.find((c) => c.path.endsWith('/organizer'))?.body).toEqual({ expectedVersion: 4, userId: 'peer' }));
   await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
-  fireEvent.click(screen.getByRole('button', { name: 'Respond to series' }));
+  choose('Answer for all dates');
   fireEvent.click(await screen.findByRole('radio', { name: 'Maybe' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Save series response' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save answer' }));
   await waitFor(() => expect(api.calls.find((c) => c.path.endsWith('/rsvp'))?.body).toEqual({ expectedVersion: 4, response: 'tentative' }));
 });
 
@@ -686,19 +741,21 @@ it('preserves an until-date rule and allows saving the description', async () =>
   detail.extra = { recurrence: { frequency: 'weekly', interval: 1, byDay: ['WE'], until: '2027-03-24' }, description: 'Existing description' };
   agenda(Date.parse('2027-03-01T00:00:00Z'));
   fireEvent.click(screen.getByRole('button', { name: 'Edit series' }));
-  expect((await screen.findByLabelText('Until') as HTMLInputElement).value).toBe('2027-03-24');
+  expect((await screen.findByLabelText('Last date') as HTMLInputElement).value).toBe('2027-03-24');
   expect(screen.queryByLabelText('Number of meetings')).toBeNull();
   expect(screen.getByText(/Last date 2027-03-24/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Updated description' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(api.calls.find((c) => c.method === 'PATCH')?.body).toEqual({ expectedVersion: 4, description: 'Updated description' }));
 });
 
-it('shows meeting capacity and in-app invitation policy while planning', async () => {
+it('speaks of the seats only when there are too few', async () => {
   render(<ScheduleMeetingDialog company="company-1" userId="owner" zone="UTC" date="2027-03-01" capacity={1} onClose={vi.fn()} onScheduled={vi.fn()} />);
-  expect(screen.getByText('Invitations and meeting changes are delivered in Connect.')).toBeTruthy();
-  expect(await screen.findByText(/The room has 1 seat/)).toBeTruthy();
-  expect(await screen.findByLabelText('Meeting type')).toBeTruthy();
+  expect(screen.queryByText(/has 1 seat/)).toBeNull();
+  fireEvent.click(await screen.findByRole('checkbox', { name: /Farida/ }));
+  expect(screen.getByText(/1 people are invited|1 person is invited/).textContent).toContain('has 1 seat');
+  fireEvent.click(screen.getByRole('button', { name: 'More options' }));
+  expect(screen.getByLabelText('Meeting type')).toBeTruthy();
 });
 
 it('opens a reminder at its occurrence with Join, and says so when it was cancelled', async () => {

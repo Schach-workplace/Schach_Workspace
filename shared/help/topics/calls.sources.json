@@ -33,7 +33,7 @@
   "use-the-controls-in-a-call": {
     "web": [
       "frontend/src/communication/Calls.tsx",
-      "frontend/src/communication/CallRoom.tsx",
+      "frontend/src/communication/CallRoom.tsx", "frontend/src/communication/CallDock.tsx",
       "frontend/src/calls/devices/CallDeviceControls.tsx",
       "frontend/src/communication/CallRequests.tsx"
     ],

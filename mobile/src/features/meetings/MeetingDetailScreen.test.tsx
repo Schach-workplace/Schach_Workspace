@@ -143,6 +143,7 @@ const press = (label: string) =>
 const text = () => host.textContent ?? "";
 const strip = () => host.querySelector("footer")!.textContent;
 const opened = () => host.querySelector("[data-sheet]")?.getAttribute("data-sheet");
+const lastRead = () => env.request.mock.calls.map(([path]) => String(path)).filter((path) => path.includes("/meetings/")).at(-1);
 const changes = () => env.request.mock.calls.filter(([, method]) => method && method !== "GET");
 const asGuest = () => {
   meeting = { ...base, organizerId: "aditi", canManage: false, invitees: [
@@ -164,6 +165,7 @@ beforeEach(() => {
   env.request.mockImplementation(async (path: string, method?: string) => {
     if (fail) throw fail;
     if (method) return {};
+    if (path.includes("/connect/v2/search/people")) return { people: [{ id: "farida", name: "Farida Shaikh", title: "Accountant" }] };
     if (path.includes("/conversations/"))
       return { members: ["me", "aditi", "neha", "dev"].map((id) => ({ userId: id, displayName: id === "dev" ? "Dev Kulkarni" : "" })) };
     return meeting;
@@ -327,6 +329,13 @@ describe("the state of the meeting", () => {
     expect(host.querySelector('[data-testid="meeting-join"]')).toBeNull();
   });
 
+  it("names a colleague of another department, whom the workspace does not know", async () => {
+    meeting = { ...base, invitees: [...base.invitees, { userId: "farida", role: "attendee", response: "accepted" }] };
+    await show();
+    expect(text()).toContain("Farida Shaikh");
+    expect(text()).not.toContain("Former member");
+  });
+
   it("keeps the guest list after the end, for the people who manage the meeting", async () => {
     const guests = () => host.querySelector('[data-testid="meeting-guests"]');
     meeting = { ...base, occurrences: [date("o1", "2026-12-23")] };
@@ -346,7 +355,7 @@ describe("the state of the meeting", () => {
     expect(all("When, Today, 4:30 to 5:00 pm")).toHaveLength(1);
     expect(opened()).toBeUndefined();
     expect(env.router.push).not.toHaveBeenCalled();
-    expect(env.request.mock.calls.at(-1)?.[0]).toContain("occurrenceId=o1");
+    expect(lastRead()).toContain("occurrenceId=o1");
   });
 
   it("opens the next date for a link without a date", async () => {
@@ -485,6 +494,6 @@ describe("changes", () => {
     env.request.mockRejectedValueOnce(new NativeApiError(409, "version_conflict", "stale"));
     await press("5 minutes before");
     expect(env.say).toHaveBeenCalledWith(expect.objectContaining({ kind: "failed", title: "The meeting was changed" }));
-    expect(env.request.mock.calls.at(-1)?.[0]).toContain("/companies/c/meetings/m?timeZone=");
+    expect(lastRead()).toContain("/companies/c/meetings/m?timeZone=");
   });
 });

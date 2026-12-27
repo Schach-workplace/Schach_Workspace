@@ -1,48 +1,99 @@
 .connect-call-screen:is(.connect-meeting-call, .connect-conversation-call).dialog-content,
 .connect-call-screen:is(.connect-meeting-call, .connect-conversation-call):fullscreen {
+  /* Charcoal like the calls of the app, for everybody: the picture is the light part */
   --meeting-brand: #f88918;
-  --meeting-brand-ink: #8c4100;
-  --meeting-brand-soft: #fff0df;
-  --meeting-canvas: #f5f5f2;
-  --meeting-stage: #1d211e;
-  --meeting-stage-raised: #292e29;
-  --meeting-stage-ink: #f3f5ee;
-  --meeting-stage-muted: #b0b7ab;
-  --meeting-danger: #b53630;
+  --meeting-brand-ink: #ffb56d;
+  --meeting-brand-soft: #4a3520;
+  --meeting-canvas: #17191a;
+  --meeting-stage: #17191a;
+  --meeting-stage-raised: #2d3235;
+  --meeting-stage-ink: #fff;
+  --meeting-stage-muted: #c9cfd1;
+  --meeting-danger: #c8281e;
   --connect-brand: var(--meeting-brand);
   --connect-brand-ink: var(--meeting-brand-ink);
   --connect-brand-soft: var(--meeting-brand-soft);
-  --call-surface: #fff;
-  --call-panel: #f1f1ed;
-  --call-border: #e2e4de;
-  --call-ink: #242725;
-  --call-muted: #666c66;
-  --call-accent: #3f7552;
-  --call-focus: #965000;
+  --call-surface: #222527;
+  --call-panel: #3a4043;
+  --call-border: #454c50;
+  --call-ink: #fff;
+  --call-muted: #c9cfd1;
+  --call-accent: #9bd8ae;
+  --call-focus: #f88918;
   background: var(--meeting-canvas);
   color: var(--call-ink);
-  color-scheme: light;
-}
-
-.connect-call-screen:is(.connect-meeting-call, .connect-conversation-call).meeting-theme-dark {
-  --meeting-brand-ink: #ffb56d;
-  --meeting-brand-soft: #432e1d;
-  --meeting-canvas: #191d1a;
-  --call-surface: #252a26;
-  --call-panel: #303630;
-  --call-border: #3c443b;
-  --call-ink: #f0f2eb;
-  --call-muted: #b6bdb0;
-  --call-accent: #a6d3ad;
-  --call-focus: #f88918;
   color-scheme: dark;
 }
 
-:is(.connect-meeting-call, .connect-conversation-call).dialog-content .dialog-header {
+/* One slim line: whose company, which meeting and since when, and the view at the right */
+.connect-call-compact.dialog-content .dialog-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'brand name tools' 'brand status tools';
   align-items: center;
-  justify-content: flex-start;
-  min-height: 88px;
-  gap: 18px;
+  column-gap: 14px;
+  min-height: 0;
+  padding-block: max(8px, env(safe-area-inset-top)) 8px;
+  border-bottom: 0;
+}
+
+.connect-call-compact .dialog-header > .meeting-brand { grid-area: brand; }
+.connect-call-compact .dialog-header > .call-head-status { grid-area: status; min-height: 18px; }
+.connect-call-compact .dialog-header > .call-head-status > .connect-direct-status { max-width: 100%; justify-content: flex-start; font-size: 13px; }
+.connect-call-compact.dialog-content .dialog-header > .call-head-tools {
+  display: flex;
+  grid-area: tools;
+  flex-direction: row;
+  align-items: center;
+}
+
+.call-head-tools .connect-call-stage-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+
+.call-head-tools .connect-call-layout-switch {
+  display: flex;
+  gap: 2px;
+}
+
+.call-head-tools button {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--call-ink);
+  cursor: pointer;
+}
+
+.call-head-tools button:hover { background: var(--call-panel); }
+.call-head-tools button[aria-pressed='true'] { background: #fff; color: #222527; }
+
+/* The number of people on their button */
+.connect-call-compact .connect-direct-dock .connect-direct-action[data-tool='people'] { position: relative; }
+
+.call-dock-count {
+  position: absolute;
+  top: 0;
+  left: calc(50% + 10px);
+  min-width: 20px;
+  height: 20px;
+  padding-inline: 5px;
+  border-radius: 10px;
+  background: #fff;
+  color: #222527;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--call-surface);
 }
 
 .meeting-brand {
@@ -55,8 +106,8 @@
 }
 
 .meeting-brand-mark {
-  width: 50px;
-  height: 56px;
+  width: 40px;
+  height: 40px;
   object-fit: contain;
   flex: none;
 }
@@ -72,8 +123,8 @@
 .meeting-brand-fallback {
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
+  width: 40px;
+  height: 40px;
   border: 1px solid var(--call-border);
   border-radius: 10px;
   background: var(--call-panel);
@@ -88,7 +139,8 @@
   letter-spacing: 0.22em;
 }
 
-:is(.connect-meeting-call, .connect-conversation-call).dialog-content .dialog-header > div {
+:is(.connect-meeting-call, .connect-conversation-call).dialog-content .dialog-header > div:not([class]) {
+  grid-area: name;
   display: flex;
   flex-direction: column-reverse;
   gap: 2px;
@@ -105,22 +157,12 @@
 :is(.connect-meeting-call, .connect-conversation-call).dialog-content .dialog-header p {
   margin: 0;
   color: var(--call-ink);
-  font-size: clamp(18px, 2.5vw, 23px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(17px, 2vw, 20px);
   font-weight: 650;
   line-height: 1.2;
-}
-
-.meeting-theme-toggle {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border: 1px solid var(--call-border);
-  border-radius: 8px;
-  color: var(--call-ink);
-  background: var(--call-surface);
-  cursor: pointer;
 }
 
 .connect-meeting-call .connect-direct-stage > .connect-direct-status {
@@ -140,26 +182,6 @@
   color: var(--call-muted);
 }
 
-.meeting-stage-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  margin-inline-end: auto;
-}
-.meeting-stage-meta .connect-direct-status { max-width: 100%; justify-content: flex-start; }
-.meeting-stage-meta .connect-direct-status > [role='status']::before {
-  content: '';
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-inline-end: 7px;
-  border-radius: 50%;
-  background: currentColor;
-  vertical-align: 1px;
-}
-.meeting-stage-meta .connect-call-people { border-inline-start: 1px solid var(--call-border); padding-inline-start: 12px; }
-
 .connect-call-video-meeting :is(.connect-call-stage-button, .connect-call-pin, .connect-call-layout-switch button) {
   min-height: 44px;
   padding-inline: 10px;
@@ -167,9 +189,9 @@
 }
 
 .connect-call-video-meeting :is(.connect-call-layout-switch, .connect-call-tile-actions) button[aria-pressed='true'] {
-  border-color: var(--meeting-brand, #f88918);
-  background: var(--meeting-brand-soft, #432e1d);
-  color: var(--meeting-brand-ink, #ffb56d);
+  border-color: #fff;
+  background: #fff;
+  color: #222527;
 }
 
 .connect-meeting-call .connect-call-stage-main {
@@ -181,7 +203,7 @@
 
 .connect-meeting-call .connect-call-stage-main :is(.connect-call-pin, .connect-call-stage-button) {
   color: var(--meeting-stage-ink);
-  border-color: #657064;
+  border-color: #6d7579;
 }
 
 .connect-meeting-call .connect-call-speaker.meeting-stage-waiting {
@@ -219,7 +241,7 @@
   max-width: 360px;
   height: min(250px, 100%);
   min-height: 150px;
-  border: 1px solid #4b554a;
+  border: 1px solid #454c50;
   border-radius: 10px;
 }
 
@@ -231,7 +253,7 @@
 
 .connect-call-video-meeting .connect-call-tile .lk-participant-tile {
   border-radius: 12px;
-  background: var(--meeting-stage-raised, #292e29);
+  background: var(--meeting-stage-raised, #2d3235);
 }
 
 .connect-call-video-meeting .connect-call-tile figcaption {
@@ -242,8 +264,8 @@
 .connect-call-video-meeting :is(.connect-call-tile-stage, .connect-call-gallery .connect-call-tile) figcaption {
   padding: 2px 6px;
   border-radius: 0 0 8px 8px;
-  background: #171b18e8;
-  color: var(--meeting-stage-ink, #f3f5ee);
+  background: #17191ae8;
+  color: var(--meeting-stage-ink, #fff);
 }
 
 .connect-call-video-meeting .connect-call-strip .connect-call-tile {
@@ -268,51 +290,6 @@
   min-height: 44px;
   padding-block: 10px;
   cursor: pointer;
-}
-
-:is(.connect-meeting-call, .connect-conversation-call) .connect-direct-options > .connect-meeting-end {
-  border-color: var(--meeting-danger);
-  color: var(--meeting-danger);
-}
-
-:is(.connect-meeting-call, .connect-conversation-call).meeting-theme-dark .connect-direct-options > .connect-meeting-end {
-  color: #ffb4b0;
-}
-
-:is(.connect-meeting-call, .connect-conversation-call) .connect-direct-dock {
-  padding: 12px 12px max(12px, env(safe-area-inset-bottom));
-}
-
-:is(.connect-meeting-call, .connect-conversation-call) .connect-direct-dock .connect-direct-action,
-:is(.connect-meeting-call, .connect-conversation-call) .connect-direct-dock .lk-control-bar .lk-button {
-  border-radius: 8px;
-}
-
-:is(.connect-meeting-call, .connect-conversation-call) .connect-direct-dock .lk-control-bar .lk-button[aria-pressed='false'] {
-  background: var(--meeting-brand-soft);
-  color: var(--meeting-brand-ink);
-  border-color: var(--meeting-brand-ink);
-}
-
-:is(.connect-meeting-call, .connect-conversation-call) .connect-direct-dock .connect-call-share .connect-direct-action {
-  background: var(--meeting-brand);
-  border-color: #b75d08;
-  color: #242725;
-}
-
-:is(.connect-meeting-call, .connect-conversation-call) .connect-direct-dock .connect-call-share .connect-direct-action[data-sharing] {
-  background: var(--meeting-brand-soft);
-  color: var(--meeting-brand-ink);
-}
-
-:is(.connect-meeting-call, .connect-conversation-call) .connect-direct-dock .connect-direct-hangup {
-  background: var(--meeting-danger);
-  color: white;
-  border-color: var(--meeting-danger);
-}
-
-:is(.connect-meeting-call, .connect-conversation-call):not(.meeting-theme-dark) .connect-error {
-  color: #992923;
 }
 
 .meeting-exit-dialog .meeting-exit-actions {
@@ -378,6 +355,7 @@
 
 .meeting-room-tabs {
   display: flex;
+  flex: none;
   overflow-x: auto;
   border-bottom: 1px solid var(--call-border);
   padding-inline: 8px;
@@ -471,7 +449,7 @@
 .meeting-room-notes textarea {
   width: 100%;
   min-height: 44px;
-  border: 1px solid #898f85;
+  border: 1px solid #8b9498;
   border-radius: 8px;
   padding: 10px;
   background: var(--call-surface);
@@ -531,20 +509,6 @@
 }
 
 @media (max-width: 600px) {
-  .connect-meeting-call .meeting-tool-action:is([data-meeting-tool='activity'], [data-meeting-tool='people']) {
-    display: none;
-  }
-
-  :is(.connect-meeting-call, .connect-conversation-call).dialog-content .dialog-header {
-    min-height: 72px;
-    gap: 10px;
-  }
-
-  .meeting-brand-mark {
-    width: 38px;
-    height: 44px;
-  }
-
   .meeting-brand { padding-inline-end: 0; border-inline-end: 0; }
   .meeting-brand-wordmark { display: none; }
 
@@ -588,25 +552,14 @@
 }
 
 @media (max-height: 480px) and (min-width: 541px) {
-  :is(.connect-meeting-call, .connect-conversation-call).dialog-content .dialog-header {
-    min-height: 56px;
-    padding-block: max(4px, env(safe-area-inset-top)) 4px;
-    gap: 10px;
-  }
   .meeting-brand-mark { width: 36px; height: 40px; }
-  :is(.connect-meeting-call, .connect-conversation-call) .connect-direct-dock {
-    padding-block: 4px max(4px, env(safe-area-inset-bottom));
-  }
-  :is(.connect-meeting-call, .connect-conversation-call) .connect-direct-dock :is(.connect-direct-action, .lk-control-bar .lk-button) {
-    min-height: 48px;
-  }
   .connect-call-screen.connect-conversation-call .connect-direct-stage { padding-block: 6px; }
   .connect-meeting-call .connect-call-stage-main { padding: 6px; }
 }
 .meeting-admission-prompt {
   position: absolute;
   z-index: 5;
-  inset: 76px 16px auto auto;
+  inset: calc(max(8px, env(safe-area-inset-top)) + 60px) 16px auto auto;
   width: min(23rem, calc(100% - 32px));
   max-height: 45dvh;
   overflow-y: auto;
@@ -617,7 +570,9 @@
   color: var(--call-ink, #f1f5f5);
 }
 
-.meeting-admission-prompt h3 {
+.meeting-admission-prompt > p[role='status'] {
+  margin: 0;
+  font-weight: 650;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -665,4 +620,386 @@
 .meeting-admission-prompt [role='alert'] {
   margin-top: 8px;
   color: #ffccd0;
+}
+
+/* One row of round buttons, as in the app */
+.connect-call-compact .connect-direct-dock {
+  padding: 10px 8px max(10px, env(safe-area-inset-bottom));
+  border-top: 0;
+  background: var(--call-surface);
+}
+
+.connect-call-compact .connect-direct-actions .connect-call-controls {
+  display: contents;
+}
+
+.connect-call-compact .connect-direct-actions {
+  flex-wrap: nowrap;
+  gap: clamp(2px, 1.6vw, 18px);
+}
+
+.connect-call-compact .connect-direct-dock .connect-direct-action {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  align-content: start;
+  min-width: clamp(50px, 14.5vw, 84px);
+  min-height: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--call-ink);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.connect-call-compact .connect-direct-dock .connect-direct-action > svg {
+  box-sizing: content-box;
+  width: 22px;
+  height: 22px;
+  padding: 14px;
+  border-radius: 50%;
+  background: var(--call-panel);
+  transition: background-color 140ms ease;
+}
+
+.connect-call-compact .connect-direct-dock .connect-direct-action:enabled:hover:not([aria-disabled='true']) {
+  filter: none;
+}
+
+.connect-call-compact .connect-direct-dock .connect-direct-action:enabled:hover:not([aria-disabled='true']) > svg {
+  background: #50585c;
+}
+
+.connect-call-compact .connect-direct-dock .connect-direct-action:is([data-off], [aria-expanded='true']) > svg,
+.connect-call-compact .connect-direct-dock .connect-direct-action:is([data-off], [aria-expanded='true']):enabled:hover > svg {
+  background: #fff;
+  color: #222527;
+}
+
+.connect-call-compact .connect-direct-dock .connect-direct-action[data-sharing] > svg,
+.connect-call-compact .connect-direct-dock .connect-direct-action[data-sharing]:enabled:hover > svg {
+  background: var(--meeting-brand);
+  color: #222527;
+}
+
+.connect-call-compact .connect-direct-dock .connect-direct-hangup > svg {
+  background: var(--meeting-danger);
+  color: #fff;
+}
+
+.connect-call-compact .connect-direct-dock .connect-direct-hangup:enabled:hover:not([aria-disabled='true']) > svg {
+  background: #a8231b;
+}
+
+.call-more-panel {
+  position: absolute;
+  z-index: 4;
+  right: 8px;
+  bottom: calc(100% + 8px);
+  left: 8px;
+  width: min(420px, 100% - 16px);
+  max-height: min(60dvh, 30rem);
+  margin: auto;
+  padding: 12px;
+  overflow-y: auto;
+  border-radius: 16px;
+  background: #fff;
+  color: #222527;
+  color-scheme: light;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
+  --line: #d9dddf;
+  --muted: #475467;
+  --call-ink: #222527;
+  --call-muted: #475467;
+  --call-panel: #f3f4f5;
+  --call-surface: #fff;
+  --call-border: #d9dddf;
+}
+
+.call-more-panel[hidden] {
+  display: none;
+}
+
+.call-more-tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.call-more-tools > span {
+  display: none;
+}
+
+.call-more-tools > :is(section, p) {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.call-more-tools > section {
+  grid-row: 1;
+  border: 0;
+  padding: 4px;
+  background: transparent;
+  color: #222527;
+}
+
+.call-more-tools > p.connect-error {
+  color: #a8231b;
+}
+
+.call-more-panel .call-more-tools > button,
+.call-more-panel > .call-more-tool {
+  display: grid;
+  gap: 6px;
+  align-content: center;
+  justify-items: center;
+  width: 100%;
+  height: auto;
+  min-height: 76px;
+  padding: 10px 6px;
+  border: 1px solid #6d7579;
+  border-radius: 12px;
+  background: #fff;
+  color: #222527;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+  text-align: center;
+  cursor: pointer;
+}
+
+.call-more-panel .call-more-tools > button > svg {
+  width: 20px;
+  height: 20px;
+}
+
+.call-more-panel :is(.call-more-tools > button, .call-more-tool):hover:enabled {
+  background: #eff1f2;
+}
+
+.call-more-panel .call-more-tool[aria-expanded='true'] {
+  border-color: #222527;
+  background: #222527;
+  color: #fff;
+}
+
+.call-more-panel .connect-danger,
+.call-more-panel [data-danger] {
+  border-color: #a8231b;
+  color: #a8231b;
+}
+
+.call-more-panel > .call-more-tool {
+  grid-auto-flow: column;
+  justify-content: center;
+  align-items: center;
+  min-height: 48px;
+  margin-top: 8px;
+}
+
+/* With a time below the title, what kind of call it is, is only read aloud */
+.connect-call-compact.dialog-content .dialog-header:has(> .call-head-status) h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* The views are symbols: their words are read aloud and stand in the hint */
+.call-head-tools :is(.connect-call-layout-switch button, .connect-call-stage-button[title]) > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Only where the row has no room for the settings */
+.call-more-panel .call-more-tool[data-tool='settings'] {
+  display: none;
+}
+
+.connect-call-compact .connect-call-no-video {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  background: var(--meeting-stage-raised);
+}
+
+.connect-call-compact .connect-call-stage-bar .connect-call-quality {
+  color: var(--call-muted);
+  font-size: 13px;
+}
+
+.meeting-exit-dialog .dialog-header p {
+  font-size: 0.875rem;
+}
+
+.meeting-exit-dialog .meeting-exit-actions > button {
+  min-height: 2.75rem;
+  padding-inline: 1rem;
+}
+
+.meeting-exit-dialog .meeting-exit-actions > button[data-variant='destructive'] {
+  background: #c8281e;
+  color: #fff;
+}
+
+.meeting-exit-dialog .meeting-exit-actions > button[data-variant='destructive']:hover:enabled {
+  background: #a8231b;
+}
+
+@media (max-width: 600px) {
+  .connect-call-compact .connect-direct-dock .connect-direct-action > svg {
+    padding: 12px;
+  }
+
+  .connect-call-compact .connect-direct-actions {
+    justify-content: space-evenly;
+  }
+
+  .connect-call-compact .connect-direct-dock .connect-direct-action {
+    min-width: 0;
+  }
+
+  .connect-call-compact .connect-direct-dock .connect-call-devices > button {
+    display: none;
+  }
+
+  .call-more-panel .call-more-tool[data-tool='settings'] {
+    display: grid;
+  }
+
+  .connect-call-compact .connect-call-stage-bar .connect-call-quality,
+  .call-head-tools .connect-call-stage-button[title='Full screen'] {
+    display: none;
+  }
+
+  .meeting-room-panel {
+    inset: 0;
+    width: 100%;
+    box-shadow: none;
+  }
+}
+
+@media (max-width: 360px) {
+  .connect-call-compact .connect-direct-dock .connect-direct-action {
+    min-width: 46px;
+    font-size: 12px;
+  }
+
+  .connect-call-compact .connect-direct-dock .connect-direct-action > svg {
+    padding: 11px;
+  }
+}
+
+@media (max-height: 480px) and (min-width: 541px) {
+  .connect-call-compact .connect-direct-dock {
+    padding-block: 4px max(4px, env(safe-area-inset-bottom));
+  }
+
+  .connect-call-compact .connect-direct-dock .connect-direct-action > svg {
+    padding: 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connect-call-compact .connect-direct-dock .connect-direct-action > svg {
+    transition: none;
+  }
+}
+
+/* Beside the call */
+.connect-call-compact :is(.meeting-room-panel, .connect-call-panel) :is(.button-secondary, [data-variant='secondary'], [data-variant='outline']) {
+  min-height: 2.5rem;
+  border: 1px solid #6d7579;
+  background: transparent;
+  color: var(--call-ink);
+  font-size: 0.875rem;
+}
+
+.connect-call-compact :is(.meeting-room-panel, .connect-call-panel) :is(.button-secondary, [data-variant='secondary'], [data-variant='outline']):hover:enabled {
+  background: var(--call-panel);
+}
+
+.connect-call-compact .meeting-room-panel .button-primary {
+  background: var(--meeting-brand);
+  color: #222527;
+  min-height: 2.75rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.meeting-room-panel .meeting-live h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.meeting-room-panel .meeting-live .meeting-reactions {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.meeting-room-panel .meeting-live .meeting-reactions > button {
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0;
+  font-size: 1.25rem;
+}
+
+.meeting-room-panel .meeting-reaction-stream {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.meeting-room-panel .meeting-live[data-section='chat'] .meeting-chat li {
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.connect-call-compact .meeting-room-panel .meeting-chat li > button:is(.button-secondary) {
+  display: block;
+  min-height: 2rem;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.connect-call-compact .meeting-room-panel .meeting-chat li > button:is(.button-secondary):hover:enabled {
+  background: transparent;
+}
+
+.connect-call-compact .meeting-room-panel :is(input:not([type='checkbox'], [type='radio']), textarea, select) {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 10px;
+  border: 1px solid #8b9498;
+  border-radius: 8px;
+  background: var(--call-canvas, #17191a);
+  color: var(--call-ink);
+  font: inherit;
+}
+
+.connect-call-compact .meeting-room-panel .meeting-polls :is(label, form) {
+  display: grid;
+  gap: 6px;
+}
+
+.connect-call-compact .meeting-room-panel .meeting-polls form {
+  gap: 14px;
+}
+
+.meeting-admission-prompt li button {
+  min-height: 2.75rem;
+  padding-inline: 0.875rem;
 }
