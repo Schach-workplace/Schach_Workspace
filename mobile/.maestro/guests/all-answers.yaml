@@ -86,7 +86,7 @@ tags: [guests, meetings, before-release, android]
     timeout: 60000
 # Five minutes. Maestro counts a wait from the last touch, so each round touches the page first
 - repeat:
-    times: 10
+    times: 9
     commands:
       - tapOn:
           id: meeting-people

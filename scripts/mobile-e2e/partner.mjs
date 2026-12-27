@@ -25,6 +25,7 @@
 //   knock:<name>          opens the working guest link of the test data and asks to join
 //   again                 asks once more after a refusal
 //   visit:<link>          opens a guest link and does nothing more   ask:<name>  types the name there and asks to join
+//   locked:<name>         a guest asks, finds the meeting locked, and asks until it waits for an answer
 //   until:<button>=<text> presses a button every 10 seconds until a text is there (up to 10 minutes)
 // Only the test server on this computer. Needs Chrome, and the package playwright-core (or its folder in QA_PLAYWRIGHT).
 // Exit codes: 0 all steps done, 1 a step failed (with a picture), 2 wrong use.
@@ -169,6 +170,31 @@ const DO = {
       await there.waitFor({ timeout: 10_000 }).catch(() => {});
     }
     throw new Error(`"${text}" never came`);
+  },
+  // The page of a guest changes by itself: it can say "locked" before the guest has asked, or only after it
+  locked: async (name) => {
+    let seen = false;
+    let shown = 0;
+    for (let turn = 0; turn < 150; turn++) {
+      if (await page.getByText(/waiting for/i).first().isVisible()) {
+        if (!seen) throw new Error("the meeting was never locked for this guest");
+        return;
+      }
+      const ask = button(/^ask to join$/i);
+      if (await button(/^try again$/i).isVisible()) {
+        seen = true;
+        await button(/^try again$/i).click().catch(() => {});
+      } else if (await ask.isVisible()) {
+        shown ||= Date.now();
+        // Time for the phone to lock the meeting first
+        if (seen || Date.now() - shown > 45_000) {
+          await page.getByRole("textbox", { name: /name/i }).first().fill(name).catch(() => {});
+          await ask.click().catch(() => {});
+        }
+      }
+      await page.waitForTimeout(4000);
+    }
+    throw new Error("the guest never waited");
   },
   again: async () => button(/^ask again|^ask to join/i).click({ timeout: 600_000 }),
   mic: toggle(/^(microphone$|mic (on|off))/i),
