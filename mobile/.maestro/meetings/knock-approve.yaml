@@ -29,11 +29,13 @@ tags: [meetings, guests, now, android]
     visible:
       id: knock-card
     timeout: 120000
-- assertVisible: '${QA_GUEST + " wants to join"}'
-- assertVisible: 'Guest.*'
-- takeScreenshot: Knock
+# The card folds away after 15 seconds and one look can take 5: the name, the word Guest and the tap are one step
 - tapOn:
     id: knock-approve
+    below:
+      text: 'Guest.*'
+      below: '${QA_GUEST + " wants to join"}'
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible: '.* is joining|.* joined'
     timeout: 10000

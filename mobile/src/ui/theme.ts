@@ -333,6 +333,7 @@ export const stay = {
   callNotice: 5000,
   backOnline: 3000,
   guestRequest: 15000, // then the request folds away into People
+  cardGone: 700, // the place of that card takes no taps for the things under it
 } as const;
 
 export const floatingShadow: ViewStyle = Platform.select<ViewStyle>({

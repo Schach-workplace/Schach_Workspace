@@ -36,12 +36,24 @@ tags: [meetings, before-release, android]
     timeout: 10000
 - tapOn: Close
 
-# The first colleague asks: the notice opens People
+# The first colleague asks. The notice stays only for some seconds, and one look at a running video can take longer:
+# then the dot on People is left, and People opens the same list
+- tapOn:
+    text: See
+    waitToSettleTimeoutMs: 500
+    optional: true
 - extendedWaitUntil:
-    visible: '1 person is waiting to join'
-    timeout: 60000
-- takeScreenshot: Meeting-notice-waiting
-- tapOn: See
+    visible:
+      id: meeting-approve
+    timeout: 50000
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        id: meeting-approve
+    commands:
+      - tapOn:
+          id: meeting-people
 - extendedWaitUntil:
     visible:
       id: meeting-approve

@@ -17,7 +17,7 @@ import { Avatar } from "../../../ui/Avatar";
 import { Button } from "../../../ui/Button";
 import { icons } from "../../../ui/icons";
 import { TextButton } from "../../../ui/TextButton";
-import { avatar, color, motion, panelShadow, radius, space, text } from "../../../ui/theme";
+import { avatar, color, motion, panelShadow, radius, space, stay, text } from "../../../ui/theme";
 import { useReduceMotion, useTextSize } from "../../../ui/useMotion";
 import { lobbyWords } from "../meetingWords";
 import type { useKnocks } from "./useKnocks";
@@ -40,17 +40,38 @@ export function KnockCard({ asking, presenting = false, onSeats, onSeeAll }: Kno
   const words = knock ? `${knock.name} wants to join` : "";
   const more = knocks.length - 1;
 
+  // A finger on its way to Approve must not reach the own tile, which turns the camera off
+  const [height, setHeight] = useState(0);
+  const [covered, setCovered] = useState(false);
+  if (shown && !covered) setCovered(true);
+  useEffect(() => {
+    if (shown || !covered) return;
+    const timer = setTimeout(() => setCovered(false), stay.cardGone);
+    return () => clearTimeout(timer);
+  }, [shown, covered]);
+
   // iPhones know no live region
   useEffect(() => {
     if (shown && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(words);
   }, [shown, words]);
 
-  if (!open || !knock) return null;
+  const place = presenting ? styles.low : styles.high;
+  if (!open || !knock) {
+    return covered ? (
+      <View
+        testID="knock-gone"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        onStartShouldSetResponder={() => true}
+        style={[styles.gone, place, { height }]}
+      />
+    ) : null;
+  }
   const about = problem?.key === knock.key ? problem : null;
   const busy = sending?.key === knock.key ? sending.answer : undefined;
   const side = large ? styles.wide : styles.approve;
   return (
-    <Arriving key={knock.key} still={reduceMotion} style={[styles.card, presenting ? styles.low : styles.high]}>
+    <Arriving key={knock.key} still={reduceMotion} style={[styles.card, place]} onHeight={setHeight}>
       <View role="alert" accessibilityLiveRegion="assertive" style={styles.who}>
         {presenting ? null : (
           <Avatar person={{ id: knock.entry.id, name: knock.name }} size={avatar.request} decorative />
@@ -107,10 +128,15 @@ export function KnockCard({ asking, presenting = false, onSeats, onSeeAll }: Kno
   );
 }
 
-type ArrivingProps = { still: boolean; style: StyleProp<ViewStyle>; children: ReactNode };
+type ArrivingProps = {
+  still: boolean;
+  style: StyleProp<ViewStyle>;
+  onHeight: (height: number) => void;
+  children: ReactNode;
+};
 
 /** The movement of a message card. */
-function Arriving({ still, style, children }: ArrivingProps) {
+function Arriving({ still, style, onHeight, children }: ArrivingProps) {
   const [arrived] = useState(() => new Animated.Value(still ? 1 : 0));
   useEffect(() => {
     if (still) {
@@ -130,6 +156,7 @@ function Arriving({ still, style, children }: ArrivingProps) {
   return (
     <Animated.View
       testID="knock-card"
+      onLayout={({ nativeEvent }) => onHeight(nativeEvent.layout.height)}
       style={[
         style,
         { opacity: arrived, transform: [{ translateY: between(motion.messageFrom, 0) }, { scale: between(motion.messageScale, 1) }] },
@@ -151,6 +178,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.card,
     ...panelShadow,
   },
+  gone: { position: "absolute", zIndex: 24, left: space.md, right: space.md },
   high: { top: space.xs },
   low: { bottom: space.md, paddingVertical: space.near },
   who: { flexDirection: "row", alignItems: "center", gap: space.md },

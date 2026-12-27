@@ -43,9 +43,10 @@ tags: [meetings, guests, now, android]
     visible:
       id: knock-card
     timeout: 15000
-- assertVisible: '${QA_GUEST + " wants to join"}'
 - tapOn:
     id: knock-reject
+    below: '${QA_GUEST + " wants to join"}'
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible: '.* can ask one more time.'
     timeout: 10000

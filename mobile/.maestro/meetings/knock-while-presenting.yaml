@@ -30,6 +30,25 @@ tags: [meetings, guests, before-release, android]
     visible:
       id: call-present
     timeout: 30000
+# The other person becomes co-host first, otherwise only the phone may answer the guest
+- tapOn:
+    id: meeting-people
+- extendedWaitUntil:
+    visible: 'In the meeting, 2'
+    timeout: 120000
+- tapOn:
+    id: meeting-person
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: person-promote_cohost
+    timeout: 10000
+- tapOn:
+    id: person-promote_cohost
+- extendedWaitUntil:
+    visible: '.*Co-host.*'
+    timeout: 15000
+- tapOn: Close
 - tapOn:
     id: call-present
 - tapOn:

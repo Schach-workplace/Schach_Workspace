@@ -11,7 +11,7 @@
 //   join                  joins the running call of the open chat
 //   phone:<name>          waits until this person is in the meeting too (up to 10 minutes)
 //   screen:on|off         waits until another person shares a screen, or stopped
-//   react:<name>=<seconds>  sends a reaction again and again (default 60 seconds), after click:hands,~reactions
+//   react:<name>=<seconds>  sends a reaction again and again (default 60 seconds), after click:More~meeting~tools and item:Raise~hand~and~polls
 //   vote:<answer>         answers the poll of a meeting as soon as it is there
 //   when:<name>           clicks a button as soon as it is there (up to 10 minutes)
 //   await:<text>          waits for a text (up to 10 minutes)

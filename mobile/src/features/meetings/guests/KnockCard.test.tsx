@@ -94,6 +94,7 @@ const show = async (props: Parameters<typeof Page>[0] = {}) => {
   folded = (host.querySelector('[data-testid="folded"]')?.textContent ?? "").split(",").filter(Boolean);
 };
 const card = () => host.querySelector('[data-testid="knock-card"]');
+const cover = () => host.querySelector('[data-testid="knock-gone"]');
 const button = (label: string) =>
   [...host.querySelectorAll<HTMLElement>("button, [role=button]")].find(
     (one) => (one.getAttribute("aria-label") ?? one.textContent) === label,
@@ -258,6 +259,16 @@ describe("several people, folding and sound", () => {
     expect(card()?.textContent).not.toContain("Guest");
     await tap("1 more person is waiting");
     expect(onSeeAll).toHaveBeenCalled();
+  });
+
+  it("takes the taps that come just after it folded away, so that they do not turn the own camera off", async () => {
+    await show();
+    await pass(14_900);
+    expect([!!card(), !!cover()]).toEqual([true, false]);
+    await pass(200);
+    expect([!!card(), !!cover()]).toEqual([false, true]);
+    await pass(700);
+    expect([!!card(), !!cover()]).toEqual([false, false]);
   });
 
   it("folds away after 15 seconds and comes back for a new person, with one sound for each", async () => {
