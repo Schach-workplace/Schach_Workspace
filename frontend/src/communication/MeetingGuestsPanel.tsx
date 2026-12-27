@@ -203,7 +203,7 @@ function MeetingGuestsPanelContent({
                           )
                         }
                       >
-                        Admit
+                        Approve
                       </Button>
                     )}
                     <Button
@@ -218,7 +218,7 @@ function MeetingGuestsPanelContent({
                         )
                       }
                     >
-                      {g.state === 'waiting' ? 'Turn away' : 'Remove'}
+                      {g.state === 'waiting' ? 'Reject' : 'Remove'}
                     </Button>
                   </span>
                 )}

@@ -170,6 +170,7 @@ async function setup(
     await import('./store');
   const { useQueryClient } = await import('@tanstack/react-query');
   const { default: TaskDrawer } = await import('./components/TaskDrawer');
+  const { ConfirmationProvider } = await import('./components/ConfirmationDialog');
   const { default: FinanceDetail } = await import('./components/FinanceDetail');
   function SelectedReadProbe() {
     const detail = kind === 'task' ? useTaskDetail(task.id) : useExpenseDetail(expense.id);
@@ -222,9 +223,11 @@ async function setup(
     );
   }
   render(
-    <WorkspaceProvider>
-      <Probe />
-    </WorkspaceProvider>,
+    <ConfirmationProvider>
+      <WorkspaceProvider>
+        <Probe />
+      </WorkspaceProvider>
+    </ConfirmationProvider>,
   );
   if (kind === 'task') await screen.findByDisplayValue(task.description);
   else await screen.findByText(expense.description);
@@ -330,7 +333,14 @@ it('preserves only user edits through same-scope version loading and retains the
   expect(state.patches).toEqual([
     expect.objectContaining({ version: 1, description: 'My unsaved editing work' }),
   ]);
+  // It asks first, because the typed words are lost
   fireEvent.click(screen.getByRole('button', { name: 'Load latest version' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByText('Load the latest version?')).toBeNull());
+  expect(screen.getByDisplayValue('My unsaved editing work')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Load latest version' }));
+  await screen.findByText('Load the latest version?');
+  fireEvent.click(screen.getAllByRole('button', { name: 'Load latest version' }).at(-1)!);
   await screen.findByDisplayValue('Updated by another user');
   expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
   expect(screen.queryByDisplayValue('My unsaved editing work')).toBeNull();

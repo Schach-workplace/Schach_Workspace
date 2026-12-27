@@ -684,7 +684,7 @@ export default function TaskTemplates({
                     onChange={(e) => setEstimate(e.target.value)}
                   />
                 </Field>
-                <Field label="Relative all-day deadline offset">
+                <Field label="Deadline, days after the start">
                   <Input
                     type="number"
                     min={-366}
@@ -698,7 +698,7 @@ export default function TaskTemplates({
                 <Input value={tags} onChange={(e) => setTags(e.target.value)} />
               </Field>
               <div className="form-grid">
-                <Field label="Template owner policy">
+                <Field label="Who owns the task">
                   <WorkspaceSelect
                     value={ownerPolicy}
                     onValueChange={(selectedValue) => setOwnerPolicy(selectedValue)}
@@ -711,7 +711,7 @@ export default function TaskTemplates({
                   </WorkspaceSelect>
                 </Field>
                 {ownerPolicy === 'fixed' && (
-                  <Field label="Fixed task owner">
+                  <Field label="Owner of the task">
                     <WorkspaceSelect
                       value={fixedOwner}
                       onValueChange={(selectedValue) => setFixedOwner(selectedValue)}

@@ -237,7 +237,7 @@ export default function ReceiptExtractionReview({
         ))}
         {ready && (
           <>
-            <Field label="Reviewed destination department">
+            <Field label="Department">
               <WorkspaceSelect
                 value={draft.departmentId}
                 onValueChange={(selectedValue) => change('departmentId', selectedValue)}

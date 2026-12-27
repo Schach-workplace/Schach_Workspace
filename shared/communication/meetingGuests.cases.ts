@@ -92,7 +92,7 @@ export function registerMeetingGuestCases(it: any, expect: any) {
     });
     expect(guests.map((g: { id: string }) => g.id)).toEqual(["g1", "g2"]);
     expect(guestStateLabel(guests[0])).toBe("Waiting in the lobby");
-    expect(guestStateLabel(guests[1])).toBe("Turned away");
+    expect(guestStateLabel(guests[1])).toBe("Rejected");
     expect(guestStateLabel({ state: "ended", endReason: "meeting_cancelled" })).toBe("Access ended");
     expect(guestDisplayLabel("Sam")).toBe("Sam (guest)");
     expect(isGuestIdentity("guest.mgst_1.mggr_1")).toBe(true);

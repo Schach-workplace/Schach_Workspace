@@ -405,7 +405,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
       open: "meetings",
       steps: [
         "During the meeting a notice tells you that somebody is waiting.",
-        "Press **Admit** to let the person in, or **Turn away** to refuse.",
+        "Press **Approve** to let the person in, or **Reject** to refuse.",
         "To see everybody who waits, open **Meetings**, press **Details** at the meeting, then **More** and **People in the meeting**.",
         "Tick **Everyone waits in the lobby** there when colleagues have to wait too.",
       ],

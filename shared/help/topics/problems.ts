@@ -281,7 +281,7 @@ export const problemsHelp: readonly HelpArticle[] = [
       steps: [
         "Read the message at the top of the task. Do not close the page yet.",
         "If the task was updated while you were editing, copy the words that you want to keep.",
-        "Press **Load latest version**. It takes away your own changes that are not saved.",
+        "Press **Load latest version**. It takes away your own changes that are not saved. In a task it asks you first.",
         "Write your changes once more and press **Save changes**.",
       ],
     },

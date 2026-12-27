@@ -60,7 +60,7 @@ it('ignores a statement tool link for a role without finance authority', () => {
     within(tools).getByRole('button', { name: 'Receipt extraction' }).getAttribute('aria-pressed'),
   ).toBe('true');
   expect(screen.queryByLabelText(/UTF-8 bank CSV/)).toBeNull();
-  expect(screen.getByLabelText(/JPEG, PNG or PDF receipt/)).toBeTruthy();
+  expect(screen.getByLabelText(/JPEG or PNG photo of the receipt/)).toBeTruthy();
 });
 
 it('marks the active tool for finance authority', () => {

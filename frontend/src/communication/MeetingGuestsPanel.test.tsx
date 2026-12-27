@@ -44,9 +44,9 @@ it('shows every guest labelled as a guest, read-only for a non-organizer', async
   });
   render(<MeetingGuestsPanel company="c1" meetingId="m1" occurrenceId="o1" canManage={false} />);
   expect(await screen.findByLabelText('Sam, guest, Waiting in the lobby')).toBeTruthy();
-  expect(screen.getByLabelText('Ann, guest, Admitted')).toBeTruthy();
+  expect(screen.getByLabelText('Ann, guest, Approved')).toBeTruthy();
   expect(screen.getAllByText('Guest')).toHaveLength(2);
-  expect(screen.queryByRole('button', { name: 'Admit' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Create guest link' })).toBeNull();
 });
 
@@ -59,7 +59,7 @@ it('lets the organizer admit, issue (shown once) and revoke', async () => {
     return Promise.resolve(guests);
   });
   render(<MeetingGuestsPanel company="c1" meetingId="m1" occurrenceId="o1" canManage />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Admit' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('/companies/c1/meetings/m1/guests/g1/admit', { method: 'POST', body: { expectedVersion: 1 } }),
   );
@@ -78,7 +78,7 @@ it('lets the organizer admit, issue (shown once) and revoke', async () => {
   );
   await waitFor(() => expect(screen.queryByLabelText('Guest link')).toBeNull());
   expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Turn away' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Reject' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
 });
 

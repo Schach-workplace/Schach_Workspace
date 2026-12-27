@@ -144,14 +144,14 @@ export function MeetingLobbyPanel({
                       disabled={!!busy}
                       onClick={() => void decide(e, 'admit')}
                     >
-                      Admit
+                      Approve
                     </Button>
                     <Button
                       variant="outline"
                       disabled={!!busy}
                       onClick={() => void decide(e, 'reject')}
                     >
-                      Turn away
+                      Reject
                     </Button>
                   </>,
                 ),
@@ -162,7 +162,7 @@ export function MeetingLobbyPanel({
         <section className="meeting-access-section" aria-labelledby="meeting-lobby-in">
           <h3 id="meeting-lobby-in">In the meeting ({inMeeting.length})</h3>
           {inMeeting.length === 0 ? (
-            <p className="meeting-access-empty">No admitted participants yet.</p>
+            <p className="meeting-access-empty">Nobody is in the meeting yet.</p>
           ) : (
             <ul aria-label="In the meeting">
               {inMeeting.map((e) =>

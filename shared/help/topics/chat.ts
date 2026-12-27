@@ -631,7 +631,7 @@ export const chatHelp: readonly HelpArticle[] = [
       steps: [
         "Open the chat in **Connect** and press its picture at the top (**Conversation details**).",
         "To add a new person as moderator, choose the name in **Person**, choose **moderator** in **Conversation role** and press **Add participant**.",
-        "To give the chat to somebody else, press **Transfer ownership** beside the name. It happens at once, without a question.",
+        "To give the chat to somebody else, press **Transfer ownership** beside the name and confirm it. You become an ordinary member then.",
       ],
     },
     app: {

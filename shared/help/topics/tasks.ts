@@ -174,8 +174,8 @@ export const tasksHelp: readonly HelpArticle[] = [
         "Press the button for a new task template. To change one, choose it in **Template** and press **Edit template**.",
         "Write the **Template name** and the **Default task title**.",
         "Write the checks in **Checklist entries, one per line**.",
-        "In **Relative all-day deadline offset** write how many days the task has.",
-        "In **Template owner policy** choose who gets the task.",
+        "In **Deadline, days after the start** write how many days the task has.",
+        "In **Who owns the task** choose who gets the task.",
         "Press **Save scoped template**.",
       ],
     },
@@ -343,7 +343,7 @@ export const tasksHelp: readonly HelpArticle[] = [
       "When the task is already in review, the reviewer gets a notice about the new file.",
     ],
     problems: [
-      { problem: "It says that accepted work must be reopened.", answer: "The task is Done. Open it again first, then add the file." },
+      { problem: "It says that accepted work must be reopened.", answer: "The task is Done. Open it again first, then add the file. On the website **Upload** is not there while a task is Done." },
       { problem: "The camera is off for this app.", answer: "Turn on the camera for the app in the settings of the phone, or use Add file." },
       { problem: "The file is refused.", answer: "It is too large or of another type. Save it as a PDF or as a photo, below 10 MB." },
     ],
@@ -654,7 +654,7 @@ export const tasksHelp: readonly HelpArticle[] = [
       steps: [
         "Open **Projects** and open the project.",
         "Press **Review project task schedule** and tick the tasks.",
-        "In **Schedule method** choose **Company-calendar day shift** and write the days in **Signed day offset**. A minus moves the tasks earlier.",
+        "In **Schedule method** choose **Company-calendar day shift** and write the days in **Move by how many days**. A minus moves the tasks earlier.",
         "Or choose **Manual reviewed dates** and set the dates of each task.",
         "Write a **Reason** for each task and press **Preview schedule**.",
         "Look at the new dates and press **Confirm reviewed schedule**.",

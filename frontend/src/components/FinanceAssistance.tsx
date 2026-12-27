@@ -410,16 +410,16 @@ export default function FinanceAssistance({
                 disabled={!!m.attempt || m.busy}
               >
                 <Field
-                  label={`Choose ${tab === 'receipt' ? 'JPEG, PNG or PDF receipt' : 'UTF-8 bank CSV'}`}
+                  label={`Choose ${tab === 'receipt' ? 'JPEG or PNG photo of the receipt' : 'UTF-8 bank CSV'}`}
                 >
                   <Input
                     type="file"
-                    accept={tab === 'receipt' ? '.jpg,.jpeg,.png,.pdf' : '.csv'}
+                    accept={tab === 'receipt' ? '.jpg,.jpeg,.png' : '.csv'}
                     onChange={(e) => setFile(e.target.files?.[0])}
                   />
                 </Field>
                 {tab === 'receipt' && (
-                  <Field label="Reviewed destination department">
+                  <Field label="Department">
                     <WorkspaceSelect
                       value={department}
                       onValueChange={(selectedValue) => setDepartment(selectedValue)}

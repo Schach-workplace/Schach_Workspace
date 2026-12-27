@@ -53,7 +53,7 @@ it('shows waiting guests and members in the active call and submits versioned de
   const prompt = await screen.findByRole('region', { name: 'Meeting admission' });
   expect(screen.getByText('Sam')).toBeTruthy();
   expect(screen.getByText('Peer')).toBeTruthy();
-  fireEvent.click(within(screen.getByText('Sam').closest('li')!).getByRole('button', { name: 'Admit' }));
+  fireEvent.click(within(screen.getByText('Sam').closest('li')!).getByRole('button', { name: 'Approve' }));
   await waitFor(() => {
     expect(request).toHaveBeenCalledWith(
       '/companies/c1/meetings/m1/lobby/mgst_1/admit',
@@ -62,7 +62,7 @@ it('shows waiting guests and members in the active call and submits versioned de
     expect(screen.queryByText('Sam')).toBeNull();
     expect(screen.getByText('Peer')).toBeTruthy();
   });
-  fireEvent.click(within(prompt).getByRole('button', { name: 'Admit' }));
+  fireEvent.click(within(prompt).getByRole('button', { name: 'Approve' }));
   await waitFor(() => expect(request).toHaveBeenCalledWith(
     '/companies/c1/meetings/m1/lobby/mlbe_2/admit',
     expect.objectContaining({ method: 'POST', body: { expectedVersion: 1 } }),
@@ -74,7 +74,7 @@ it('keeps the in-call admission prompt hidden when the server denies management'
   render(<MeetingAdmissionPrompt company="c1" meetingId="m1" occurrenceId="o1" />);
   await waitFor(() => expect(request).toHaveBeenCalled());
   expect(screen.queryByRole('region', { name: 'Meeting admission' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Admit' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
 });
 
 it('shows members and labelled guests, read-only for someone who is not the host', async () => {
@@ -84,7 +84,7 @@ it('shows members and labelled guests, read-only for someone who is not the host
   expect(screen.getByLabelText('Sam (guest), waiting')).toBeTruthy();
   expect(screen.getByLabelText('Alice, admitted')).toBeTruthy();
   expect(screen.getByText('1 of 3 seats taken (one is held for the host)')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Admit' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Lock meeting' })).toBeNull();
 });
 
@@ -115,12 +115,12 @@ it('lets the host admit (with the version), lock, and explains a full meeting', 
     return view(true, locked);
   });
   render(<MeetingLobbyPanel company="c1" meetingId="m1" occurrenceId="o1" names={names} />);
-  const admits = await screen.findAllByRole('button', { name: 'Admit' });
+  const admits = await screen.findAllByRole('button', { name: 'Approve' });
   fireEvent.click(admits[0]);
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('/companies/c1/meetings/m1/lobby/mlbe_2/admit', { method: 'POST', body: { expectedVersion: 1 } }),
   );
-  fireEvent.click((await screen.findAllByRole('button', { name: 'Admit' }))[1]);
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Approve' }))[1]);
   expect((await screen.findByRole('alert')).textContent).toMatch(/meeting is full/);
   fireEvent.click(screen.getByRole('button', { name: 'Lock meeting' }));
   await waitFor(() =>

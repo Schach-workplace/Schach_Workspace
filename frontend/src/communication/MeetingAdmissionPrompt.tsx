@@ -119,7 +119,7 @@ export function MeetingAdmissionPrompt({
                 disabled={busy}
                 onClick={() => void decide(entry, 'reject')}
               >
-                Turn away
+                Reject
               </Button>
               <Button
                 type="button"
@@ -127,7 +127,7 @@ export function MeetingAdmissionPrompt({
                 disabled={busy}
                 onClick={() => void decide(entry, 'admit')}
               >
-                Admit
+                Approve
               </Button>
             </div>
           </li>

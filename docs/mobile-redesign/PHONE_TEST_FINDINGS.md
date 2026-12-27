@@ -220,27 +220,27 @@ The test goes on when something fails. Every failure is written here first. Afte
 ## Found while the help center was written (26 December 2026, read in the code, not tried)
 
 - 161 Website, meeting: a person who is asked to present only sees a notice for a moment, without a button. The app asks with "Present" and "Not now". Repaired: the website asks too.
-- 162 Website, task from a message and "Authorized intake queue": the list of owners has people whom the server then refuses. Open.
-- 163 Website: a finished task still has Upload, and the server refuses the file. Open.
-- 164 Website: a repeating task with a time can be filled in and fails only when it is sent. Open.
-- 165 Website: "Resolve after task acceptance" shows before there is a finished task, and to people without the right. Open.
-- 166 Import of tasks: an empty "Estimated hours" becomes 1 hour, and the limit is 10,000 hours (100,000 in the form). Open.
-- 167 Website: words that are hard to understand, such as "Relative all-day deadline offset", "Template owner policy", "Signed day offset". Open.
+- 162 Website, task from a message and "Authorized intake queue": the list of owners has people whom the server then refuses. Repaired 27 December: in the intake queue the list has only the people whom one leads. Task from a message: still open.
+- 163 Website: a finished task still has Upload, and the server refuses the file. Repaired 27 December: no Upload, and a sentence says that the task must be opened again first.
+- 164 Website: a repeating task with a time can be filled in and fails only when it is sent. Repaired 27 December: the choice is locked for a deadline with a time, and a hint says why.
+- 165 Website: "Resolve after task acceptance" shows before there is a finished task, and to people without the right. Repaired 27 December: the button is there only with a finished task and only for people with the right.
+- 166 Import of tasks: an empty "Estimated hours" becomes 1 hour, and the limit is 10,000 hours (100,000 in the form). Repaired 27 December: empty stays 0, and the limit is 100,000 hours, on the website and in the app.
+- 167 Website: words that are hard to understand, such as "Relative all-day deadline offset", "Template owner policy", "Signed day offset". Repaired 27 December: these three. Other hard words in Finance and in the intake queue are left.
 - 168 App, `meetings/invite-card` (ceo): the private chat said "You cannot open this chat" after a link, but the server gives it to this person. Repeat with the new build; when it comes again, look at the first requests after sign-in. Open.
 - 18:49 `account/change-password` (member, emulator): Scrolling UP until id: change-password-current is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED / FAILED. Run `20261226-184538-M13-T02-change-password-390`
 - 169 Website, project: Edit shows to every head and manager, and the server refuses it for projects of others. The app hides it. Repaired: the button follows the answer of the server.
 - 170 Website: the project form has no start date, and the end of a milestone and of a goal are not required, but in the app they are. Open, small.
 - 171 App, calendar: with a project filter the file cannot be shared, and the website has no such filter. Open, small.
-- 172 Website, goal reminder: the weekday is a number from 1 to 7. The app has the names of the days. Open.
+- 172 Website, goal reminder: the weekday is a number from 1 to 7. The app has the names of the days. Repaired 27 December: names of the days.
 - 173 Chat, website and app: reactions do not show under a message, only after its options are opened. Repaired: they stand under the message on both sides.
-- 174 Website: "Transfer ownership" of a chat happens at once, without a question. The app asks first. Open.
+- 174 Website: "Transfer ownership" of a chat happens at once, without a question. The app asks first. Repaired 27 December: it asks first.
 - 175 Website, chat: these are only in the app: rename a chat, change the role of a member, delete messages of others as owner or moderator, take a message out of the saved ones, attach several files at once, a poll without a message. Open.
 - 18:55 `auth/sign-in` (founder, emulator): Assert that id: workspace-tab-home is visible... FAILED / Assertion is false: id: workspace-tab-home is visible. Run `20261226-185258-M13-T02-sign-in-390`
 - 18:57 `auth/sign-in-no-internet` (founder, emulator): Assert that id: workspace-tab-home is visible... FAILED / Assertion is false: id: workspace-tab-home is visible. Run `20261226-185531-M13-T02-sign-in-no-internet-390`
-- 176 Website, receipt reading: it offers PDF, but the server reads only PNG and JPEG, so a PDF always fails. Open.
+- 176 Website, receipt reading: it offers PDF, but the server reads only PNG and JPEG, so a PDF always fails. Repaired 27 December: only JPEG and PNG.
 - 177 Possible security gap: "Registered devices" / "My devices" shows phones, and only browsers that joined a call. Another signed-in browser cannot be seen or signed out there (changing the password does it). Open, important.
 - 178 Server, iPhone calls (`call_voip.go`): switching off "Messages" seems to stop calls from ringing too. Look at it with the iPhone build. Open.
-- 179 Website, task: "Load latest version" throws typed changes away without a question. Open.
+- 179 Website, task: "Load latest version" throws typed changes away without a question. Repaired 27 December: it asks first (task).
 - 180 Website, guide review: it needs 10 letters of reason; the server and the app take any reason. Open, small.
 - 181 Names: "Workspace" on the website and "Workplace" in the app; Snooze / Remind me later, Void / Cancelled, Changes requested / Rejected, Local assistance / AI help, Audit exports / Activity record. One word for one thing would help. The owner decides.
 - 182 Website, search at the top: it finds only tasks. The app also finds people, projects, chats and messages. Open.
@@ -396,6 +396,10 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 203 **`finance/bank` stops when its file was brought in before** (test, not the app). It needs a reset server.
 - 204 **`finance/read-receipt` needs a server that reads receipts.** On the test server this is off, and the app says so rightly.
 - 205 **31 website tests and 2 app tests did not know the new meeting room** (found by GitHub on c949490d). The tests are adapted; the ones that looked for a missing button now open More first, so that they still prove something.
+- 206 **A tap on Approve just after the card folded away turned the own camera off** (27 December, `meetings/knock-approve`): the card folds away after 15 seconds, and the own picture lies under it. Now its place takes no taps for 0.7 seconds more. The two knock tests read the name and tap in one step, because one look at a running video can take 5 seconds.
+- 207 **Three server tests did not know the new keeping times** (GitHub on 7e76fe41): retention matrix, overlapping holds, migration 96. Adapted; the server was right.
+- 208 **Website, meetings: 11 scenarios with people of three departments and a guest** (27 December, `scripts/web-e2e/meetings.mjs`, 1280 wide): plan, answer, rename, move, change people and invite again, new organizer, cancel, repeat, no title, guest refused, no internet. All passed. Repaired on the way: the website said Admit and Turn away, the app Approve and Reject (now the same words); the heading People of a cancelled meeting was crossed out; the choices before joining are 44 high.
+- 209 A meeting summary can go to 200 people at most (`maxRecapReceivers`), a meeting holds 500. Repaired 27 December: 500.
 - 11:01 `finance/bank` (finance, emulator): Assert that "${'.*' + QA_BANK_LINE + '.*'}" is visible... FAILED / Assertion is false: ".*NEFT travel desk Ahmedabad.*" is visible. Run `20261227-105427-M13-T02-bank-390`
 - 11:05 `finance/read-receipt` (ananya, emulator): Assert that id: receipt-result is visible... FAILED / Run flow when true is true... FAILED. Run `20261227-110134-M13-T02-read-receipt-390`
 - 11:07 `meetings/list` (admin, emulator): Assert that id: meeting-row is visible... FAILED / Assertion is false: id: meeting-row is visible. Run `20261227-110544-M13-T02-list-390`
@@ -406,3 +410,15 @@ The test goes on when something fails. Every failure is written here first. Afte
 - 12:04 `meetings/polls` (founder, emulator): Assert that "You: Applause" is visible... FAILED / Assertion is false: "You: Applause" is visible. Run `20261227-120216-M13-T02-polls-390`
 - 12:09 `meetings/knock-approve` (founder, emulator): Assert that ".* joined" is visible... FAILED / Assertion is false: ".* joined" is visible. Run `20261227-120737-M13-T02-knock-approve-390`
 - 12:12 `meetings/knock-reject` (founder, emulator): Assert that "${QA_GUEST + " wants to join"}" is visible... FAILED / Assertion is false: "Suresh Lift wants to join" is visible. Run `20261227-120947-M13-T02-knock-reject-390`
+- 12:46 `meetings/knock-approve` (founder, emulator): Assert that ".* is joining/.* joined" is visible... FAILED / Assertion is false: ".* is joining/.* joined" is visible. Run `20261227-124450-M13-T02-knock-approve-390`
+- 12:48 `meetings/knock-reject` (founder, emulator): Assert that "${QA_GUEST + " wants to join"}" is visible... FAILED / Assertion is false: "Suresh Lift wants to join" is visible. Run `20261227-124646-M13-T02-knock-reject-390`
+- 12:52 `meetings/polls` (founder, emulator): Assert that ".*: Applause" is visible... FAILED / Assertion is false: ".*: Applause" is visible. Run `20261227-124902-M13-T02-polls-390`
+- 18:12 `meetings/knock-reject` (founder, emulator): Assert that ".*asking again" is visible... FAILED / Assertion is false: ".*asking again" is visible. Run `20261227-131746-M13-T02-knock-reject-390`
+- 18:13 `meetings/waiting-room` (founder, emulator): Assert that id: meeting-join is visible... FAILED / Run steps/join.yaml... FAILED. Run `20261227-181225-M13-T02-waiting-room-390`
+- 18:22 `meetings/waiting-room` (founder, emulator): Assert that "1 person is waiting to join" is visible... FAILED / Assertion is false: "1 person is waiting to join" is visible. Run `20261227-181844-M13-T02-waiting-room-390`
+- 18:25 `meetings/two-people` (founder, emulator): Assert that id: meeting-one-to-one is visible... FAILED / Assertion is false: id: meeting-one-to-one is visible. Run `20261227-182238-M13-T02-two-people-390`
+- 18:38 `meetings/waiting-room` (founder, emulator): Assert that "1 person is waiting to join" is visible... FAILED / Assertion is false: "1 person is waiting to join" is visible. Run `20261227-183355-M13-T02-waiting-room-390`
+- 210 **Three more server tests after the change to 500 people** (GitHub on a7b44f7e): three constraints of migration 129 were not in the list of the online migrations, a test used 151 seats as too many, and the test with 500 people had no memberships on PostgreSQL. Repaired. The server tests run on this computer with a temporary PostgreSQL now too.
+- 211 `meetings/waiting-room` (27 December, three times): the colleague asked too early or too late, and the notice (5 seconds) was gone before the test looked. The dot on People was there. The flow opens People then. No fault of the app.
+- 27 December, evening: PASS knock-reject, join-one, camera-returns, host-gone (the founder takes over). 13:20 to 18:12 the computer slept, the failures of that time do not count. Website scenarios: 11 of 11 pass at 1280 and at 390 wide.
+- 18:43 `meetings/knock-while-presenting` (founder, emulator): Assert that "In the meeting, 2" is visible... FAILED / Assertion is false: "In the meeting, 2" is visible. Run `20261227-183924-M13-T02-knock-while-presenting-390`

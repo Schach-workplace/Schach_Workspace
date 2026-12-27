@@ -71,7 +71,7 @@ it('previews possible duplicates of the exact reviewed draft without accepting a
   set('Reviewed vendor', 'Fictional Cabs');
   set('Reviewed expense date', '2026-10-09');
   set(/Reviewed amount/, '1300.50');
-  set('Reviewed destination department', 'ops');
+  set('Department', 'ops');
   set('Reviewed category', 'travel');
   fireEvent.click(screen.getByRole('button', { name: 'Review exact draft and evidence audience' }));
   fireEvent.click(screen.getByRole('button', { name: 'Preview possible duplicates' }));

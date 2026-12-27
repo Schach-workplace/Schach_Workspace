@@ -368,7 +368,7 @@ export const financeHelp: readonly HelpArticle[] = [
       open: "finance",
       steps: [
         "Open **Finance** and go down to **Finance assistance**. Choose **Receipt extraction**.",
-        "Choose a photo of the receipt and the **Reviewed destination department**. Press **Reserve private file**.",
+        "Choose a photo of the receipt and the **Department**. Press **Reserve private file**.",
         "Choose the same file once more and press **Stage exact reserved file**.",
         "Press **Request clean assessment**. This is a safety check of the file.",
         "Tick **Use local receipt extraction; I will review all candidates** and press **Extract this receipt**.",

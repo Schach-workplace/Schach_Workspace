@@ -260,7 +260,7 @@ export default function ScheduleReview({
               </WorkspaceSelect>
             </Field>
             {method === 'calendar_day_shift' && (
-              <Field label="Signed day offset" hint="Negative moves earlier, positive later.">
+              <Field label="Move by how many days" hint="For example 3 for later, -3 for earlier.">
                 <Input
                   type="number"
                   min={-366}

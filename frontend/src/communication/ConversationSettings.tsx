@@ -102,7 +102,16 @@ export default function ConversationSettings({
                       <Button
                         className="button button-secondary button-small"
                         aria-label={`Transfer ownership to ${name}`}
-                        onClick={() => void change(m.userId, true, 'owner')}
+                        onClick={async () => {
+                          if (
+                            await confirm({
+                              title: `Make ${name} the owner?`,
+                              description: 'You become an ordinary member. Only the new owner can give the chat back.',
+                              confirmLabel: 'Transfer ownership',
+                            })
+                          )
+                            await change(m.userId, true, 'owner');
+                        }}
                       >
                         Transfer ownership
                       </Button>

@@ -7,6 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useEffect, useState, useEffectEvent, useRef } from 'react';
 import type { Conversation, Message } from './types';
 import type { WorkspaceData, Task } from '../types';
+import { ownsScope } from '../components/UI';
 import {
   canPinMore,
   linkLabel,
@@ -34,6 +35,7 @@ interface Intake {
   version: number;
   departmentId: string;
   taskId: string;
+  createdBy?: string;
   createdAt: string;
 }
 interface ExpenseLink {
@@ -65,6 +67,12 @@ export default function WorkflowTools({
   onSource?: (id: string) => void;
 }) {
   const [mode, setMode] = useState<'request' | 'expense'>('request');
+  const maySort = (item: Intake) =>
+    ['founder', 'ceo', 'admin'].includes(data.me.role) ||
+    (data.me.role === 'head' && item.departmentId === data.me.departmentId);
+  // A task that is not in the list yet stays possible: the server decides then
+  const taskDone = (item: Intake) =>
+    (data.tasks.find((task) => task.id === item.taskId)?.status ?? 'done') === 'done';
   const [title, setTitle] = useState(source?.body.slice(0, 200) ?? '');
   const [summary, setSummary] = useState('');
   const [department, setDepartment] = useState(data.me.departmentId ?? '');
@@ -688,8 +696,7 @@ export default function WorkflowTools({
           <p>{item.summary}</p>
           <small>Created {new Date(item.createdAt).toLocaleString()}</small>
           {item.state === 'open' &&
-            (['founder', 'ceo', 'admin'].includes(data.me.role) ||
-              (data.me.role === 'head' && item.departmentId === data.me.departmentId)) && (
+            maySort(item) && (
               <div className="connect-workflow-assign">
                 <Label>
                   Task owner
@@ -698,7 +705,7 @@ export default function WorkflowTools({
                     onValueChange={(selectedValue) => setOwner(selectedValue)}
                   >
                     {data.people
-                      .filter((p) => p.active && p.role !== 'viewer')
+                      .filter((p) => p.active && p.role !== 'viewer' && ownsScope(data, p.id))
                       .map((p) => (
                         <SelectOption key={p.id} value={p.id}>
                           {p.name}
@@ -737,15 +744,17 @@ export default function WorkflowTools({
             )}
           {!['resolved', 'cancelled'].includes(item.state) && data.me.role !== 'viewer' && (
             <>
-              <Button
-                className="button button-secondary button-small"
-                onClick={() => {
-                  setClosing({ item, state: 'resolved' });
-                  setOutcomeReason('');
-                }}
-              >
-                Resolve after task acceptance
-              </Button>
+              {item.taskId && (maySort(item) || item.createdBy === data.me.id) && taskDone(item) && (
+                <Button
+                  className="button button-secondary button-small"
+                  onClick={() => {
+                    setClosing({ item, state: 'resolved' });
+                    setOutcomeReason('');
+                  }}
+                >
+                  Resolve after task acceptance
+                </Button>
+              )}
               <Button
                 className="button button-secondary button-small"
                 onClick={() => {

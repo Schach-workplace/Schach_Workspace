@@ -531,7 +531,7 @@ export const projectsHelp: readonly HelpArticle[] = [
         "Open **Projects**, press the project and then **Review project task schedule**.",
         "All open tasks are ticked. Take away the tick of tasks that must stay.",
         "In **Schedule method** choose **Manual reviewed dates** to set each date, or **Company-calendar day shift** to move all by the same days.",
-        "For the day shift, write the days in **Signed day offset**: 3 is three days later, -3 is three days earlier.",
+        "For the day shift, write the days in **Move by how many days**: 3 is three days later, -3 is three days earlier.",
         "Write a **Reason** for each task and press **Preview schedule**.",
         "Check the old and new dates. Press **Confirm reviewed schedule**.",
       ],

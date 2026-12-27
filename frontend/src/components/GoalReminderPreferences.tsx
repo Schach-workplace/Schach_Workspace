@@ -117,14 +117,15 @@ function ReminderEditor({
             <SelectOption value="monthly">Monthly</SelectOption>
           </WorkspaceSelect>
         </Field>
-        <Field label="Weekday (Monday 1 – Sunday 7)">
-          <Input
-            type="number"
-            min={1}
-            max={7}
-            value={ready || draft.authored ? draft.weekday : ''}
-            onChange={(e) => set('weekday', Number(e.target.value))}
-          />
+        <Field label="Weekday">
+          <WorkspaceSelect
+            value={ready || draft.authored ? String(draft.weekday) : ''}
+            onValueChange={(selectedValue) => set('weekday', Number(selectedValue))}
+          >
+            {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day, index) => (
+              <SelectOption key={day} value={String(index + 1)}>{day}</SelectOption>
+            ))}
+          </WorkspaceSelect>
         </Field>
         <Field label="Month day (1–28)">
           <Input

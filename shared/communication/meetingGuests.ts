@@ -215,11 +215,11 @@ export function guestStateLabel(g: Pick<MeetingGuest, "state" | "endReason">): s
     case "waiting":
       return "Waiting in the lobby";
     case "admitted":
-      return "Admitted";
+      return "Approved";
     case "left":
       return "Left";
     case "removed":
-      return g.endReason === "denied" ? "Turned away" : g.endReason === "link_revoked" ? "Link revoked" : "Removed";
+      return g.endReason === "denied" ? "Rejected" : g.endReason === "link_revoked" ? "Link revoked" : "Removed";
     default:
       return "Access ended";
   }

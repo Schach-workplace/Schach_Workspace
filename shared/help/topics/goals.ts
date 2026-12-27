@@ -213,7 +213,7 @@ export const goalsHelp: readonly HelpArticle[] = [
         "Open **Goals** and press **Open goal** on your goal.",
         "Press **My reminder preference** and turn on **Enable my goal update reminder**.",
         "In **Cadence** choose **Weekly** or **Monthly**.",
-        "For weekly, write the day as a number: 1 is Monday and 7 is Sunday. For monthly, write a day from 1 to 28.",
+        "For weekly, choose the **Weekday**. For monthly, write a day from 1 to 28.",
         "Choose the **Company local reminder time** and write a **Preference reason**.",
         "Press **Save my reminder preference**.",
       ],

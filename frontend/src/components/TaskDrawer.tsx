@@ -693,7 +693,15 @@ function TaskDrawerBody({
             <Button
               type="button"
               className="text-button"
-              onClick={() => {
+              onClick={async () => {
+                if (
+                  !(await confirm({
+                    title: 'Load the latest version?',
+                    description: 'What you typed here is lost.',
+                    confirmLabel: 'Load latest version',
+                  }))
+                )
+                  return;
                 setDraft(makeDraft(task));
                 setVersion(task.version);
                 setFetchedTagText(task.tags.join(', '));
@@ -1290,9 +1298,19 @@ function TaskDrawerBody({
                       </WorkspaceSelect>
                     </Field>
                     <div className="form-grid">
-                      <Field label="Repeat">
+                      <Field
+                        label="Repeat"
+                        hint={
+                          draft.deadlineMode === 'timed'
+                            ? 'A repeating task needs an all-day deadline. Take the time away first.'
+                            : undefined
+                        }
+                      >
                         <WorkspaceSelect
-                          disabled={!structural}
+                          disabled={
+                            !structural ||
+                            (draft.deadlineMode === 'timed' && draft.recurrence === 'none')
+                          }
                           value={draft.recurrence}
                           onValueChange={(selectedValue) =>
                             set('recurrence', selectedValue as Draft['recurrence'])
@@ -1537,9 +1555,13 @@ function TaskDrawerBody({
             <div className="section-header">
               <div>
                 <h3>Files & evidence</h3>
-                <p>Supporting documents for a confident review.</p>
+                <p>
+                  {task.status === 'done'
+                    ? 'This task is finished. Reopen it to add a file.'
+                    : 'Supporting documents for a confident review.'}
+                </p>
               </div>
-              {canEvidence && (
+              {canEvidence && task.status !== 'done' && (
                 <Button
                   variant="secondary"
                   size="workspace"

@@ -119,13 +119,13 @@ it('reminder rejected input can be corrected as new intent, then explicitly load
   changeField(screen.getByLabelText('Preference reason'), {
     target: { value: 'Human preference' },
   });
-  changeField(screen.getByLabelText('Weekday (Monday 1 – Sunday 7)'), {
-    target: { value: '9' },
+  changeField(screen.getByLabelText('Weekday'), {
+    target: { value: '5' },
   });
   fireEvent.submit(screen.getByLabelText('Preference reason').closest('form')!);
   await screen.findByText('Discard submitted intent and edit');
   fireEvent.click(screen.getByText('Discard submitted intent and edit'));
-  changeField(screen.getByLabelText('Weekday (Monday 1 – Sunday 7)'), {
+  changeField(screen.getByLabelText('Weekday'), {
     target: { value: '2' },
   });
   fireEvent.submit(screen.getByLabelText('Preference reason').closest('form')!);

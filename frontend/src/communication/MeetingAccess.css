@@ -95,6 +95,17 @@
 
 .meeting-prejoin-checks > button {
   justify-self: start;
+  min-height: 44px;
+}
+/* The whole line is the switch, not only the small box */
+.meeting-prejoin-checks [data-slot='field'][data-orientation='horizontal'] {
+  min-height: 44px;
+  align-items: center;
+}
+.meeting-prejoin-checks [data-slot='field-label'] {
+  min-height: 44px;
+  align-items: center;
+  cursor: pointer;
 }
 
 .meeting-prejoin-lobby {

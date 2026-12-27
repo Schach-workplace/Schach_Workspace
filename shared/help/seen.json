@@ -1,6 +1,6 @@
 {
   "add-a-file-to-a-task": {
-    "web": "ab788ab0c10517d5",
+    "web": "f251fd3c63384f9b",
     "app": "f755d4689683c35d"
   },
   "add-a-milestone": {
@@ -16,7 +16,7 @@
     "app": "e99122f1d8633d97"
   },
   "add-or-remove-people-in-a-chat": {
-    "web": "c663fd22ba0b4521",
+    "web": "b2b32153369d7e8b",
     "app": "803fed0cbadc515e"
   },
   "answer-a-meeting-invitation": {
@@ -68,11 +68,11 @@
     "app": "c6d675fa4ea4b8c4"
   },
   "block-a-person": {
-    "web": "f8d78840bc648a16",
+    "web": "5283469f15c354c6",
     "app": "37a552b7152f4013"
   },
   "bring-in-a-bank-statement": {
-    "web": "02269a6bdabda422",
+    "web": "a17e18ed65ca116d",
     "app": "e3b071063f7fe51d"
   },
   "call-a-group": {
@@ -88,7 +88,7 @@
     "app": "f9d0b9bec74c5b08"
   },
   "change-a-deadline": {
-    "web": "4eacf73710512431",
+    "web": "de920afd8d470db6",
     "app": "095332f12ff24023"
   },
   "change-a-goal": {
@@ -104,7 +104,7 @@
     "app": "577135f3d4a6403b"
   },
   "change-chat-settings": {
-    "web": "972ab39fe72a4292",
+    "web": "52361a794442fe62",
     "app": "94f4cc5eadaec22c"
   },
   "change-company-details": {
@@ -136,11 +136,11 @@
     "app": "43302aef38031a6b"
   },
   "change-the-owner-of-a-task": {
-    "web": "4eacf73710512431",
+    "web": "de920afd8d470db6",
     "app": "81214c1a9b171f2c"
   },
   "change-the-status-of-a-task": {
-    "web": "d8a300215610b45c",
+    "web": "301c2f82b3cc1954",
     "app": "933c395f84802a89"
   },
   "check-a-company-guide": {
@@ -152,7 +152,7 @@
     "app": "893769c1b81719af"
   },
   "check-possible-duplicates": {
-    "web": "972cf7c8899daf15",
+    "web": "7ff1b6cc1179bc65",
     "app": "ab97f12497ee5476"
   },
   "check-the-plan": {
@@ -168,7 +168,7 @@
     "app": "e3c20c723d7776be"
   },
   "choose-who-leads-a-chat": {
-    "web": "f8d78840bc648a16",
+    "web": "5283469f15c354c6",
     "app": "04995d22591cd1ed"
   },
   "correct-a-goal-result": {
@@ -188,7 +188,7 @@
     "app": "9a56547d38466d3f"
   },
   "create-a-task": {
-    "web": "28593545bfb373d2",
+    "web": "647bf451c8365964",
     "app": "cf005e0d0044015f"
   },
   "export-a-chat": {
@@ -341,15 +341,15 @@
     "app": "61ad9f910666fa77"
   },
   "let-guests-in": {
-    "web": "ec7e2ac4e8ac231b",
+    "web": "0aefa4d17f0dd3e8",
     "app": "73686431a83e0e5a"
   },
   "link-tasks": {
-    "web": "bf6cd3c63041e0a8",
+    "web": "40086f170663b027",
     "app": "18b857d4475e51f7"
   },
   "log-time-on-a-task": {
-    "web": "ab788ab0c10517d5",
+    "web": "f251fd3c63384f9b",
     "app": "5bc172b42a25ace5"
   },
   "make-a-development-plan": {
@@ -369,7 +369,7 @@
     "app": "2f366c64437b3185"
   },
   "make-a-task-template": {
-    "web": "28ff3aec5fa64406",
+    "web": "8ed5eb0e03b65cc4",
     "app": "bb1b5df8941f1357"
   },
   "make-this-phone-ring-for-calls": {
@@ -388,7 +388,7 @@
     "app": "1faabac02ea59dd4"
   },
   "match-bank-lines": {
-    "web": "8ddd7d2344cdc4a6",
+    "web": "41ed6151b3f76518",
     "app": "7a6e2c01b0c6f9c6"
   },
   "mention-a-person-in-a-chat": {
@@ -404,11 +404,11 @@
     "app": "893769c1b81719af"
   },
   "move-dates-of-many-tasks": {
-    "web": "6057cc643ceb4d4c",
+    "web": "bda3cba80eb7e357",
     "app": "5157902268495399"
   },
   "move-dates-of-tasks": {
-    "web": "6057cc643ceb4d4c",
+    "web": "bda3cba80eb7e357",
     "app": "ab8f65dae3b2de12"
   },
   "mute-a-chat": {
@@ -420,7 +420,7 @@
     "app": "a8a01b75f97cb8ce"
   },
   "open-a-task-again": {
-    "web": "7b91af8d806b7485",
+    "web": "9ada8cb8e9369522",
     "app": "c82f26b540ae9f10"
   },
   "open-files-and-boards-of-a-chat": {
@@ -463,7 +463,7 @@
     "app": "5f0e6296efc06fa3"
   },
   "read-a-receipt": {
-    "web": "507e6c7c1382793e",
+    "web": "b81f448cd5fc8e51",
     "app": "0a92add4eae6a294"
   },
   "read-my-inbox": {
@@ -487,7 +487,7 @@
     "app": "c5251eb2704f434b"
   },
   "remind-me-to-update-a-goal": {
-    "web": "0dde789d51e84ce1",
+    "web": "9ff272fa2e79b98a",
     "app": "58aae17b93158dd0"
   },
   "repeat-a-meeting": {
@@ -495,7 +495,7 @@
     "app": "71a58d528b2cbcd0"
   },
   "repeat-a-task": {
-    "web": "28593545bfb373d2",
+    "web": "647bf451c8365964",
     "app": "765b01e21191a45c"
   },
   "reset-forgotten-password": {
@@ -507,7 +507,7 @@
     "app": "3b8bb3ef6496d049"
   },
   "review-a-task": {
-    "web": "b39b773f42b5e745",
+    "web": "08ac0bfabca5b070",
     "app": "0f97ce15a3179bd2"
   },
   "review-who-has-access": {
@@ -519,7 +519,7 @@
     "app": "93548eebf304b1cf"
   },
   "save-again-when-it-failed": {
-    "web": "4eacf73710512431",
+    "web": "de920afd8d470db6",
     "app": "6bd5792b00e02eb7"
   },
   "search-everything": {
@@ -616,7 +616,7 @@
     "app": "7732d0d3546e0c81"
   },
   "share-a-guest-link": {
-    "web": "b57460c19300a849",
+    "web": "751660ba366a77a8",
     "app": "042f27d564ccbbc4"
   },
   "sign-in-to-workplace": {
@@ -648,11 +648,11 @@
     "app": "99fa80f1e8407086"
   },
   "stop-a-guest-link": {
-    "web": "4bd5bd746b733dbf",
+    "web": "e1e22cc7f0527491",
     "app": "042f27d564ccbbc4"
   },
   "submit-a-task-for-review": {
-    "web": "7ab90ece16d18d14",
+    "web": "e6a58b2909429f14",
     "app": "0e0638ad9f4207ff"
   },
   "switch-company": {
@@ -692,7 +692,7 @@
     "app": "6c460a9cb01d49f2"
   },
   "use-a-task-template": {
-    "web": "28ff3aec5fa64406",
+    "web": "8ed5eb0e03b65cc4",
     "app": "561bdfcbac1e90ba"
   },
   "use-the-controls-in-a-call": {
@@ -708,7 +708,7 @@
     "app": "3c35cfbcf9b35ab2"
   },
   "work-with-a-checklist": {
-    "web": "fd954f8487a4a443",
+    "web": "edffc95cda18221c",
     "app": "33a93ac26d2752ee"
   },
   "work-without-internet": {
@@ -716,7 +716,7 @@
     "app": "0f604b3c593e4c8a"
   },
   "write-a-comment-on-a-task": {
-    "web": "ab788ab0c10517d5",
+    "web": "f251fd3c63384f9b",
     "app": "18c95e307f82b038"
   },
   "write-a-company-guide": {
