@@ -74,6 +74,7 @@ elseif ($Live) {
     $env:EXPO_PUBLIC_QA_BUILD = $null
     $env:EXPO_PUBLIC_SERVER_URL = 'https://work.schachengineers.com'
     $env:EAS_BUILD_PROFILE = 'production'
+    $env:WORKPLACE_VERSION_CODE = "$Live"
     $own = 'D:\SchachMobileQA\live-temp'
     $null = New-Item -ItemType Directory -Force -Path $own
     $env:TEMP = $own
@@ -125,8 +126,7 @@ try {
     Set-Location android
     # People send this file to each other: with packed libraries it is about 25 MB smaller
     $packed = $(if ($Staging -or $Live) { 'true' } else { 'false' })
-    $number = @($(if ($Live) { "-Pandroid.injected.version.code=$Live" }) | Where-Object { $_ })
-    & .\gradlew.bat "app:assemble$kind" @number "-Pexpo.useLegacyPackaging=$packed" -x lintVitalRelease --init-script "$PSScriptRoot\qa-build.init.gradle" "-PreactNativeArchitectures=$processor" --max-workers=4 --build-cache --console=plain
+    & .\gradlew.bat "app:assemble$kind" "-Pexpo.useLegacyPackaging=$packed" -x lintVitalRelease --init-script "$PSScriptRoot\qa-build.init.gradle" "-PreactNativeArchitectures=$processor" --max-workers=4 --build-cache --console=plain
     if ($LASTEXITCODE -ne 0) { Stop-Build 'the build failed, see the lines above' }
 }
 finally { Pop-Location }
