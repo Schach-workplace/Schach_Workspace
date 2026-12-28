@@ -25,6 +25,8 @@ COPY --from=api /out/workspace /app/workspace
 COPY --from=api /out/migrate /app/migrate
 COPY --from=api /out/media-inventory /app/media-inventory
 COPY --from=web /src/frontend/dist /app/web
+# Vite copies public files with their source permissions, including root-only sw.js.
+RUN chmod -R a+rX /app/web
 USER workspace
 EXPOSE 8080
 ENTRYPOINT ["/app/workspace"]
