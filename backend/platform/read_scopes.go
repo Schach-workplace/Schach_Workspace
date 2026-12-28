@@ -69,8 +69,8 @@ func workspaceAccessBasis(a *access) string {
 	// do not change visibility (see memberScopeChanged and commitMemberPatch).
 	type principal struct {
 		ID, UserID, Role, DepartmentID, ManagerID string
-		AccessEpoch                              int64
-		Active                                   bool
+		AccessEpoch                               int64
+		Active                                    bool
 	}
 	ms := make([]principal, 0, len(a.Members))
 	for _, m := range a.Members {
