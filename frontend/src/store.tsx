@@ -834,18 +834,22 @@ export function useTaskDetail(id: string, editing = false) {
   // The web store assembles every authorized list page before publishing data.
   // Its confirmed absence/version is therefore part of the selected read scope.
   const record = data?.tasks.find((t) => t.id === id);
+  const client = useQueryClient();
+  const queryKey = [
+    'workspace',
+    store.mode,
+    store.session?.user.id ?? '',
+    store.companyId,
+    'task:' + id,
+    record?.version ?? 'absent',
+    data?.readBasis,
+    data?.me.role,
+    data?.me.departmentId,
+    data?.me.managerId,
+    data?.me.memberAccessEpoch,
+  ];
   const result = useQuery({
-    queryKey: [
-      'workspace',
-      store.mode,
-      store.session?.user.id ?? '',
-      store.companyId,
-      'task:' + id,
-      record?.version ?? 'absent',
-      data?.readBasis,
-      data?.me.role,
-      data?.me.departmentId,
-    ],
+    queryKey,
     enabled: store.mode === 'api' && !!record && id !== '' && id !== 'new',
     staleTime: 0,
     retry: false,
@@ -860,21 +864,25 @@ export function useTaskDetail(id: string, editing = false) {
         signal,
       ),
   });
+  // Keep the mounted editor during a routine same-version poll. Explicit
+  // invalidation still withholds evidence until the server reauthorizes it.
+  const readable =
+    record &&
+    result.isFetchedAfterMount &&
+    !result.isError &&
+    (!result.isFetching || !client.getQueryState(queryKey)?.isInvalidated);
   return {
     task:
       store.mode === 'demo'
         ? data?.tasks.find((t) => t.id === id)
-        : record && result.isFetchedAfterMount && !result.isError && !result.isFetching
+        : readable
           ? result.data?.task
           : undefined,
     loading:
       store.mode === 'api' &&
       id !== 'new' &&
       (!result.isFetchedAfterMount || result.isPending || result.isFetching),
-    people:
-      record && result.isFetchedAfterMount && !result.isError && !result.isFetching
-        ? (result.data?.people ?? [])
-        : [],
+    people: readable ? (result.data?.people ?? []) : [],
     accessRevoked:
       result.error instanceof ApiError && [401, 403, 404].includes(result.error.status),
     error:

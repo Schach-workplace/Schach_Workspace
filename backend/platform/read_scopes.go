@@ -63,6 +63,22 @@ func accessBasis(a *access) string {
 	sort.Slice(ms, func(i, j int) bool { return ms[i].UserID < ms[j].UserID })
 	return payloadHash([]any{a.Company.ID, a.User.ID, a.Company.Timezone, a.Company.PermissionEpoch, ms})
 }
+
+func workspaceAccessBasis(a *access) string {
+	// Bind reads to the access graph. Profile edits also bump Version, but
+	// do not change visibility (see memberScopeChanged and commitMemberPatch).
+	type principal struct {
+		ID, UserID, Role, DepartmentID, ManagerID string
+		AccessEpoch                              int64
+		Active                                   bool
+	}
+	ms := make([]principal, 0, len(a.Members))
+	for _, m := range a.Members {
+		ms = append(ms, principal{m.ID, m.UserID, m.Role, m.DepartmentID, m.ManagerID, m.AccessEpoch, m.Active})
+	}
+	sort.Slice(ms, func(i, j int) bool { return ms[i].UserID < ms[j].UserID })
+	return payloadHash([]any{a.Company.ID, a.User.ID, a.Company.Timezone, a.Company.PermissionEpoch, ms})
+}
 func pageLimit(r *http.Request) (int, error) {
 	v := r.URL.Query().Get("limit")
 	if v == "" {

@@ -718,6 +718,8 @@ func (g *realtimeGateway) writeLoop(c *gatewayConn) {
 		case <-c.notify:
 		case <-heartbeat.C:
 			if time.Since(time.Unix(0, c.lastSeen.Load())) > 2*g.cfg.Heartbeat {
+				// No peer heartbeat: our own close frame is not a clean client exit.
+				c.cut.Store(true)
 				g.closeWith(c, websocket.StatusGoingAway, "Heartbeat timeout.", false)
 			} else {
 				g.enqueue(c, gatewayFrame{data: framePing})
@@ -740,6 +742,10 @@ func (g *realtimeGateway) writeLoop(c *gatewayConn) {
 			e := c.ws.Write(ctx, websocket.MessageText, f.data)
 			cancel()
 			if e != nil {
+				// Returning cancels the reader, which can otherwise miss this cut.
+				if !closing && c.ctx.Err() == nil && websocket.CloseStatus(e) == -1 {
+					c.cut.Store(true)
+				}
 				return
 			}
 		}

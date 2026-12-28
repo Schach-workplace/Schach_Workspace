@@ -111,6 +111,8 @@ interface Timers {
 export interface RealtimeOptions {
   /** Opens a new v2 socket (cookie or native bearer header, never a URL token). */
   open(): RealtimeSocket;
+  /** Optional discovery before the first upgrade. The stream still enforces access. */
+  available?: () => Promise<boolean>;
   /** Subscribe to every room the user is a member of (e.g. for incoming calls). */
   inbox?: boolean;
   timers?: Timers;
@@ -203,7 +205,18 @@ export class RealtimeConnection {
     this.typing = new TypingIndicators({ timers: this.timers, now: options.now });
     this.presence = new PresenceRoster();
     this.stopRoster = this.presence.onRosterChange(() => this.scheduleRoster());
-    this.connect();
+    if (options.available) {
+      options.available().then(
+        (enabled) => {
+          if (this.closed) return;
+          if (enabled) this.connect();
+          else this.setStatus("unavailable");
+        },
+        () => this.connect(),
+      );
+    } else {
+      this.connect();
+    }
   }
 
   /** Reports this device's activity (sent now if open, and after every reconnect). */

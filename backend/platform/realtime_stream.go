@@ -167,7 +167,9 @@ func (g *realtimeGateway) readLoop(c *gatewayConn) {
 	for {
 		_, b, e := c.ws.Read(c.ctx)
 		if e != nil {
-			c.cut.Store(websocket.CloseStatus(e) == -1 && c.ctx.Err() == nil)
+			if websocket.CloseStatus(e) == -1 && c.ctx.Err() == nil {
+				c.cut.Store(true)
+			}
 			return
 		}
 		c.lastSeen.Store(time.Now().UnixNano())
