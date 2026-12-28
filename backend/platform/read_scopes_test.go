@@ -198,6 +198,14 @@ func TestBootstrapReadBasisTracksMembershipGraph(t *testing.T) {
 	m := login(t, s, "basis-manager@example.com")
 	path := "/api/companies/" + cid + "/bootstrap"
 	_, before, _ := req(t, s, "GET", path, nil, m)
+	if err := db.Model(&Membership{}).Where("company_id=? AND user_id=?", cid, uid).
+		Updates(map[string]any{"title": "Senior engineer", "capacity_hours": 32, "version": 2}).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, profile, _ := req(t, s, "GET", path, nil, m)
+	if profile["readBasis"] != before["readBasis"] {
+		t.Fatal("profile-only update invalidated authorized reads")
+	}
 	db.Model(&Membership{}).Where("company_id=? AND user_id=?", cid, uid).Update("manager_id", "")
 	_, after, _ := req(t, s, "GET", path, nil, m)
 	if before["readBasis"] == nil || before["readBasis"] == after["readBasis"] {

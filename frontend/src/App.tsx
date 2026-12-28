@@ -1300,7 +1300,13 @@ function WorkspaceApp() {
       </Dialog.Dialog>
       {taskId && (
         <TaskDrawer
-          key={`${data.company.id}-${taskId}`}
+          key={JSON.stringify([
+            session.user.id,
+            data.company.id,
+            data.me.memberAccessEpoch,
+            data.readBasis,
+            taskId,
+          ])}
           taskId={taskId}
           initialProject={initialProject}
           onClose={() => setTaskId('')}

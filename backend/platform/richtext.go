@@ -75,6 +75,7 @@ func (s *Server) connectCapabilities(w http.ResponseWriter, r *http.Request) err
 	var release map[string]any
 	if e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		release = s.releaseCapability(tx, a.CompanyID, requestClientCapability(r))
+		release["realtimeV2"] = release["enabled"] == true && !s.realtime.cfg.Disabled
 		return nil
 	}); e != nil {
 		return e

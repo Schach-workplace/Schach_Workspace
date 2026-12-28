@@ -55,6 +55,7 @@ async function setup(
     accessRevoked: false,
     version: 1,
     detailCalls: 0,
+    listCalls: 0,
     pause: false,
     saveSucceeds: false,
     closeTask: vi.fn(),
@@ -106,7 +107,8 @@ async function setup(
           cursor: 'next',
           hasMore: true,
         });
-      if (path.includes('/tasks?'))
+      if (path.includes('/tasks?')) {
+        state.listCalls++;
         return reply({
           tasks:
             state.listed || kind !== 'task'
@@ -115,6 +117,7 @@ async function setup(
           cursor: '',
           hasMore: false,
         });
+      }
       if (path.includes('/expenses?'))
         return reply({
           expenses:
@@ -191,6 +194,7 @@ async function setup(
       <>
         {watchSource && <SelectedReadProbe />}
         <span>List version {rows[0]?.version ?? 'absent'}</span>
+        <span>List reads {state.listCalls}</span>
         <button
           onClick={() =>
             void client.invalidateQueries({
@@ -387,6 +391,20 @@ it('polls selected evidence even when the task version and membership basis do n
   expect(screen.getByText('List version 1')).toBeTruthy();
 });
 
+it('keeps focus and selection while revalidating the same authorized list', async () => {
+  const state = await setup('task', { watchSource: false });
+  const editor = screen.getByDisplayValue<HTMLTextAreaElement>('Private task context');
+  act(() => editor.focus());
+  changeField(editor, { target: { value: 'A private draft' } });
+  editor.setSelectionRange(3, 8);
+  const before = state.listCalls;
+  fireEvent.click(screen.getByText('Poll list'));
+  await screen.findByText(`List reads ${before + 1}`);
+  expect(screen.getByDisplayValue('A private draft')).toBe(editor);
+  expect(document.activeElement).toBe(editor);
+  expect([editor.selectionStart, editor.selectionEnd]).toEqual([3, 8]);
+});
+
 it('keeps a focused task field through a background poll and resumes polling after blur', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   const state = await setup('task', { watchSource: false });
@@ -404,7 +422,7 @@ it('keeps a focused task field through a background poll and resumes polling aft
   await act(async () => vi.advanceTimersByTimeAsync(30000));
   await waitFor(() => expect(state.detailCalls).toBeGreaterThan(1));
   expect(screen.getByRole('dialog')).toBe(drawer);
-  expect(screen.queryByDisplayValue('In-progress QA edit')).toBeNull();
+  expect(screen.getByDisplayValue('In-progress QA edit')).toBe(editor);
 
   state.pause = false;
   state.resolve!();

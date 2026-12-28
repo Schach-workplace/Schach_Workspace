@@ -1,5 +1,7 @@
 import { RealtimeConnection, type RealtimeSocket } from '../../../shared/communication/realtime';
 import { webClient } from '../data/clientInfo';
+import { ApiError } from '../data/api';
+import { communicationRequest } from './api';
 import { ActivityMonitor } from '../../../shared/communication/presence';
 
 // One v2 socket per company and user in this tab (T015), shared by the
@@ -26,6 +28,23 @@ export async function probeRealtime(company: string): Promise<'unsupported' | 'r
   url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
   const response = await fetch(url.href, { credentials: 'include' });
   return response.status === 404 ? 'unsupported' : 'retry';
+}
+
+// Negotiate once per shared lease group. Older servers may omit release,
+// in which case the normal upgrade + probe remains authoritative.
+async function gatewayAvailable(company: string) {
+  try {
+    const { release } = await communicationRequest<{
+      release?: { enabled?: boolean; realtimeV2?: boolean };
+    }>(company, '/connect/v2/capabilities?client=' + encodeURIComponent(webClient), {
+      signal: AbortSignal.timeout(5000),
+    });
+    return release?.enabled !== false && release?.realtimeV2 !== false;
+  } catch (error) {
+    // The API client handles hard denials. A transient negotiation failure
+    // cannot establish that the gateway is unavailable.
+    return !(error instanceof ApiError && [401, 403].includes(error.status));
+  }
 }
 
 interface Shared {
@@ -75,6 +94,7 @@ export function acquireRealtime(company: string, user: string): RealtimeLease | 
   let entry = shared.get(key);
   if (!entry || entry.connection.ended) {
     const connection = new RealtimeConnection({
+      available: () => gatewayAvailable(company),
       open: () => new WebSocket(realtimeURL(company)) as unknown as RealtimeSocket,
       inbox: true,
       probe: () => probeRealtime(company),

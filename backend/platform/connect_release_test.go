@@ -172,15 +172,20 @@ func TestReleaseBucketIsStableAndMonotonic(t *testing.T) {
 func TestReleaseGateFailsClosed(t *testing.T) {
 	f := newReleaseFix(t)
 	// Unconfigured: nobody is in the cohort.
-	if r := f.capability(t, f.cid, f.memberC); r["enabled"] != false || r["enforced"] != true || r["cohort"] != releaseCohortConnect2 {
+	if r := f.capability(t, f.cid, f.memberC); r["enabled"] != false || r["realtimeV2"] != false || r["enforced"] != true || r["cohort"] != releaseCohortConnect2 {
 		t.Fatalf("unconfigured cohort not closed: %v", r)
 	}
 	if st, _ := f.allow(t, f.cid, "allow"); st != 200 {
 		t.Fatalf("allow test tenant %d", st)
 	}
-	if r := f.capability(t, f.cid, f.memberC); r["enabled"] != true {
+	if r := f.capability(t, f.cid, f.memberC); r["enabled"] != true || r["realtimeV2"] != true {
 		t.Fatalf("allow-listed tenant not enabled: %v", r)
 	}
+	f.s.realtime.cfg.Disabled = true
+	if r := f.capability(t, f.cid, f.memberC); r["enabled"] != true || r["realtimeV2"] != false {
+		t.Fatalf("disabled stream must not disable other cohort features: %v", r)
+	}
+	f.s.realtime.cfg.Disabled = false
 	if r := f.capability(t, f.otherCID, f.eveC); r["enabled"] != false {
 		t.Fatalf("other tenant enabled: %v", r)
 	}
@@ -968,6 +973,30 @@ func TestReleaseKillDuringRegistrationClosesTheSocket(t *testing.T) {
 }
 
 // Failed and abnormal v2 sockets are part of the evidence.
+func TestReleaseEarlyHeartbeatTimeoutIsInterrupted(t *testing.T) {
+	f := newReleaseFix(t)
+	f.mustAllow(t)
+	f.s.useRealtime(RealtimeOptions{Heartbeat: 100 * time.Millisecond})
+	server := f.serve(t)
+	idle := mustDialV2(t, t.Context(), server, f.cid, f.memberC)
+	idle.waitClosed(5 * time.Second)
+	for range 100 {
+		halt, _, err := f.s.releaseEvaluations(t.Context(), time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := halt.Tracks["v2"][releaseClassConnect]
+		if count.Success != 0 {
+			t.Fatal("early heartbeat timeout recorded as success")
+		}
+		if count.ServerErr == 1 {
+			return
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	t.Fatal("missing interruption")
+}
+
 func TestReleaseCountsSocketOutcomes(t *testing.T) {
 	f := newReleaseFix(t)
 	f.mustAllow(t)
