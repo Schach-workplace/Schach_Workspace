@@ -6,6 +6,9 @@
 #   scripts/deploy.sh --check    # only show what would change
 #   scripts/deploy.sh --yes      # no question (for a scheduled or remote run)
 #   scripts/deploy.sh --yes --require-ci  # deploy only a main commit with passing CI
+# For the first Next rollout, run this version installed outside the previous
+# checkout and set SCHACH_DEPLOY_ROOT to that checkout. Use the same Compose
+# project and append deploy/compose.next-qa.yaml to the previous Compose files.
 #
 # What it does, in order, stopping at the first problem:
 #   1. Refuses if the checkout has local edits, is not on main, or cannot
@@ -80,6 +83,49 @@ for f in $COMPOSE_ENV_FILES; do compose_args+=(--env-file "$f"); done
 for f in $COMPOSE_FILES; do compose_args+=(-f "$f"); done
 dc() { docker compose "${compose_args[@]}" "$@"; }
 
+first_overlay=0
+previous_app_image=
+# On first adoption the old checkout cannot supply the candidate overlay. Keep
+# its public routing configuration available if the release must return to Vite.
+prepare_first_overlay() {
+  local overlay=deploy/compose.next-qa.yaml f directory
+  local -a args=()
+  [ -n "${NEXT_WEB_ORIGIN:-}" ] || return 0
+  [ ! -e "$overlay" ] || return 0
+  for f in $COMPOSE_FILES; do
+    if [ "${f#./}" = "$overlay" ]; then first_overlay=1; fi
+  done
+  [ "$first_overlay" = 1 ] || return 0
+  directory="$(git rev-parse --absolute-git-dir)/schach-next-recovery/$NEW"
+  if [ "$CHECK" = 1 ]; then
+    directory=$(mktemp -d)
+    trap 'rm -rf -- "$SCHACH_DEPLOY_RECOVERY_DIR"' EXIT
+  else
+    mkdir -p "$directory"
+  fi
+  export SCHACH_DEPLOY_RECOVERY_DIR="$directory"
+  git show "$NEW:$overlay" > "$directory/compose.yaml"
+  git show "$NEW:deploy/Caddyfile.next" > "$directory/Caddyfile.next"
+  cat > "$directory/gateway.yaml" <<'YAML'
+services:
+  web-gateway:
+    volumes:
+      - type: bind
+        source: ${SCHACH_DEPLOY_RECOVERY_DIR:?}/Caddyfile.next
+        target: /etc/caddy/Caddyfile
+        read_only: true
+YAML
+  for f in $COMPOSE_ENV_FILES; do args+=(--env-file "$f"); done
+  for f in $COMPOSE_FILES; do
+    if [ "${f#./}" = "$overlay" ]; then
+      args+=(-f "$directory/compose.yaml" -f "$directory/gateway.yaml")
+    else
+      args+=(-f "$f")
+    fi
+  done
+  compose_args=("${args[@]}")
+}
+
 retain_vite_assets() {
   local previous archive status=0
   previous=$(dc ps --all --quiet app) || return 1
@@ -87,6 +133,9 @@ retain_vite_assets() {
   if [[ "$previous" == *$'\n'* ]]; then
     echo "More than one previous app container was found." >&2
     return 1
+  fi
+  if [ "$first_overlay" = 1 ]; then
+    previous_app_image=$(docker inspect --format '{{.Image}}' "$previous") || return 1
   fi
   archive=$(mktemp) || return 1
   # Finish the source read before handing it to the replacement image. Then
@@ -155,6 +204,7 @@ else
   echo
   echo "No new database migrations."
 fi
+prepare_first_overlay
 dc config --quiet || fail "The production Compose configuration is invalid."
 
 # 3. CI status ---------------------------------------------------------------
@@ -265,6 +315,19 @@ migrate_ok() {
   state=$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$id") || return 1
   [ "$state" = 'exited 0' ]
 }
+wait_for_vite_gateway() {
+  local deadline=$((SECONDS + HEALTH_WAIT))
+  while [ $SECONDS -lt $deadline ]; do
+    if curl -fsS -m 5 "$HEALTH_URL" | grep -F '"ok":true' >/dev/null &&
+       curl -fsS -m 10 "${NEXT_WEB_ORIGIN%/}/" | grep -F '/assets/' >/dev/null &&
+       curl -fsS -m 10 "${NEXT_WEB_ORIGIN%/}/sw.js" | grep -F 'workspace-offline' >/dev/null &&
+       curl -fsS -m 10 "${NEXT_WEB_ORIGIN%/}/offline.html" | grep -F 'name="workspace-offline"' >/dev/null; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
 start_failed() {
   echo
   dc ps -a || true
@@ -277,13 +340,34 @@ start_failed() {
       # Leave the incomplete marker so a later deploy cannot silently remove
       # the fallback before an operator verifies the release.
       if WORKSPACE_PAGE_UPSTREAM=app:8080 dc up -d --no-deps --force-recreate web-gateway &&
-         curl -fsS -m 10 "${NEXT_WEB_ORIGIN%/}/" | grep -q '/assets/' &&
-         curl -fsS -m 10 "${NEXT_WEB_ORIGIN%/}/sw.js" >/dev/null; then
+         wait_for_vite_gateway; then
         log "failed ${NEW:0:7}: $1; Vite UI fallback active"
         fail "$1 The Vite UI fallback is active. Review web logs and retry the Next rollout."
       fi
     fi
     say "Putting ${OLD:0:7} back (this release had no migrations)"
+    if [ "$first_overlay" = 1 ]; then
+      [ -n "$previous_app_image" ] ||
+        fail "No previous Go image is available to restore. Backup: $backup"
+      cat > "$SCHACH_DEPLOY_RECOVERY_DIR/previous-app.yaml" <<YAML
+services:
+  app:
+    image: "$previous_app_image"
+    pull_policy: never
+YAML
+      compose_args+=(-f "$SCHACH_DEPLOY_RECOVERY_DIR/previous-app.yaml")
+      git reset --keep "$OLD"
+      if dc up -d --no-deps --no-build app &&
+         WORKSPACE_PAGE_UPSTREAM=app:8080 dc up -d --no-deps --no-build --force-recreate web-gateway &&
+         wait_for_vite_gateway &&
+         [ "$(docker inspect --format '{{.Image}}' "$(dc ps -q app)")" = "$previous_app_image" ]; then
+        rm -f -- "$incomplete"
+        log "failed ${NEW:0:7}: $1; restored Go ${OLD:0:7} and Vite through the retained gateway"
+        fail "$1 Restored the previous Go image and Vite UI at ${OLD:0:7}. Recovery configuration: $SCHACH_DEPLOY_RECOVERY_DIR"
+      fi
+      log "failed ${NEW:0:7}: $1; first-overlay rollback failed"
+      fail "$1 Could not verify the previous Go image and Vite gateway. Backup: $backup"
+    fi
     git reset --keep "$OLD"
     if WORKSPACE_WEB_REVISION="$OLD" dc up -d --build && healthy "$OLD"; then
       rm -f -- "$incomplete"
