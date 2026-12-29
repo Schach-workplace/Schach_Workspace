@@ -30,6 +30,64 @@ for (const view of ['calendar', 'my-work', 'tasks']) {
   });
 }
 
+test('E03 retries a committed task once after its save response is lost', async ({ page }) => {
+  const tasks = company + '/tasks';
+  const title = 'QA interrupted task ' + randomUUID();
+  const submissions: { id: string; retryKey: string; status: number }[] = [];
+  await enter(page, 'founder', 'tasks');
+  await page.route('**' + tasks, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch();
+    const { id } = await response.json();
+    const { retryKey } = route.request().postDataJSON();
+    submissions.push({ id, retryKey, status: response.status() });
+    if (submissions.length === 1) {
+      // Commit with Go before dropping the response to the browser.
+      return route.abort('connectionreset');
+    }
+    return route.fulfill({ response });
+  });
+
+  await page.getByRole('button', { name: /^(New task|Create task)$/i }).first().click();
+  const editor = page.getByRole('dialog');
+  const titleField = editor.getByPlaceholder('What needs to get done?');
+  await titleField.fill(title);
+  const deadline = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  await editor.getByLabel(/^Deadline\s*\*?$/).fill(deadline);
+  await editor.getByRole('button', { name: 'Create task', exact: true }).click();
+  const retry = editor.getByRole('button', { name: 'Retry same submission' });
+  await expect(retry).toBeVisible();
+  await expect(titleField).toHaveValue(title);
+  await retry.click();
+  await expect(editor).toHaveCount(0);
+
+  expect(submissions).toHaveLength(2);
+  expect(submissions[0]).toMatchObject({
+    id: expect.any(String),
+    retryKey: expect.any(String),
+    status: 200,
+  });
+  expect(submissions[0].retryKey).not.toBe('');
+  expect(submissions[1]).toEqual(submissions[0]);
+
+  const matching: string[] = [];
+  let cursor = '';
+  do {
+    const params = new URLSearchParams({ limit: '100' });
+    if (cursor) params.set('cursor', cursor);
+    const response = await page.request.get(tasks + '?' + params);
+    expect(response.status()).toBe(200);
+    const list = (await response.json()) as {
+      tasks: { id: string; title: string }[];
+      cursor: string;
+      hasMore: boolean;
+    };
+    matching.push(...list.tasks.filter((task) => task.title === title).map((task) => task.id));
+    cursor = list.hasMore ? list.cursor : '';
+  } while (cursor);
+  expect(matching).toEqual([submissions[0].id]);
+});
+
 test('E06 a second session sees task changes and a different tenant cannot read them', async ({
   page,
   browser,
