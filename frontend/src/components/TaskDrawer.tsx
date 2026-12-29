@@ -109,6 +109,7 @@ export default function TaskDrawer(props: {
   onClose: () => void;
   initialProject?: string;
   routeControlsBack?: boolean;
+  returnFocusTo?: HTMLElement | null;
 }) {
   useDialogBack(!props.routeControlsBack, props.onClose);
   const [assistanceOpen, setAssistanceOpen] = useState(false);
@@ -184,7 +185,12 @@ export default function TaskDrawer(props: {
               if (assistanceOpen) event.preventDefault();
             }}
             onCloseAutoFocus={(event) => {
-              if (assistanceOpen) event.preventDefault();
+              if (assistanceOpen) {
+                event.preventDefault();
+              } else if (props.returnFocusTo?.isConnected) {
+                event.preventDefault();
+                props.returnFocusTo.focus({ preventScroll: true });
+              }
             }}
           >
             {props.taskId !== 'new' && !detail.task ? (

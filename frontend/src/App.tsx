@@ -631,6 +631,7 @@ function WorkspaceApp() {
   const connectUnread = connectNotifications.summary?.badge ?? 0;
   const [filters, setFilters] = useState<TaskFilters>(emptyFilters);
   const [localTaskId, setTaskId] = useState('');
+  const taskOpener = useRef<HTMLElement | null>(null);
   const routeTaskId = memberDestination?.view === 'tasks' || memberDestination?.view === 'my-work'
     ? memberDestination.recordId : undefined;
   const taskId = localTaskId || routeTaskId;
@@ -725,6 +726,11 @@ function WorkspaceApp() {
     if (validateList && id !== 'new' && !data?.tasks.some((t) => t.id === id)) {
       store.notify('This task is no longer available in the current workspace.');
       return;
+    }
+    if (!taskId) {
+      taskOpener.current = document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     }
     setInitialProject(project);
     if (routed && id !== 'new' && routeId(id)) {
@@ -1372,6 +1378,7 @@ function WorkspaceApp() {
           initialProject={initialProject}
           routeControlsBack={!!routeTaskId && !localTaskId}
           onClose={closeTask}
+          returnFocusTo={taskOpener.current}
         />
       )}
       {store.mode === 'api' && (
