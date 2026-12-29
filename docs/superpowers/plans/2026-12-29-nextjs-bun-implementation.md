@@ -18,7 +18,7 @@
 | T03 | PWA installation, worker upgrade and push parity | T01, T02 | In review | 32 worker, registration, permission and revocation tests. Same-origin Vite v1 to Next v2 update and offline check. Edge reported the app installable with one root scope. Hosted provider and installed-device delivery pending. |
 | T04 | Test environment, CI and reversible web deployment | T01–T03 | In review | Local Linux artifacts, Compose validation, HTTPS gateway, readiness and Vite fallback exercised. CI now seeds the roster and checks canonical URLs and PWA routes. Hosted CI for new local commits remains pending. |
 | T05 | Go session support for authenticated SSR | T03, T04 | Verified | SQLite and PostgreSQL 18 session coverage passed. Web/native session separation, password gate, MFA recovery, expiry, logout and rollback were verified. HTTPS browser isolation and logout passed. |
-| T06 | Compact, permission-scoped Overview SSR pilot | T04, T05 | In review | Four-role parity, uncached HTML and RSC, prefetch suppression and browser Back after revocation passed on local HTTPS. Internal request timing recorded. Pilot remains opt-in pending hosted rollout. |
+| T06 | Compact, permission-scoped Overview SSR pilot | T04, T05 | In review | Four-role parity, uncached HTML and RSC, prefetch suppression and browser Back after revocation passed on local HTTPS. Eight local outage and recovery checks passed for HTML and RSC. Pilot remains opt-in pending hosted rollout. |
 | T07 | End-to-end qualification and rollback rehearsal | T04, T06 | In review | HTTPS rollback and runtime switchback passed with warm sessions, task writes, old-tab assets and the corrected worker. The original Android QA app passed local sign-in, writes, restart and its native link. Hosted provider and device checks remain open. |
 | T08 | Bun production-runtime qualification | T04, T07 | In review | Node and Bun 1.3.14 both passed nine browser cases and stopped cleanly in Linux amd64. Node remains the deployment default based on the measured local startup and memory results. |
 
@@ -188,7 +188,7 @@ Record each case below as **Pending**, **Pass**, **Fail** or **Blocked**. E2E ca
 | C08 | T05 | Cookie defaults, distinct pilot cookie, both cookies with conflicting actors, invalid pilot cookie without legacy fallback, cleanup, expiry, invalid session vs transient DB error, password change, MFA, native bearer and downgrade. | Go auth/mobile tests, `session_availability_test.go`, `login.mfa.test.tsx` | Pass (local) |
 | C09 | T06 | Same-day inputs produce matching role metrics, including timed deadlines, history gaps, blocked dependencies, capacity, 30-day window, zero values and records past page one. | `RoleOverview.test.ts`, `planning_overview_test.go`, summary parity tests on SQLite/PostgreSQL | Pass (local) |
 | C10 | T06 | Founder, CEO and head get their authorized summaries, member goes to My Work, outsider and revoked actor get no private response. Private detail rows do not serialize in summary. | Go read-transaction tests and Next integration | Pass (local) |
-| C11 | T06, T08 | Two concurrent tenants sharing a route path get distinct private payloads. Denial, expiry and temporary outage are distinct. Old worker gets a generic page. | Production-build integration, E14, E16 and E17 | Pending |
+| C11 | T06, T08 | Two concurrent tenants sharing a route path get distinct private payloads. Denial, expiry and temporary outage are distinct. Old worker gets a generic page. | Production-build integration, E14, E16 and E17 | Pass (local) |
 
 ## End-to-end acceptance matrix
 
@@ -252,6 +252,10 @@ These are illustrative Edge samples on the seeded 200-person environments at 40 
 Both Linux runtimes passed nine browser cases on the same seeded Go fixture, including scoped SSR, role calculation parity and offline behavior. The compact API and session suites passed five Go tests per database engine. Browser timing does not count internal Next-to-Go requests. The authenticated first summary issues two internal Go reads, session and Overview summary. Plain and Next router prefetch issue neither. In a separate ten-sample run per endpoint after two warm-ups, the 200-person PostgreSQL fixture returned the session in 42 ms p50 / 302 ms p95 and the summary in 220 ms p50 / 626 ms p95, with zero HTTP errors. The summary body was 177,800 bytes. Bootstrap, a 100-row task page and planning details separately measured 236, 309 and 677 ms p95. These are local endpoint timings with concurrent host activity. Hosted latency and load still need verification.
 
 The focused original UI suite passed 11 tests. A fallback navigation regression after company creation reproduced on the migrated tree and passed after the fix. The earlier full migrated run also reported a CallRecording failure, which passed 18/18 on independent reruns in both checkouts. A Linux candidate build completed the full Bun-invoked Vitest suite with 224 files and 1,809 tests passing. The older Windows reruns were stopped after repeated local connection errors. Hosted CI for the subsequent local commits remains pending.
+
+### Overview outage and recovery
+
+The local standalone pilot passed eight HTTP checks with an isolated relay that injected temporary upstream failures. A failed session lookup made zero tenant reads. A failed or stalled projection omitted private KPIs and left the application shell available. The stalled request returned after 4.03 seconds. HTML and RSC stayed private and uncached. The same session recovered both response types without a restart or new sign-in. This exercised the server fallback while the browser could still reach the application.
 
 ### Local HTTPS release rehearsal
 
