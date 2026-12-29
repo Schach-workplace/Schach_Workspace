@@ -59,7 +59,7 @@ export function projectAssignment(draft: TaskCreateDraft, work: WorkData, projec
     ownerId: assigned,
     departmentId: assignedOwner ? taskOwnerDefaults(assignedOwner, work).departmentId : prior.departmentId,
     reviewerId: reviewer?.id ?? "",
-    requiresApproval: !!(project.defaultRequiresApproval || reviewer),
+    requiresApproval: !!project.defaultRequiresApproval,
     ...manual,
   };
 }
@@ -74,7 +74,7 @@ export function taskOwnerDefaults(
       ownerId: eligible.id,
       departmentId: eligible.departmentId,
       reviewerId: eligible.reviewerId,
-      requiresApproval: !!eligible.reviewerId,
+      requiresApproval: false,
     };
   }
   const suggested = person.managerId || work.departments?.find((d) => d.id === person.departmentId)?.headId;
@@ -85,7 +85,7 @@ export function taskOwnerDefaults(
     ownerId: person.id,
     departmentId: (canAdmin(work) ? person.departmentId : work.me.departmentId) || "",
     reviewerId: reviewer?.id ?? "",
-    requiresApproval: !!reviewer,
+    requiresApproval: false,
   };
 }
 

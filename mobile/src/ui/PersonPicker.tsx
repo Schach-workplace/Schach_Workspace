@@ -43,10 +43,11 @@ export type PersonListProps = {
   intro?: string; // above the list: "They can see and help. The owner stays responsible."
   note?: string; // under the list
   none?: string; // a first row that chooses nobody: "No reviewer". Only for one person
+  alwaysSearch?: boolean;
 };
 
 // The list without its field, for a page or a sheet that is already there.
-export function PersonList({ people, value, multiple = false, onChange, intro, note, none }: PersonListProps) {
+export function PersonList({ people, value, multiple = false, onChange, intro, note, none, alwaysSearch }: PersonListProps) {
   const [search, setSearch] = useState("");
   const twice = sameNames(people);
   const words = plain(search).split(/\s+/).filter(Boolean);
@@ -58,7 +59,7 @@ export function PersonList({ people, value, multiple = false, onChange, intro, n
   return (
     <View>
       {intro ? <Text style={[styles.note, styles.intro]}>{intro}</Text> : null}
-      {people.length >= SEARCH_FROM ? (
+      {alwaysSearch || people.length >= SEARCH_FROM ? (
         <View style={styles.search}>
           <SearchField label="Find a person" value={search} onChange={setSearch} />
         </View>

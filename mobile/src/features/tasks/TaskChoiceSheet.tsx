@@ -23,6 +23,7 @@ export type TaskChoiceSheetProps = {
   multiple?: boolean; // Done closes it. Without it one tap chooses and closes
   none?: string; // a first row that chooses nothing: "No parent task"
   search?: string; // "Find a task": the field comes with a long list
+  alwaysSearch?: boolean;
   onChange: (ids: string[]) => void;
   onClose: () => void;
 };
@@ -34,11 +35,12 @@ const plain = (words: string) => words.toLowerCase().normalize("NFD").replace(/\
 
 /** A list with one or several choices: tasks, projects, departments, time zones. */
 export function TaskChoiceSheet({
-  open, title, intro, choices, value, multiple = false, none, search = "Search", onChange, onClose,
+  open, title, intro, choices, value, multiple = false, none, search = "Search", alwaysSearch, onChange, onClose,
 }: TaskChoiceSheetProps) {
   const [query, setQuery] = useState("");
   if (!open && query) setQuery("");
   const words = plain(query).split(/\s+/).filter(Boolean);
+  const matchingNone = none && (!words.length || (alwaysSearch && words.every((word) => plain(none).includes(word))));
   const found = choices.filter((one) => {
     const all = plain(`${one.label} ${one.detail ?? ""} ${one.words ?? ""}`);
     return words.every((word) => all.includes(word));
@@ -61,13 +63,13 @@ export function TaskChoiceSheet({
       actions={multiple ? <Button testID="task-choice-done" label="Done" kind="primary" icon={icons.check} onPress={onClose} /> : undefined}
     >
       {intro ? <Text style={[styles.note, styles.intro]}>{intro}</Text> : null}
-      {choices.length >= SEARCH_FROM ? (
+      {alwaysSearch || choices.length >= SEARCH_FROM ? (
         <View style={styles.search}>
           <SearchField label={search} value={query} onChange={setQuery} />
         </View>
       ) : null}
       <View accessibilityRole={multiple ? undefined : "radiogroup"}>
-        {none && !words.length ? (
+        {none && matchingNone ? (
           <RadioRow
             label={none}
             selected={!value.length}
@@ -89,8 +91,8 @@ export function TaskChoiceSheet({
         ))}
       </View>
       <View accessibilityLiveRegion="polite" collapsable={false}>
-        {!choices.length ? <Text style={styles.note}>There is nothing to choose yet.</Text> : null}
-        {choices.length && !found.length ? (
+        {!choices.length && !matchingNone ? <Text style={styles.note}>There is nothing to choose yet.</Text> : null}
+        {choices.length > 0 && !found.length && !matchingNone ? (
           <Text style={styles.note}>Nothing found. Try a shorter word.</Text>
         ) : null}
         {found.length > shown.length ? (

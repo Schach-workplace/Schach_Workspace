@@ -48,7 +48,8 @@ export function chooseOption(trigger: HTMLElement, value: string | RegExp) {
           .find((item) => item.dataset.choiceValue === value)
       : within(menu).getByRole('option', { name: value });
   if (!option) throw new Error(`No option with value "${value}" in this menu.`);
-  fireEvent.keyDown(option, { key: 'Enter' });
+  if (option instanceof HTMLButtonElement) fireEvent.click(option);
+  else fireEvent.keyDown(option, { key: 'Enter' });
 }
 
 export function changeField(element: HTMLElement, init?: Record<string, unknown>) {

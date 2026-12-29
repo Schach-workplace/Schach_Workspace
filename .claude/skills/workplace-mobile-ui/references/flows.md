@@ -22,8 +22,9 @@ Pictures: `NewTask*.jpg`. Three fields must be filled; the rest is folded so the
 - **The work**: Outcome and context, Checklist, Tags.
 - **Department, project and links**: Department, Project, Parent task, Dependencies.
 - **Owner and department**: Choose an eligible owner from the same company. Their department fills in. Choosing a department first filters the owners and clears a selection from another department. Choose All departments to see the full list again.
+- **Search**: Accountable owner and Department show a search field even when there are only a few choices.
 - **Plan and effort**: Status (To do or Backlog), Start date, Estimated effort, Recurrence (does not repeat, daily, weekly, monthly).
-- **Review and people**: Reviewer, Independent approval, Collaborators.
+- **Review and people**: Reviewer, Independent approval, Collaborators. Independent approval is off by default for new tasks. A project or template can specify its own approval setting.
 
 A closed group shows what is set inside it. "4 of 14 filled" counts the folded fields. Rules: past dates cannot be chosen; the start date is not after the deadline; independent approval needs a reviewer, and the reviewer is not the owner. The strip names the first missing thing. Pressing Create with something missing scrolls to it, marks it red and says how many things are missing. A template fills title, department, tags, effort and checklist; everything can be changed after. If the backend uses other names for these fields, map them; do not drop any.
 

@@ -164,6 +164,7 @@ export function NewTaskRows({ form, work, errors, open, onToggle, onPlace }: New
         title="Department"
         none={work.taskAssignments ? "All departments" : needsDepartment(work) ? undefined : "No department"}
         search="Find a department"
+        alwaysSearch
         choices={taskDepartments(work, draft.departmentId).map(({ id, name }) => ({ id, label: name }))}
         value={draft.departmentId ? [draft.departmentId] : []}
         onChange={([departmentId = ""]) => form.chooseDepartment(departmentId)}
@@ -238,7 +239,7 @@ export function NewTaskRows({ form, work, errors, open, onToggle, onPlace }: New
           value={draft.reviewerId ? [draft.reviewerId] : []}
           none="No reviewer"
           onChange={([reviewerId = ""]) => {
-            assign({ reviewerId, requiresApproval: !!reviewerId });
+            assign({ reviewerId });
             close();
           }}
         />

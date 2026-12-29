@@ -94,6 +94,7 @@ export function TaskForm({ form, work, errors, open, onToggle, onTemplate, onPla
             loose
             label="Accountable owner"
             required
+            alwaysSearch
             people={asChoices(work, owners)}
             value={draft.ownerId ? [draft.ownerId] : []}
             onChange={([id]) => form.chooseOwner(id)}

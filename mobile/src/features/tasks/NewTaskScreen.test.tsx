@@ -174,7 +174,7 @@ describe("creating", () => {
     expect(posts()).toHaveLength(1);
     expect(posts()[0]).toMatchObject({
       title: "Check formwork before the pour", ownerId: "me", dueDate: "2026-12-31", deadlineMode: "all_day",
-      priority: "medium", status: "todo", startDate: "", estimatedHours: 0, reviewerId: "aditi", requiresApproval: true,
+      priority: "medium", status: "todo", startDate: "", estimatedHours: 0, reviewerId: "aditi", requiresApproval: false,
     });
     expect(said()).toEqual({ kind: "done", title: "Task created", detail: "The owner can see it now." });
     expect(env.free).toHaveBeenCalledOnce();
@@ -216,6 +216,8 @@ describe("creating", () => {
     };
     await show();
     await press("Accountable owner");
+    await type("Find a person", "special");
+    expect(find("Sales Manager")).toBeUndefined();
     await press("Sales Specialist");
     await press("Department, project and links");
     expect(find("Department, Sales")).toBeTruthy();
@@ -235,11 +237,16 @@ describe("creating", () => {
     await press("Close");
 
     await press("Department, Planning");
+    await type("Find a department", "nobody matches");
+    expect(host.textContent).toContain("Nothing found. Try a shorter word.");
+    await type("Find a department", "sal");
+    expect(find("Site operations")).toBeUndefined();
     await press("Sales");
     await press("Accountable owner");
     expect(find("Ananya Nair")).toBeUndefined();
     await press("Sales Specialist");
     await press("Department, Sales");
+    await type("Find a department", "all dep");
     await press("All departments");
     await press("Accountable owner");
     expect(find("Ananya Nair")).toBeTruthy();
@@ -247,17 +254,21 @@ describe("creating", () => {
     await fillIn();
     await press("Create task");
     expect(posts()[0]).toMatchObject({
-      ownerId: "new-sales", departmentId: "sales", reviewerId: "sales-head", requiresApproval: true,
+      ownerId: "new-sales", departmentId: "sales", reviewerId: "sales-head", requiresApproval: false,
     });
   });
 
-  it("chooses another owner, whose department and reviewer follow", async () => {
+  it("still requires approval when the user enables it and chooses another owner", async () => {
+    env.w.work.people.find(({ id }: { id: string }) => id === "ananya").managerId = "aditi";
     await show();
+    await press("Review and people");
+    expect(find("Independent approval")?.getAttribute("aria-checked")).toBe("false");
+    await press("Independent approval");
     await press("Accountable owner");
     await press("Ananya Nair");
     await fillIn();
     await press("Create task");
-    expect(posts()[0]).toMatchObject({ ownerId: "ananya", departmentId: "d1" });
+    expect(posts()[0]).toMatchObject({ ownerId: "ananya", departmentId: "d1", requiresApproval: true });
   });
 
   it("offers Critical to everyone (D-TASK-01)", async () => {

@@ -100,7 +100,7 @@ it("sends every field that the server knows", () => {
 it("starts without a start date, a time and an effort", () => {
   expect(emptyTaskDraft(team())).toMatchObject({
     startDate: "", dueDate: "", wallTime: "", estimatedHours: "", status: "todo", priority: "medium",
-    ownerId: "me", departmentId: "d1", reviewerId: "boss", requiresApproval: true,
+    ownerId: "me", departmentId: "d1", reviewerId: "boss", requiresApproval: false,
   });
 });
 

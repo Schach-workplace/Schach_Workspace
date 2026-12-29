@@ -248,6 +248,7 @@ export function EditTaskForm({
           <PersonPicker
             label="Accountable owner"
             required
+            alwaysSearch
             people={asChoices(work, owners)}
             value={values.ownerId ? [values.ownerId] : []}
             onChange={([ownerId]) => {
@@ -448,6 +449,7 @@ export function EditTaskForm({
         title="Department"
         none={work.taskAssignments ? "All departments" : needsDepartment(work) ? undefined : "No department"}
         search="Find a department"
+        alwaysSearch
         choices={taskDepartments(work, values.departmentId).map(({ id, name }) => ({ id, label: name }))}
         value={values.departmentId ? [values.departmentId] : []}
         onChange={([departmentId = ""]) => {

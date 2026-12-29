@@ -152,7 +152,13 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     const owner = dialog.getByLabelText('Accountable owner') as HTMLSelectElement;
     const department = dialog.getByLabelText('Department') as HTMLSelectElement;
     const reviewer = dialog.getByLabelText('Reviewer') as HTMLSelectElement;
-    chooseOption(owner, 'u-sameer');
+    openSelect(owner);
+    const peopleSearch = screen.getByRole('combobox', { name: 'Search people' });
+    fireEvent.change(peopleSearch, { target: { value: 'JOSHI sam' } });
+    expect(within(screen.getByRole('listbox')).getAllByRole('option').map((option) => option.dataset.choiceValue))
+      .toEqual(['u-sameer']);
+    fireEvent.keyDown(peopleSearch, { key: 'ArrowDown' });
+    fireEvent.keyDown(peopleSearch, { key: 'Enter' });
     expect(department.value).toBe('d-sales');
     expect(reviewer.value).toBe('u-neha');
     chooseOption(department, 'd-eng');
@@ -165,7 +171,13 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     expect(choices).toContain('u-member');
     expect(choices).not.toContain('u-sameer');
     closeSelect(list);
-    chooseOption(department, 'd-sales');
+    const departmentList = openSelect(department);
+    const departmentSearch = screen.getByRole('combobox', { name: 'Search departments' });
+    fireEvent.change(departmentSearch, { target: { value: 'no match' } });
+    expect(screen.getByRole('status').textContent).toContain('No matching options.');
+    expect(within(departmentList).queryByRole('option')).toBeNull();
+    fireEvent.change(departmentSearch, { target: { value: 'sales' } });
+    fireEvent.click(within(departmentList).getByRole('option', { name: 'Sales' }));
     chooseOption(owner, 'u-sameer');
     expect(owner.value).toBe('u-sameer');
     chooseOption(department, '');
@@ -185,6 +197,7 @@ describe('rendered workspace workflows (DOM simulation)', () => {
       ownerId: 'u-sameer',
       departmentId: 'd-sales',
       reviewerId: 'u-neha',
+      requiresApproval: false,
     });
   });
 
@@ -209,6 +222,12 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     chooseOption(within(dialog).getByLabelText('Accountable owner'), 'u-member');
     expect((within(dialog).getByLabelText('Department') as HTMLSelectElement).value).toBe('d-eng');
     expect((within(dialog).getByLabelText('Reviewer') as HTMLSelectElement).value).toBe('u-head');
+    const approval = within(dialog).getByRole<HTMLInputElement>('checkbox', {
+      name: 'Require independent approval before completion',
+    });
+    expect(approval.checked).toBe(false);
+    expect(requiredIndicator('Reviewer')).toBeNull();
+    fireEvent.click(approval);
     expect(requiredIndicator('Reviewer')).toBeTruthy();
     expect(within(dialog).queryByLabelText('Progress estimate')).toBeNull();
     const statuses = openSelect(within(dialog).getByLabelText('Status'));

@@ -300,7 +300,7 @@ function TaskDrawerBody({
           dependencies: [],
           collaborators: [],
           recurrence: 'none',
-          requiresApproval: !!data.me.managerId,
+          requiresApproval: false,
           progress: 0,
           blockerReason: '',
           deadlineChangeReason: '',
@@ -445,7 +445,6 @@ function TaskDrawerBody({
     const patch: Partial<Draft> = { ownerId: id, departmentId: owner.departmentId };
     if (!task) {
       patch.reviewerId = owner.reviewerId !== id ? owner.reviewerId : '';
-      patch.requiresApproval = !!patch.reviewerId;
     } else if (draft.reviewerId === id) {
       patch.reviewerId = '';
     }
@@ -461,7 +460,7 @@ function TaskDrawerBody({
     updateDraft({
       departmentId,
       ownerId: '',
-      ...(!task ? { reviewerId: '', requiresApproval: false } : {}),
+      ...(!task ? { reviewerId: '' } : {}),
     });
   }
   function addChecklistItem() {
@@ -1003,6 +1002,7 @@ function TaskDrawerBody({
                   >
                     <WorkspaceSelect
                       required
+                      searchPlaceholder="Search people"
                       disabled={!structural}
                       value={draft.ownerId}
                       onValueChange={changeOwner}
@@ -1038,6 +1038,7 @@ function TaskDrawerBody({
                   </Field>
                   <Field label="Department">
                     <WorkspaceSelect
+                      searchPlaceholder="Search departments"
                       disabled={!structural}
                       value={draft.departmentId}
                       onValueChange={changeDepartment}
@@ -1235,7 +1236,7 @@ function TaskDrawerBody({
                       value={draft.reviewerId}
                       onValueChange={(selectedValue) => {
                         set('reviewerId', selectedValue);
-                        set('requiresApproval', !!selectedValue);
+                        if (task) set('requiresApproval', !!selectedValue);
                       }}
                     >
                       <SelectOption value="">No reviewer</SelectOption>
