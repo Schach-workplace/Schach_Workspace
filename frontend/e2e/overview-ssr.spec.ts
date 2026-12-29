@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { makeOverview, type OverviewRead } from '../../shared/planning/overview';
 import { expect, signIn, test } from './fixtures/workspace';
 
@@ -74,4 +75,35 @@ test.describe('Isolated authenticated Overview pilot', () => {
       await Promise.all([authorized.close(), outsider.close()]);
     }
   });
+  test('E17 Back clears Overview after a department head loses access', async ({ page, request }) => {
+    const people = '/api/companies/c-schach/people';
+    await signIn(request, 'founder');
+    const email = 'overview-revocation-' + randomUUID() + '@workspace-qa.invalid';
+    const password = 'FictionalOverviewQA!26';
+    const created = await request.post(people, {
+      data: { email, password, name: 'QA Overview Revocation', role: 'head', departmentId: 'd-eng' },
+    });
+    expect(created.ok()).toBe(true);
+    const { id } = await created.json();
+    try {
+      const login = await page.request.post('/api/auth/login', { data: { email, password } });
+      expect(login.ok()).toBe(true);
+      expect(await (await page.request.get(url)).text()).toContain('data-overview-snapshot');
+      await page.goto(url);
+      await expect(page.getByRole('heading', { name: 'Department priorities' }).first()).toBeVisible();
+      await page.goto('/w/c-schach/my-work');
+      await expect(page.getByRole('heading', { name: 'My work', exact: true })).toBeVisible();
+
+      const demoted = await request.patch(people + '/' + id, { data: { role: 'member' } });
+      expect(demoted.ok()).toBe(true);
+      await page.goBack();
+      await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+      await expect(page.locator('[data-overview-snapshot]')).toHaveCount(0);
+      expect(await (await page.request.get(url)).text()).not.toContain('data-overview-snapshot');
+    } finally {
+      const disabled = await request.patch(people + '/' + id, { data: { active: false } });
+      expect(disabled.ok()).toBe(true);
+    }
+  });
+
 });
