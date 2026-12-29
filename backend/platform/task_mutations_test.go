@@ -56,7 +56,12 @@ func TestTaskPickerAcrossDepartments(t *testing.T) {
 	if got["ownerId"] != owner || got["departmentId"] != sales {
 		t.Fatal("assignment was not saved")
 	}
-	self := createTask(t, s, founder, cid, taskBody(me(t, s, founder)))
+	legacy := taskBody(me(t, s, founder))
+	legacy["departmentId"] = tech
+	self := createTask(t, s, founder, cid, legacy)
+	if got := taskState(t, s, founder, cid, self); got["departmentId"] != tech {
+		t.Fatal("existing assignment rules must preserve the task's department")
+	}
 	patch := map[string]any{"version": 1, "ownerId": owner, "departmentId": sales}
 	financeOK(t, s, "PATCH", base+"/tasks/"+self, patch, founder)
 	if st, _, _ := req(t, s, "GET", base+"/tasks/"+self, nil, member); st != 404 {

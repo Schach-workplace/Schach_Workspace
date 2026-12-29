@@ -438,7 +438,13 @@ function canAssign(w: WorkspaceData, me: Person, owner: Person) {
     owner.id === me.id
   );
 }
-function validateTask(w: WorkspaceData, me: Person, t: Task, previous?: Task) {
+function validateTask(
+  w: WorkspaceData,
+  me: Person,
+  t: Task,
+  assignment: 'direct' | 'scoped',
+  previous?: Task,
+) {
   validateDeadline(t);
   const problem = taskTitleError(t.title) || taskFieldsError(t);
   if (problem) fail(problem);
@@ -460,10 +466,13 @@ function validateTask(w: WorkspaceData, me: Person, t: Task, previous?: Task) {
   const owner = person(w, t.ownerId);
   const assigning =
     !previous || previous.ownerId !== t.ownerId || previous.departmentId !== t.departmentId;
-  if (assigning && owner.role === 'viewer') fail('Choose an owner who can work on tasks.');
+  if (assignment === 'scoped' && !canAssign(w, me, owner))
+    fail('You can assign work only within your reporting scope.');
+  if (assignment === 'direct' && assigning && owner.role === 'viewer' && !canAssign(w, me, owner))
+    fail('Choose an owner who can work on tasks.');
   if (t.departmentId && !w.departments.some((d) => d.id === t.departmentId))
     fail('Choose a department in this company.');
-  if (assigning && t.departmentId !== owner.departmentId)
+  if (assigning && !leadership(me) && t.departmentId !== owner.departmentId)
     fail('The task must belong to its owner’s department.');
   if (t.projectId && !w.projects.some((p) => p.id === t.projectId))
     fail('Choose a project in this company.');
@@ -542,7 +551,12 @@ function readyForCompletion(w: WorkspaceData, t: Task) {
   )
     fail('Complete the subtasks first.');
 }
-function createTask(w: WorkspaceData, me: Person, body: Record<string, unknown>): Task {
+function createTask(
+  w: WorkspaceData,
+  me: Person,
+  body: Record<string, unknown>,
+  assignment: 'direct' | 'scoped' = 'scoped',
+): Task {
   if (me.role === 'viewer') fail('This company membership is read-only.');
   const input = body as unknown as Partial<CreateTaskInput>;
   const now = stamp();
@@ -589,7 +603,7 @@ function createTask(w: WorkspaceData, me: Person, body: Record<string, unknown>)
     attachments: [],
   };
   if (!['todo', 'backlog'].includes(t.status)) fail('New tasks begin in To do or Backlog.');
-  validateTask(w, me, t);
+  validateTask(w, me, t, assignment);
   t.progress = checklistProgress(t.checklist)?.percent ?? t.progress;
   w.tasks.push(t);
   audit(w, me.id, t.id, 'task_created', `${t.code} · ${t.title}`);
@@ -810,7 +824,7 @@ export async function demoMutate(
     });
     result.created = b.rows.length;
   } else if (parts[0] === 'tasks' && !parts[1]) {
-    result.id = createTask(w, me, b).id;
+    result.id = createTask(w, me, b, 'direct').id;
   } else if (parts[0] === 'tasks') {
     const t = taskBy(w, me, parts[1]);
     const action = parts[2];
@@ -860,7 +874,7 @@ export async function demoMutate(
       if (next.status === 'done' && next.requiresApproval)
         fail('Submit this task for review. The reviewer must accept it.');
       if (next.status === 'in_review' || next.status === 'done') readyForCompletion(w, next);
-      validateTask(w, me, next, t);
+      validateTask(w, me, next, 'direct', t);
       next.progress = checklistProgress(next.checklist)?.percent ?? next.progress;
       if (next.status === 'in_review') {
         next.progress = 100;

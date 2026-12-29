@@ -77,14 +77,16 @@ export const tasksHelp: readonly HelpArticle[] = [
     title: "Create a task",
     summary: "Write down what must be done, who does it and until when. The owner sees it in their tasks.",
     words: ["new task", "add", "assign", "give work", "owner", "deadline", "priority", "delegate"],
-    who: "Everybody except viewers. Founder, CEO and admins can give a task to everybody, a head to people of the own department, a manager to the own people. Everybody else creates tasks for themselves.",
+    who: "Everybody except viewers.",
     web: {
       where: ["All tasks", "New task"],
       open: "tasks",
       steps: [
         "Open **All tasks** and press **New task**.",
         "Write the **Task title**. In **Outcome & context** say what a good result is.",
-        "Choose the **Accountable owner**, the **Priority** and the **Deadline**.",
+        "Choose the **Accountable owner** from active people in your company. Their department fills in automatically.",
+        "To narrow the owner list first, choose a **Department**. Choose **All departments** to see the full list again.",
+        "Choose the **Priority** and the **Deadline**.",
         "Choose a **Reviewer** when somebody must check the result.",
         "Press **Create task**.",
       ],
@@ -103,12 +105,12 @@ export const tasksHelp: readonly HelpArticle[] = [
     tips: [
       "A task has one owner. Other people can help as collaborators.",
       "A deadline without a time means the end of that day.",
-      "Without rights over other people you cannot give them a task. Send a request to their team, or ask your manager.",
+      "In the app, the owner list follows your role and reporting line. Use the website to assign a task across departments.",
     ],
     problems: [
       {
         problem: "I cannot find a person in the list of owners.",
-        answer: "You can choose only yourself and the people that you lead. For another team, send a request to that team.",
+        answer: "On the website, check the department filter. The owner needs an active account in this company and permission to work on tasks.",
       },
       {
         problem: "The internet broke while I created the task.",
@@ -616,7 +618,8 @@ export const tasksHelp: readonly HelpArticle[] = [
       open: "tasks",
       steps: [
         "Open **All tasks** and press the name of the task.",
-        "Choose the new person in **Accountable owner**.",
+        "Choose the new person in **Accountable owner**. The department fills in from their profile.",
+        "To narrow the owner list first, choose a **Department**.",
         "Check the **Reviewer**. The owner cannot be the reviewer.",
         "Press **Save changes**.",
       ],
@@ -633,7 +636,7 @@ export const tasksHelp: readonly HelpArticle[] = [
     },
     tips: [
       "Do you only need help? Add the person under Collaborators. The owner stays responsible.",
-      "You can choose only people that you lead.",
+      "The app limits the owner list to people you can assign under your role. The website shows eligible owners in your company when you have permission to change the task owner.",
     ],
     problems: [
       { problem: "The owner is locked.", answer: "Only your manager can change it. Ask your manager, or write a comment on the task." },
@@ -688,7 +691,7 @@ export const tasksHelp: readonly HelpArticle[] = [
     title: "Add many tasks from a file",
     summary: "Fill in a table on the computer and add up to 200 tasks at once.",
     words: ["import", "csv", "excel", "table", "upload", "many tasks", "bulk", "sheet"],
-    who: "Everybody except viewers. Each task must be one that you could also create by hand.",
+    who: "Everybody except viewers. Imports follow your role and reporting line for task assignments.",
     web: {
       where: ["All tasks", "Import CSV"],
       open: "tasks",

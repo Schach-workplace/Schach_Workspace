@@ -158,10 +158,12 @@ func (a *access) canCreate(owner, department string) bool {
 	return false
 }
 
-// Direct task assignment does not grant reporting, project or directory access.
+// A new cross-scope assignment follows the owner's department. Existing
+// assignment permissions also support tasks tracked in another department.
 func (a *access) canAssignTask(owner, department string) bool {
 	return a.Member.Role != "viewer" && a.activeUser(owner) &&
-		a.Members[owner].Role != "viewer" && a.Members[owner].DepartmentID == department
+		(a.canCreate(owner, department) ||
+			(a.Members[owner].Role != "viewer" && a.Members[owner].DepartmentID == department))
 }
 
 func (a *access) activeUser(id string) bool {

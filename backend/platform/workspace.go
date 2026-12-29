@@ -227,7 +227,7 @@ func (a *access) taskAssignments(departments []Department) *taskAssignmentOption
 		heads[d.ID] = d.HeadID
 	}
 	for id, m := range a.Members {
-		if !a.canAssignTask(id, m.DepartmentID) {
+		if m.Role == "viewer" || !a.activeUser(id) {
 			continue
 		}
 		reviewer := ""
