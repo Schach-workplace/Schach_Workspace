@@ -8,7 +8,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Search } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -83,6 +83,7 @@ type SingleProps = TriggerProps & {
   onOpenChange?: (open: boolean) => void;
   required?: boolean;
   searchPlaceholder?: string;
+  placeholder?: string;
 };
 type MultiProps = TriggerProps & {
   multiple: true;
@@ -102,6 +103,7 @@ function WorkspaceSelect(props: (SingleProps | MultiProps) & { children: ReactNo
     value,
     required,
     searchPlaceholder,
+    placeholder,
     onValueChange,
     onOpenChange,
     disabled,
@@ -109,7 +111,8 @@ function WorkspaceSelect(props: (SingleProps | MultiProps) & { children: ReactNo
   } = props;
   const options = collectOptions(children);
   const current = String(value);
-  const emptyLabel = options.find((option) => option.value === '')?.label ?? 'Choose an option';
+  const emptyLabel =
+    placeholder ?? options.find((option) => option.value === '')?.label ?? 'Choose an option';
   const selected = options.find(
     (option) => option.value === current && (!required || current !== ''),
   );
@@ -226,7 +229,10 @@ function SearchableSelect({
           changeOpen(true);
         }}
       >
-        <span data-slot="select-value" className="truncate">
+        {!selected && (
+          <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        )}
+        <span data-slot="select-value" className="min-w-0 flex-1 truncate text-left">
           {selected?.label ?? placeholder}
         </span>
         <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />

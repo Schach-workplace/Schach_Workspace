@@ -1,5 +1,6 @@
 // U-TASK-03: the lists offer exactly what canCreate in backend/platform/permissions.go accepts, for all 8 roles.
 import { describe, expect, it } from "vitest";
+import { taskCollaborators } from "../../../../shared/taskCollaborators";
 import type { WorkData } from "../shell/workspaceTypes";
 import {
   allowedCollaborators,
@@ -81,6 +82,21 @@ describe.each(ROLES)("%s", (role) => {
           owner, department, serverCanCreate(work, owner, department),
         ]);
   });
+});
+
+it("lists all eligible collaborators without widening the ordinary people list", () => {
+  const work = data("member");
+  const companyPeople = taskCollaborators(work);
+  work.people = [work.me];
+  work.taskAssignments = {
+    departments: work.departments,
+    owners: [{ ...work.me, reviewerId: "" }],
+    collaborators: [...companyPeople],
+  };
+  expect(taskCollaborators(work).map((one) => one.id)).toContain("other");
+  expect(taskCollaborators(work).map((one) => one.id)).toContain("looker");
+  expect(taskCollaborators(work).map((one) => one.id)).not.toContain("gone");
+  expect(work.people).toHaveLength(1);
 });
 
 it("fixes the owner for somebody without a team", () => {

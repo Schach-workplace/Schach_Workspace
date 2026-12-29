@@ -104,7 +104,7 @@ export const tasksHelp: readonly HelpArticle[] = [
       ],
     },
     tips: [
-      "A task has one owner. Other people can help as collaborators.",
+      "A task has one owner. In **Collaborators**, search by name or department. Press the cross next to a name to remove it.",
       "A deadline without a time means the end of that day.",
       "Independent approval starts off for a new task. Turn it on when a reviewer must accept the work before it can be completed.",
       "On the website and in the app, you can assign a task to an eligible person in any department in your company.",
@@ -218,8 +218,8 @@ export const tasksHelp: readonly HelpArticle[] = [
       steps: [
         "Open **All tasks** and press **New task**. Fill in the title, the owner and the deadline.",
         "Leave **Deadline type** on **All day**.",
-        "Open **Dependencies, collaborators & recurring work**.",
-        "In **Repeat** choose **Daily**, **Weekly** or **Monthly**.",
+        "Turn on **Repeat this task** and choose **Every day**, **Every week** or **Every month**.",
+        "Check the first deadline and the next three dates. Choosing a weekday moves the first deadline to that day.",
         "Press **Create task**.",
       ],
     },
@@ -236,7 +236,7 @@ export const tasksHelp: readonly HelpArticle[] = [
     tips: [
       "The next task comes a few minutes after this one is Done. The owner gets a notice.",
       "The next task has the same checklist with empty boxes. Comments, files and logged time stay with the old task.",
-      "To stop it, set the repeat to Does not repeat before you finish the task.",
+      "To stop it, turn off Repeat this task on the website or choose Does not repeat in the app before you finish the task.",
     ],
     problems: [
       { problem: "It does not let me repeat a task with a time.", answer: "A repeating task needs an all day deadline. Take the time away first." },
@@ -430,12 +430,12 @@ export const tasksHelp: readonly HelpArticle[] = [
     words: ["dependency", "depends on", "parent", "subtask", "order", "before", "after", "link"],
     who: "Everybody can do it in a new task. Later only the founder, CEO, admins, the head of the department or the manager of the owner.",
     web: {
-      where: ["All tasks", "Dependencies, collaborators & recurring work"],
+      where: ["All tasks", "Related tasks"],
       open: "tasks",
       steps: [
         "Open **All tasks** and press the name of the task, or press **New task**.",
-        "Open **Dependencies, collaborators & recurring work**.",
-        "In **Depends on** choose the tasks that must be finished first.",
+        "Go to **Related tasks**.",
+        "Under **Depends on**, search by title or code. Check the owner, deadline and status of each task you add. Use the cross to remove a link.",
         "In **Parent task** choose the big task that this one belongs to.",
         "Press **Save changes**, or **Create task** for a new one.",
         "Open **Dependency impact** in a task to see its links and how their dates moved.",

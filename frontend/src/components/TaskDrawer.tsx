@@ -1,3 +1,4 @@
+import TaskPlanningFields from './TaskPlanningFields';
 import { FieldGroup } from '@/components/ui/field';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Badge } from '@/components/ui/badge';
@@ -1124,7 +1125,9 @@ function TaskDrawerBody({
                       }}
                     >
                       <SelectOption value="all_day">All day</SelectOption>
-                      <SelectOption value="timed">At a specific time</SelectOption>
+                      <SelectOption value="timed" disabled={draft.recurrence !== 'none'}>
+                        At a specific time
+                      </SelectOption>
                     </WorkspaceSelect>
                   </Field>
                   {draft.deadlineMode === 'timed' && (
@@ -1280,106 +1283,32 @@ function TaskDrawerBody({
                     the result. The owner cannot approve their own work.
                   </p>
                 )}
-                <Collapsible className="advanced-fields">
-                  <CollapsibleTrigger>
-                    Dependencies, collaborators & recurring work
-                  </CollapsibleTrigger>
-                  <CollapsibleContent forceMount>
-                    <Field
-                      label="Depends on"
-                      hint="Dependencies must be complete before acceptance."
-                    >
-                      <WorkspaceSelect
-                        multiple
-                        disabled={!structural}
-                        value={draft.dependencies}
-                        onValueChange={(selectedValues) => set('dependencies', selectedValues)}
-                      >
-                        {data.tasks
-                          .filter((t) => t.id !== task?.id)
-                          .map((t) => (
-                            <SelectOption key={t.id} value={t.id}>
-                              {t.code} · {t.title}
-                            </SelectOption>
-                          ))}
-                      </WorkspaceSelect>
-                    </Field>
-                    <Field label="Parent task">
-                      <WorkspaceSelect
-                        disabled={!structural}
-                        value={draft.parentId}
-                        onValueChange={(selectedValue) => set('parentId', selectedValue)}
-                      >
-                        <SelectOption value="">No parent task</SelectOption>
-                        {data.tasks
-                          .filter((t) => t.id !== task?.id)
-                          .map((t) => (
-                            <SelectOption key={t.id} value={t.id}>
-                              {t.code} · {t.title}
-                            </SelectOption>
-                          ))}
-                      </WorkspaceSelect>
-                    </Field>
-                    <Field label="Collaborators">
-                      <WorkspaceSelect
-                        multiple
-
-                        value={draft.collaborators}
-                        onValueChange={(selectedValues) => set('collaborators', selectedValues)}
-                      >
-                        {data.people
-                          .filter((p) => p.active)
-                          .map((p) => (
-                            <SelectOption key={p.id} value={p.id}>
-                              {p.name}
-                            </SelectOption>
-                          ))}
-                      </WorkspaceSelect>
-                    </Field>
-                    <div className="form-grid">
-                      <Field
-                        label="Repeat"
-                        hint={
-                          draft.deadlineMode === 'timed'
-                            ? 'A repeating task needs an all-day deadline. Take the time away first.'
-                            : undefined
-                        }
-                      >
-                        <WorkspaceSelect
-                          disabled={
-                            !structural ||
-                            (draft.deadlineMode === 'timed' && draft.recurrence === 'none')
-                          }
-                          value={draft.recurrence}
-                          onValueChange={(selectedValue) =>
-                            set('recurrence', selectedValue as Draft['recurrence'])
-                          }
-                        >
-                          <SelectOption value="none">Does not repeat</SelectOption>
-                          <SelectOption value="daily">Daily</SelectOption>
-                          <SelectOption value="weekly">Weekly</SelectOption>
-                          <SelectOption value="monthly">Monthly</SelectOption>
-                        </WorkspaceSelect>
-                      </Field>
-                      <Field label="Tags" hint="Separate tags with commas.">
-                        <Input
-                          value={tagText}
-                          onChange={(e) => {
-                            setTagText(e.target.value);
-                            setDirty(true);
-                          }}
-                          placeholder="launch, operations"
-                        />
-                      </Field>
-                    </div>
-                  </CollapsibleContent>
-                </Collapsible>
+                <TaskPlanningFields
+                  data={data}
+                  taskId={task?.id}
+                  draft={draft}
+                  structural={structural}
+                  onChange={updateDraft}
+                />
+                <Field label="Tags" hint="Separate tags with commas.">
+                  <Input
+                    value={tagText}
+                    onChange={(e) => {
+                      setTagText(e.target.value);
+                      setDirty(true);
+                    }}
+                    placeholder="launch, operations"
+                  />
+                </Field>
               </FieldSet>
               {canSave && (
                 <div className="form-actions task-save">
                   <span>
                     {task ? `Editing version ${version}` : 'Every task has a clear owner.'}
                   </span>
+                  <Dialog.DialogClose className="button button-secondary" disabled={store.saving}>
+                    Cancel
+                  </Dialog.DialogClose>
                   <SaveButton saving={store.saving}>
                     {task
                       ? 'Save changes'

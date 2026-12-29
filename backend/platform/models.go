@@ -241,8 +241,15 @@ type Session struct {
 // Keep assignment options separate from the permission-scoped people and
 // department records. Task creators do not need emails or personnel details.
 type taskAssignmentOptions struct {
-	Owners      []taskOwnerOption      `json:"owners"`
-	Departments []taskDepartmentOption `json:"departments"`
+	Owners        []taskOwnerOption        `json:"owners"`
+	Collaborators []taskCollaboratorOption `json:"collaborators"`
+	Departments   []taskDepartmentOption   `json:"departments"`
+}
+
+type taskCollaboratorOption struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	DepartmentID string `json:"departmentId"`
 }
 
 type taskOwnerOption struct {

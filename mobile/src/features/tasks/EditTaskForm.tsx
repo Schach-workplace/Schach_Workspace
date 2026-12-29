@@ -1,3 +1,4 @@
+import { taskCollaborators } from "../../../../shared/taskCollaborators";
 // No drawing: follows NewTask
 import { useMemo, useState, type Ref } from "react";
 import { StyleSheet, Text, View, type HostInstance, type TextInputInstance } from "react-native";
@@ -34,6 +35,7 @@ import { EffortSheet } from "./EffortSheet";
 import { GROUP_ICON, ROWS } from "./NewTaskRows";
 import { OutcomeSheet } from "./OutcomeSheet";
 import { ProgressSheet } from "./ProgressSheet";
+import { TaskPlanningDetails, taskChoice } from "./TaskPlanningDetails";
 import { RepeatSheet } from "./RepeatSheet";
 import { StartDateSheet } from "./StartDateSheet";
 import { TagsSheet } from "./TagsSheet";
@@ -49,7 +51,7 @@ import {
   type TaskGroupId,
 } from "./taskFormGroups";
 import { ErrorLine, FormGroup, FormRow, LockedField, LockedRow } from "./TaskFormParts";
-import { allowedCollaborators, asChoices, assignmentName, needsDepartment, taskDepartments, taskOwners, taskReviewers } from "./taskPeople";
+import { asChoices, assignmentName, needsDepartment, taskDepartments, taskOwners, taskReviewers } from "./taskPeople";
 import { canRepeat, REPEAT_NEEDS_ALL_DAY } from "./taskRepeat";
 import { twiceLabel, zoneChoices, zoneName } from "./timeZones";
 
@@ -145,8 +147,8 @@ export function EditTaskForm({
   );
   const tags = useMemo(() => usedTags(work), [work]);
   const tasks = useMemo(
-    () => work.tasks.filter(({ id }) => id !== base.id).map(({ id, code, title }) => ({ id, label: title, detail: code })),
-    [work.tasks, base.id],
+    () => work.tasks.filter(({ id }) => id !== base.id).map((task) => taskChoice(work, task)),
+    [work, base.id],
   );
   const ownerName = nameOf(values.ownerId) ?? assignmentName(work, values.ownerId) ?? "Somebody who is not in the list";
   const owners = taskOwners(work, values.ownerId, departmentFilter);
@@ -173,6 +175,7 @@ export function EditTaskForm({
             testID={`task-row-${field}`}
           />
         )}
+        <TaskPlanningDetails field={field} values={values} work={work} change={lock ? undefined : onChange} />
       </View>
     );
   };
@@ -479,6 +482,7 @@ export function EditTaskForm({
         title="Parent task"
         none="No parent task"
         search="Find a task"
+        alwaysSearch
         choices={tasks}
         value={values.parentId ? [values.parentId] : []}
         onChange={([parentId = ""]) => onChange({ parentId })}
@@ -490,6 +494,7 @@ export function EditTaskForm({
         intro="This task cannot be finished until these are finished."
         multiple
         search="Find a task"
+        alwaysSearch
         choices={tasks}
         value={values.dependencies}
         onChange={(dependencies) => onChange({ dependencies })}
@@ -546,8 +551,9 @@ export function EditTaskForm({
       >
         <PersonList
           multiple
+          alwaysSearch
           intro="They can see and help. The owner stays responsible."
-          people={asChoices(work, allowedCollaborators(work))}
+          people={asChoices(work, taskCollaborators(work))}
           value={values.collaborators}
           onChange={(collaborators) => onChange({ collaborators })}
         />

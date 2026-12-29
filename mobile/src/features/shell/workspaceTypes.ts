@@ -182,6 +182,7 @@ export interface WorkDepartment {
 }
 export interface WorkData {
   taskAssignments?: {
+    collaborators?: Pick<Person, "id" | "name" | "departmentId">[];
     owners: (Pick<Person, "id" | "name" | "departmentId"> & { reviewerId: string })[];
     departments: Pick<WorkDepartment, "id" | "name">[];
   };

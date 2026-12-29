@@ -215,6 +215,12 @@ describe("creating", () => {
       ],
     };
     await show();
+    await press("Review and people");
+    await press("Collaborators, Nobody");
+    await type("Find a person", "sales man");
+    await press("Sales Manager");
+    await press("Done");
+    expect(find("Remove collaborator Sales Manager")).toBeTruthy();
     await press("Accountable owner");
     await type("Find a person", "special");
     expect(find("Sales Manager")).toBeUndefined();
@@ -254,7 +260,7 @@ describe("creating", () => {
     await fillIn();
     await press("Create task");
     expect(posts()[0]).toMatchObject({
-      ownerId: "new-sales", departmentId: "sales", reviewerId: "sales-head", requiresApproval: false,
+      ownerId: "new-sales", departmentId: "sales", reviewerId: "sales-head", requiresApproval: false, collaborators: ["sales-head"],
     });
   });
 

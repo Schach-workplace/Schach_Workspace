@@ -74,6 +74,7 @@ export function asChoices(work: WorkData, people: readonly TaskOwner[]): PickPer
   return [...own, ...people.filter(({ id }) => id !== work.me.id)].map(({ id, name, title, departmentId }) => ({
     id,
     name: id === work.me.id ? `${name} (you)` : name,
-    detail: title || (work.taskAssignments?.departments ?? work.departments)?.find((department) => department.id === departmentId)?.name,
+    detail: [title, (work.taskAssignments?.departments ?? work.departments)?.find((department) => department.id === departmentId)?.name]
+      .filter(Boolean).join(" \u00b7 ") || undefined,
   }));
 }

@@ -1,3 +1,4 @@
+import { nextRepeatDate } from '../../../shared/taskRecurrence';
 import {
   readDemoPeople,
   mutateDemoPeople,
@@ -388,6 +389,11 @@ function scopedDemoWorkspace(w: WorkspaceData, me: Person): WorkspaceData {
     ...financial,
     me,
     taskAssignments: {
+      collaborators: w.people.filter((p) => p.active).map(({ id, name, departmentId }) => ({
+        id,
+        name,
+        departmentId,
+      })),
       departments: w.departments.map(({ id, name }) => ({ id, name })),
       owners: w.people
         .filter((p) => p.active && p.role !== 'viewer')
@@ -1240,19 +1246,7 @@ export async function demoMutate(
           }
           continue;
         }
-        let due = addDays(
-          t.dueDate,
-          t.recurrence === 'daily' ? 1 : t.recurrence === 'weekly' ? 7 : 28,
-        );
-        if (t.recurrence === 'monthly') {
-          const d = new Date(t.dueDate + 'T12:00:00Z');
-          const day = d.getUTCDate();
-          d.setUTCDate(1);
-          d.setUTCMonth(d.getUTCMonth() + 1);
-          const end = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-          d.setUTCDate(Math.min(day, end));
-          due = d.toISOString().slice(0, 10);
-        }
+        const due = nextRepeatDate(t.dueDate, t.recurrence);
         const next = createTask(w, me, {
           ...t,
           title: t.title,

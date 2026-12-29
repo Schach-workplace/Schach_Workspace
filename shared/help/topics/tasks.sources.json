@@ -8,7 +8,7 @@
     "app": ["mobile/src/features/tasks/TaskListScreen.tsx", "mobile/src/features/tasks/TaskFiltersSheet.tsx", "mobile/src/features/tasks/TaskToolsSheet.tsx", "mobile/src/features/shell/PageFrame.tsx"]
   },
   "create-a-task": {
-    "web": ["frontend/src/pages/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx"],
+    "web": ["frontend/src/components/TaskPlanningFields.tsx", "frontend/src/pages/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx"],
     "app": ["mobile/src/features/tasks/TaskListScreen.tsx", "mobile/src/features/tasks/NewTaskScreen.tsx", "mobile/src/features/tasks/TaskForm.tsx", "mobile/src/features/tasks/NewTaskRows.tsx", "mobile/src/features/tasks/taskFormGroups.ts"]
   },
   "use-a-task-template": {
@@ -20,7 +20,7 @@
     "app": ["mobile/src/features/tasks/TaskListScreen.tsx", "mobile/src/features/tasks/TaskToolsSheet.tsx", "mobile/src/features/tasks/TaskTemplatesScreen.tsx", "mobile/src/features/tasks/TemplateFormScreen.tsx", "mobile/src/features/tasks/TemplateForm.tsx"]
   },
   "repeat-a-task": {
-    "web": ["frontend/src/pages/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx"],
+    "web": ["frontend/src/components/TaskPlanningFields.tsx", "frontend/src/pages/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx"],
     "app": ["mobile/src/features/tasks/TaskListScreen.tsx", "mobile/src/features/tasks/NewTaskScreen.tsx", "mobile/src/features/tasks/NewTaskRows.tsx", "mobile/src/features/tasks/taskFormGroups.ts", "mobile/src/features/tasks/RepeatSheet.tsx", "mobile/src/features/tasks/taskRepeat.ts"]
   },
   "change-the-status-of-a-task": {
@@ -44,7 +44,7 @@
     "app": ["mobile/src/features/tasks/TaskDetailScreen.tsx", "mobile/src/features/tasks/LogTimeSheet.tsx"]
   },
   "link-tasks": {
-    "web": ["frontend/src/pages/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx", "frontend/src/components/TaskImpact.tsx"],
+    "web": ["frontend/src/components/TaskPlanningFields.tsx", "frontend/src/pages/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx", "frontend/src/components/TaskImpact.tsx"],
     "app": ["mobile/src/features/tasks/TaskDetailScreen.tsx", "mobile/src/features/tasks/EditTaskScreen.tsx", "mobile/src/features/tasks/EditTaskForm.tsx", "mobile/src/features/tasks/taskFormGroups.ts", "mobile/src/features/tasks/TaskLinksSheet.tsx"]
   },
   "submit-a-task-for-review": {

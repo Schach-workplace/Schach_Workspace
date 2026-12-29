@@ -171,6 +171,13 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     expect(choices).toContain('u-member');
     expect(choices).not.toContain('u-sameer');
     closeSelect(list);
+    const helpers = openSelect(dialog.getByLabelText('Who will help the owner?'));
+    const helperInput = screen.getByRole('combobox', { name: 'Search by name or department' });
+    changeField(helperInput, { target: { value: 'sales joshi' } });
+    fireEvent.click(within(helpers).getByRole('option', { name: /Sameer Joshi/ }));
+    expect(dialog.getByRole('button', { name: 'Remove collaborator Sameer Joshi' })).toBeTruthy();
+    expect(department.value).toBe('d-eng');
+    fireEvent.click(dialog.getByRole('button', { name: 'Remove collaborator Sameer Joshi' }));
     const departmentList = openSelect(department);
     const departmentSearch = screen.getByRole('combobox', { name: 'Search departments' });
     fireEvent.change(departmentSearch, { target: { value: 'no match' } });
@@ -198,6 +205,67 @@ describe('rendered workspace workflows (DOM simulation)', () => {
       departmentId: 'd-sales',
       reviewerId: 'u-neha',
       requiresApproval: false,
+    });
+  });
+
+  it('saves searchable task links, people and a weekly schedule', { timeout: 45000 }, async () => {
+    await mount(false, 'tasks');
+    const work = await current();
+    const [dependency, parent] = work.tasks;
+    const helper = work.people.find((p) => p.active && p.id !== work.me.id)!;
+    fireEvent.click(screen.getByRole('button', { name: 'New task' }));
+    const drawer = await screen.findByRole('dialog');
+    const form = within(drawer);
+    const pick = (label: string | RegExp, query: string, id: string) => {
+      const list = openSelect(form.getByLabelText(label));
+      const input = screen.getByRole('combobox', { name: /^Search/ });
+      fireEvent.change(input, { target: { value: query } });
+      const choice = within(list)
+        .getAllByRole('option')
+        .find((o) => o.dataset.choiceValue === id);
+      expect(choice).toBeTruthy();
+      fireEvent.click(choice!);
+    };
+    const title = 'Prepare handover documents';
+    changeField(form.getByLabelText('Task title'), { target: { value: title } });
+    pick('Depends on', dependency.code, dependency.id);
+    expect(form.getByText(dependency.code + ' ' + dependency.title)).toBeTruthy();
+    fireEvent.click(form.getByRole('button', { name: /Remove dependency/ }));
+    expect(form.queryByRole('button', { name: /Remove dependency/ })).toBeNull();
+    pick('Depends on', dependency.title, dependency.id);
+    pick('Parent task', parent.code, parent.id);
+    pick('Who will help the owner?', helper.name, helper.id);
+    fireEvent.click(form.getByRole('button', { name: 'Remove collaborator ' + helper.name }));
+    pick('Who will help the owner?', helper.name, helper.id);
+    const toggle = form.getByRole('switch', { name: 'Repeat this task' });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    chooseOption(form.getByLabelText('Deadline type'), 'timed');
+    expect(toggle.hasAttribute('disabled')).toBe(true);
+    chooseOption(form.getByLabelText('Deadline type'), 'all_day');
+    fireEvent.click(toggle);
+    expect(form.getByText('Choose a deadline to preview the schedule.')).toBeTruthy();
+    changeField(form.getByLabelText('Deadline'), { target: { value: '2032-01-04' } });
+    chooseOption(form.getByLabelText('Repeat'), 'daily');
+    expect(form.getByText(/Next deadlines:/).textContent).toContain('5 Jan 2032');
+    chooseOption(form.getByLabelText('Repeat'), 'monthly');
+    changeField(form.getByLabelText('First deadline'), { target: { value: '2032-01-31' } });
+    expect(form.getByText(/Next deadlines:/).textContent).toContain('29 Feb 2032');
+    expect(form.getByText(/Next deadlines:/).textContent).toContain('29 Mar 2032');
+    chooseOption(form.getByLabelText('Repeat'), 'weekly');
+    changeField(form.getByLabelText('First deadline'), { target: { value: '2032-01-04' } });
+    fireEvent.click(form.getByRole('button', { name: 'Mon' }));
+    expect(form.getByText(/Next deadlines:/).textContent).toContain('12 Jan 2032');
+    fireEvent.click(toggle);
+    expect(form.queryByLabelText('First deadline')).toBeNull();
+    fireEvent.click(toggle);
+    fireEvent.click(form.getByRole('button', { name: 'Create task' }));
+    await waitFor(() => expect(drawer.isConnected).toBe(false));
+    expect((await current()).tasks.find((t) => t.title === title)).toMatchObject({
+      dependencies: [dependency.id],
+      parentId: parent.id,
+      collaborators: [helper.id],
+      recurrence: 'weekly',
+      dueDate: '2032-01-05',
     });
   });
 

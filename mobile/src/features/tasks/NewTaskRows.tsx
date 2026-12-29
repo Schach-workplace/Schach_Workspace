@@ -1,3 +1,4 @@
+import { taskCollaborators } from "../../../../shared/taskCollaborators";
 // M4-T02: the four folded groups of a new task, with the sheets of their 14 fields.
 import { useMemo, useState } from "react";
 import { StyleSheet, Text, View, type HostInstance } from "react-native";
@@ -13,6 +14,7 @@ import type { WorkData } from "../shell/workspaceTypes";
 import { ChecklistSheet } from "./ChecklistSheet";
 import { EffortSheet } from "./EffortSheet";
 import { OutcomeSheet } from "./OutcomeSheet";
+import { TaskPlanningDetails, taskChoice } from "./TaskPlanningDetails";
 import { RepeatSheet } from "./RepeatSheet";
 import { StartDateSheet } from "./StartDateSheet";
 import { TagsSheet } from "./TagsSheet";
@@ -27,7 +29,7 @@ import {
   type TaskGroupId,
 } from "./taskFormGroups";
 import { ErrorLine, FormGroup, FormRow } from "./TaskFormParts";
-import { allowedCollaborators, asChoices, needsDepartment, taskDepartments, taskReviewers } from "./taskPeople";
+import { asChoices, needsDepartment, taskDepartments, taskReviewers } from "./taskPeople";
 import type { CreateTask } from "./useCreateTask";
 
 export type TaskErrors = Partial<Record<TaskField, string>>;
@@ -76,8 +78,8 @@ export function NewTaskRows({ form, work, errors, open, onToggle, onPlace }: New
   const words = detailWords(draft, work);
   const tags = useMemo(() => usedTags(work), [work]);
   const tasks = useMemo(
-    () => work.tasks.map(({ id, code, title }) => ({ id, label: title, detail: code })),
-    [work.tasks],
+    () => work.tasks.map((task) => taskChoice(work, task)),
+    [work],
   );
   const changedByProject = projectSentence(draft);
 
@@ -97,6 +99,7 @@ export function NewTaskRows({ form, work, errors, open, onToggle, onPlace }: New
           onPress={() => setSheet(field)}
           testID={`task-row-${field}`}
         />
+        <TaskPlanningDetails field={field} values={draft} work={work} change={update} />
         {field === "project" && changedByProject && !loading ? (
           <Text accessibilityLiveRegion="polite" style={styles.sentence}>
             {changedByProject}
@@ -186,6 +189,7 @@ export function NewTaskRows({ form, work, errors, open, onToggle, onPlace }: New
         title="Parent task"
         none="No parent task"
         search="Find a task"
+        alwaysSearch
         choices={tasks}
         value={draft.parentId ? [draft.parentId] : []}
         onChange={([parentId = ""]) => update({ parentId })}
@@ -197,6 +201,7 @@ export function NewTaskRows({ form, work, errors, open, onToggle, onPlace }: New
         intro="This task cannot be finished until these are finished."
         multiple
         search="Find a task"
+        alwaysSearch
         choices={tasks}
         value={draft.dependencies}
         onChange={(dependencies) => update({ dependencies })}
@@ -252,8 +257,9 @@ export function NewTaskRows({ form, work, errors, open, onToggle, onPlace }: New
       >
         <PersonList
           multiple
+          alwaysSearch
           intro="They can see and help. The owner stays responsible."
-          people={asChoices(work, allowedCollaborators(work))}
+          people={asChoices(work, taskCollaborators(work))}
           value={draft.collaborators}
           onChange={(collaborators) => update({ collaborators })}
         />
