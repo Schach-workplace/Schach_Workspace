@@ -187,7 +187,10 @@ jobs:
             -e WORKSPACE_PAGE_UPSTREAM=schach-ci-next-web:3000 \
             -v "$PWD/deploy/Caddyfile.next:/etc/caddy/Caddyfile:ro" caddy:2-alpine
           for attempt in {1..30}; do
-            if bash scripts/smoke-next-web.sh http://127.0.0.1:18120 "$GITHUB_SHA"; then exit 0; fi
+            if bash scripts/smoke-next-web.sh http://127.0.0.1:18120 "$GITHUB_SHA"; then
+              QA_BASE_URL=http://127.0.0.1:18110 node frontend/e2e/fixtures/seed-baseline.mjs
+              exit 0
+            fi
             sleep 2
           done
           docker logs schach-ci-next-web
@@ -196,9 +199,10 @@ jobs:
         working-directory: frontend
         env:
           QA_BASE_URL: http://127.0.0.1:18120
+          QA_CANONICAL_PATHS: "1"
         run: |
           bunx playwright install --with-deps chromium
-          bunx playwright test deployment.spec.ts auth-routing.spec.ts --grep 'deployment|E01 founder|E01 member'
+          bunx playwright test deployment.spec.ts auth-routing.spec.ts canonical-routing.spec.ts pwa.spec.ts
       - name: Preview logs on failure
         if: failure()
         run: |
