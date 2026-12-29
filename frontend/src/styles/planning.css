@@ -613,3 +613,18 @@ thead .planning-person-col {
     padding: 0 12px 16px;
   }
 }
+
+.capacity-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 23px 16px;
+  color: #475467;
+  font-size: 13px;
+}
+.capacity-tools input { flex: 1 1 300px; min-width: 0; }
+.capacity-tools [role="combobox"] { width: 165px; max-width: 100%; }
+.capacity-more { padding: 12px; text-align: center; }
+.planning-matrix-scroll { max-height: 65vh; overflow: auto; }
+.planning-matrix thead { position: sticky; top: 0; z-index: 2; background: white; }

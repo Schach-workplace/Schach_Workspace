@@ -443,6 +443,7 @@ export const projectsHelp: readonly HelpArticle[] = [
       steps: [
         "Open **Workload** in the menu on the left.",
         "Choose the days in **From** and **Through**. You can also choose one person or one department.",
+        "Search by name, employee ID or department. Choose a load to see people who match in any selected week. Scroll for more or choose the button below the list.",
         "Look at **Weekly capacity by person**. Above 100% means too much work.",
         "Press the number of a person to see the tasks of that week. Press a task to open it.",
       ],
@@ -453,6 +454,7 @@ export const projectsHelp: readonly HelpArticle[] = [
       steps: [
         "Open **More**, then **Workload**. You see this week, and people with too much work come first, in red.",
         "Tap **Week before** or **Week after** to see another week.",
+        "Search by name, employee ID or department. Tap a workload filter to narrow the list. Scroll down to see more people.",
         "Tap a person to see the tasks behind the hours.",
         "Tap **Filter by person or department** to see less.",
       ],
