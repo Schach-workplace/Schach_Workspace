@@ -84,10 +84,10 @@ export const tasksHelp: readonly HelpArticle[] = [
       steps: [
         "Open **All tasks** and press **New task**.",
         "Write the **Task title**. In **Outcome & context** say what a good result is.",
-        "Choose the **Accountable owner** from active people in your company. Their department fills in automatically.",
-        "To narrow the owner list first, choose a **Department**. Choose **All departments** to see the full list again.",
+        "Open **Accountable owner** and use **Search people** to find someone in your company. Their department fills in automatically.",
+        "To narrow the owner list first, open **Department** and use **Search departments**. Choose **All departments** to see the full list again.",
         "Choose the **Priority** and the **Deadline**.",
-        "Choose a **Reviewer** when somebody must check the result.",
+        "To require a review before completion, choose a **Reviewer** and tick **Require independent approval before completion**.",
         "Press **Create task**.",
       ],
     },
@@ -96,8 +96,8 @@ export const tasksHelp: readonly HelpArticle[] = [
       open: "/(tabs)/work",
       steps: [
         "Press **Tasks** below and then **New task**.",
-        "Write the **Task title** and choose the **Accountable owner**.",
-        "To see owners from one department, open **Department, project and links** and choose a **Department** first.",
+        "Write the **Task title**. Open **Accountable owner** and type a name into the search field.",
+        "To see owners from one department, open **Department, project and links** and search for a **Department**.",
         "Choose the **Deadline** and the **Priority**.",
         "Under **More details** you can add the checklist, the project, the reviewer and more.",
         "Press **Create task**.",
@@ -106,6 +106,7 @@ export const tasksHelp: readonly HelpArticle[] = [
     tips: [
       "A task has one owner. Other people can help as collaborators.",
       "A deadline without a time means the end of that day.",
+      "Independent approval starts off for a new task. Turn it on when a reviewer must accept the work before it can be completed.",
       "On the website and in the app, you can assign a task to an eligible person in any department in your company.",
     ],
     problems: [
@@ -619,8 +620,8 @@ export const tasksHelp: readonly HelpArticle[] = [
       open: "tasks",
       steps: [
         "Open **All tasks** and press the name of the task.",
-        "Choose the new person in **Accountable owner**. The department fills in from their profile.",
-        "To narrow the owner list first, choose a **Department**.",
+        "Open **Accountable owner** and use **Search people** to find the new owner. Their department fills in automatically.",
+        "To narrow the owner list first, open **Department** and use **Search departments**.",
         "Check the **Reviewer**. The owner cannot be the reviewer.",
         "Press **Save changes**.",
       ],
@@ -630,7 +631,7 @@ export const tasksHelp: readonly HelpArticle[] = [
       open: "/(tabs)/work",
       steps: [
         "Press **Tasks** below, open the task and press **Edit**.",
-        "Choose the new person in **Accountable owner**. Their department fills in automatically.",
+        "Open **Accountable owner** and search for the new owner. Their department fills in automatically.",
         "To see only owners in one department, open **Department, project and links** and choose a **Department** first.",
         "Open **Review and people** and check the **Reviewer**.",
         "Press **Save changes**.",

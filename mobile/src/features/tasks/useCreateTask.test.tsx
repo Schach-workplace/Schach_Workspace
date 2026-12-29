@@ -210,9 +210,9 @@ it("keeps what was typed while the page is closed, until it is thrown away", asy
 });
 
 it("fills department and reviewer from the owner, and leaves what the person chose", async () => {
-  expect(form.draft).toMatchObject({ ownerId: "me", departmentId: "design", reviewerId: "boss", requiresApproval: true });
+  expect(form.draft).toMatchObject({ ownerId: "me", departmentId: "design", reviewerId: "boss", requiresApproval: false });
   await act(async () => form.chooseOwner("dev"));
-  expect(form.draft).toMatchObject({ ownerId: "dev", departmentId: "site", reviewerId: "me" });
+  expect(form.draft).toMatchObject({ ownerId: "dev", departmentId: "site", reviewerId: "me", requiresApproval: false });
   await act(async () => form.assign({ departmentId: "ops" }));
   await act(async () => form.chooseOwner("me"));
   expect(form.draft).toMatchObject({ ownerId: "me", departmentId: "ops", reviewerId: "boss" });
