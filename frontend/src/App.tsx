@@ -1,4 +1,4 @@
-import { demoEmails } from '@workspace/demo';
+import { demoEmails, demoPassword } from '@workspace/demo';
 import { webEnv } from '@/webEnv';
 import { FieldGroup } from '@/components/ui/field';
 import { Badge } from '@/components/ui/badge';
@@ -225,7 +225,7 @@ function hashView(): View {
 function Login({ onResetExit }: { onResetExit?: () => void } = {}) {
   const store = useWorkspace();
   const [email, setEmail] = useState(readSignInEmail);
-  const [password, setPassword] = useState(DEMO_BUILD ? 'SchachDemo!2026' : '');
+  const [password, setPassword] = useState(DEMO_BUILD ? demoPassword : '');
   const [showPassword, setShowPassword] = useState(false);
   const [verification, setVerification] = useState<'authenticator' | 'recovery' | null>(null);
   const [verificationCode, setVerificationCode] = useState('');
@@ -541,7 +541,7 @@ function Login({ onResetExit }: { onResetExit?: () => void } = {}) {
                         key={account.email}
                         onClick={() => {
                           setEmail(account.email);
-                          setPassword('SchachDemo!2026');
+                          setPassword(demoPassword);
                         }}
                       >
                         {account.name}
@@ -549,7 +549,7 @@ function Login({ onResetExit }: { onResetExit?: () => void } = {}) {
                     ))}
                   </div>
                   <p>
-                    Sample password: <code>SchachDemo!2026</code>
+                    Sample password: <code>{demoPassword}</code>
                     <br />
                     Demonstration people, tasks and business results are fictional.
                   </p>

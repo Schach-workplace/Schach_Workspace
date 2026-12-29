@@ -13,7 +13,7 @@
 | Task | Deliverable | Depends on | Status | Commit / test evidence |
 |---|---|---|---|---|
 | T00 | Isolated fixtures, Vite baseline and E2E runner | — | In review | Two companies, 200 active members, Vite build, Help, 17 representative browser checks and KPI timings. Full baseline suite and interrupted replay remain open. |
-| T01 | Next.js and Bun preview with existing Vite behavior | T00 | Verified | Clean npm/Bun lockfile installs, Next and Vite production builds, Linux standalone, browser preview at 18120, and 14 demo checks. |
+| T01 | Next.js and Bun preview with existing Vite behavior | T00 | Verified | Clean npm/Bun lockfile installs, Next and Vite production builds, Linux standalone, browser preview at 18120, 14 demo checks, and connected-bundle scans for Vite and Next. |
 | T02 | App Router URLs and legacy-link compatibility | T01 | Verified | Earlier Next suite 17/17. Integrated build 7/7 across canonical routing, PWA and task assignment. Vite link/scoping checks and company creation regression passed. |
 | T03 | PWA installation, worker upgrade and push parity | T01, T02 | In review | 10 worker/registration tests, real same-origin Vite v1 to Next v2 update, and automated offline check. Provider and device delivery pending. |
 | T04 | Test environment, CI and reversible web deployment | T01–T03 | In review | Local Linux artifact, gateway, readiness and Vite fallback verified. Test branch CI and hosted HTTPS remain separate release gates. |
@@ -31,6 +31,7 @@ Use **Pending**, **In progress**, **Blocked**, **In review** or **Verified**. Ma
 | 2026-12-29 | Baseline spot check | Existing Vite Vitest suites for Root, worker registration, worker behavior, PlanningView and RoleOverview passed. T00 still needs the full baseline. | `9c6bd6e7` · 5 files, 15 passed |
 
 | 2026-12-29 | Implementation started | Isolated feature worktree on the latest branch. Baseline, Next entry and worker are assigned to subagents. | `53227560` |
+| 2026-12-29 | T01 | Corrected the production demo exclusion check by loading the sample password from the demo-only module. Both connected bundle scans and all 14 standalone demo checks passed locally. | GitHub Actions run [52568447157](https://github.com/Schach-workplace/Schach_Workspace/actions/runs/52568447157) reproduced the artifact failure. |
 
 ## Delivery constraints
 
@@ -99,11 +100,11 @@ The QA launcher defaults to `127.0.0.1:9080`, creates a new database and refuses
 
 ### T01 — Launch the existing React app in Next.js
 
-- [ ] Pin compatible Next.js, React and Bun versions in the web package. Commit `frontend/bun.lock`. Add `dev:next`, `build:next` and `start:next` alongside the existing Vite scripts. While both builders share `package.json`, update both lockfiles when dependencies change and verify `npm ci` and Bun frozen install in separate clean jobs or layers. Retain Vitest and its Vite support for existing imports such as the worker's `?raw`.
-- [ ] Move view modules and tests from `frontend/src/pages` to `src/views`. Repair imports and tools with hard-coded paths such as `scripts/package_release.py`. Verify Next discovers only the intended App Router routes.
-- [ ] Move global CSS, metadata, fonts and icons into the root layout. Replace Tailwind's Vite integration with PostCSS on the Next path. Set the Turbopack root and standalone tracing scope for `../shared`. Verify Radix overlays, local fonts and LiveKit styles against current screenshots.
-- [ ] Wrap the existing `Root` in a client entry using `next/dynamic` with `ssr: false`. Keep calendar URL capture before app requests and guard browser globals. Centralize `VITE_*` replacements, with same-origin API requests by default. Keep runtime-only origins and secrets out of public build variables.
-- [ ] Preserve demo stub substitution in the connected build. Scan both Next browser and server artifacts for fictional identities and sample data. Keep `build:demo`, `scripts/make-preview.mjs` and `frontend/scripts/verify-preview.mjs` working against the retained Vite output.
+- [x] Pin compatible Next.js, React and Bun versions in the web package. Commit `frontend/bun.lock`. Add `dev:next`, `build:next` and `start:next` alongside the existing Vite scripts. While both builders share `package.json`, update both lockfiles when dependencies change and verify `npm ci` and Bun frozen install in separate clean jobs or layers. Retain Vitest and its Vite support for existing imports such as the worker's `?raw`.
+- [x] Move view modules and tests from `frontend/src/pages` to `src/views`. Repair imports and tools with hard-coded paths such as `scripts/package_release.py`. Verify Next discovers only the intended App Router routes.
+- [x] Move global CSS, metadata, fonts and icons into the root layout. Replace Tailwind's Vite integration with PostCSS on the Next path. Set the Turbopack root and standalone tracing scope for `../shared`. Verify Radix overlays, local fonts and LiveKit styles against current screenshots.
+- [x] Wrap the existing `Root` in a client entry using `next/dynamic` with `ssr: false`. Keep calendar URL capture before app requests and guard browser globals. Centralize `VITE_*` replacements, with same-origin API requests by default. Keep runtime-only origins and secrets out of public build variables.
+- [x] Preserve demo stub substitution in the connected build. Scan both Next browser and server artifacts for fictional identities and sample data. Keep `build:demo`, `scripts/make-preview.mjs` and `frontend/scripts/verify-preview.mjs` working against the retained Vite output.
 - [ ] Start Next behind a local same-origin HTTP and upgrade proxy to the isolated Go API. Show the preview. Run C01–C03 and E01, E03, E04 and E05. Within `frontend/`, verify `bun install --frozen-lockfile`, `bun run build:next` and `bun run test`.
 
 ### T02 — Move to real routes and preserve UI state
