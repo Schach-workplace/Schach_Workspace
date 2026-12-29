@@ -27,7 +27,15 @@ function loadWorker() {
       }),
     },
     clients: {
-      matchAll: vi.fn(async () => []),
+      matchAll: vi.fn<
+        () => Promise<
+          {
+            url: string;
+            navigate: (url: string) => Promise<unknown>;
+            focus: () => Promise<unknown>;
+          }[]
+        >
+      >(async () => []),
       openWindow: vi.fn(async (url: string) => {
         opened.push(url);
       }),
@@ -155,7 +163,44 @@ it('shows an Inbox attention alert separately from chat and opens the Inbox', as
   await worker.dispatch('notificationclick', {
     notification: { close: vi.fn(), data: worker.shown[0].options.data },
   });
-  expect(worker.opened).toEqual(['https://work.example/app/#inbox']);
+  expect(worker.opened).toEqual(['https://work.example/app/#inbox?company=company-1']);
+});
+
+it('focuses the existing app for a background call, even when the opened receipt fails', async () => {
+  const worker = loadWorker();
+  const focus = vi.fn(async () => {});
+  const navigate = vi.fn(async (_url: string) => null);
+  worker.self.clients.matchAll.mockResolvedValueOnce([
+    { url: worker.origin + 'w/company-2/calendar', navigate, focus },
+  ]);
+  await worker.dispatch(
+    'push',
+    push({ eventId: 'call-event', companyId: 'company-1', callId: 'call-1', deviceId: 'device-1' }),
+  );
+  expect(worker.shown[0].options.tag).toBe('call-1');
+  worker.fetch.mockRejectedValueOnce(new Error('offline receipt'));
+  await worker.dispatch('notificationclick', {
+    notification: { close: vi.fn(), data: worker.shown[0].options.data },
+  });
+  expect(navigate).toHaveBeenCalledWith(
+    worker.origin + '#connect?company=company-1&notification=call-event',
+  );
+  expect(focus).toHaveBeenCalledOnce();
+  expect(worker.opened).toEqual([]);
+  expect(worker.fetch.mock.lastCall?.[1]).toMatchObject({ method: 'POST', credentials: 'include' });
+});
+
+it('does not report displayed or set a badge when the browser refuses the notification', async () => {
+  const worker = loadWorker();
+  worker.self.registration.showNotification.mockRejectedValueOnce(new Error('permission denied'));
+  await expect(
+    worker.dispatch(
+      'push',
+      push({ eventId: 'event-1', companyId: 'company-1', deviceId: 'device-1', badge: 2 }),
+    ),
+  ).rejects.toThrow('permission denied');
+  expect(worker.fetch).not.toHaveBeenCalled();
+  expect(worker.setAppBadge).not.toHaveBeenCalled();
 });
 
 it('prepares the generic fallback before activation and removes only obsolete Workspace caches', async () => {

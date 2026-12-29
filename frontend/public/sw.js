@@ -164,7 +164,7 @@ function receipt(ids, state) {
 }
 function notificationURL(ids) {
   const hash = ids.attentionId
-    ? '#inbox'
+    ? '#inbox?' + new URLSearchParams({ company: ids.companyId })
     : '#connect?' + new URLSearchParams({ company: ids.companyId, notification: ids.eventId });
   return new URL('./' + hash, self.registration.scope).href;
 }
