@@ -19,7 +19,7 @@
 | T04 | Test environment, CI and reversible web deployment | T01–T03 | In review | Local Linux artifacts, Compose validation, HTTPS gateway, readiness and Vite fallback exercised. CI now seeds the roster and checks canonical URLs and PWA routes. Hosted CI for new local commits remains pending. |
 | T05 | Go session support for authenticated SSR | T03, T04 | Verified | SQLite and PostgreSQL 18 session coverage passed. Web/native session separation, password gate, MFA recovery, expiry, logout and rollback were verified. HTTPS browser isolation and logout passed. |
 | T06 | Compact, permission-scoped Overview SSR pilot | T04, T05 | In review | Four-role parity, uncached HTML and RSC, and prefetch suppression passed on local HTTPS. Internal request timing recorded. Pilot remains opt-in pending hosted rollout. |
-| T07 | End-to-end qualification and rollback rehearsal | T04, T06 | Blocked | Local HTTPS, worker upgrade and outage exercised. Browser-injected notifications, provider-unavailable UI and 390px keyboard focus passed. Hosted provider/device checks remain open. |
+| T07 | End-to-end qualification and rollback rehearsal | T04, T06 | In review | HTTPS rollback and runtime switchback passed with warm sessions, task writes, old-tab assets and the corrected worker. Hosted provider and device checks remain open. |
 | T08 | Bun production-runtime qualification | T04, T07 | In review | Node and Bun 1.3.14 both passed nine browser cases and stopped cleanly in Linux amd64. Node remains the deployment default based on the measured local startup and memory results. |
 
 Use **Pending**, **In progress**, **Blocked**, **In review** or **Verified**. Mark a subtask only after verifying its result. Add dated entries with commit, deployed web/API revisions, environment, case IDs, pass/fail/blocked counts and artifact or CI links. For a blocker record what is missing and who can resolve it. Record mock, live API and provider/device results separately.
@@ -84,11 +84,11 @@ Canonical member pages use `/w/[companyId]/…`, including `/w/[companyId]/overv
 
 ### T00 — Capture a trustworthy baseline
 
-- [ ] Run the existing frontend suite, build, Help check, and task-refresh replay. Record failures against the unmodified baseline before beginning migration. Follow the existing QA launcher on Linux or WSL where Bash and Go CGO are available.
+- [x] Run the existing frontend suite, build, Help check, and task-refresh replay. Record failures against the unmodified baseline before beginning migration. Follow the existing QA launcher on Linux or WSL where Bash and Go CGO are available.
 - [x] Build a deterministic fixture with two companies and 200 active employees in the primary company. Include founder, CEO, head, member, finance, viewer, guest/outsider and a user with both companies. Use different sentinel tasks in each company. Include sales and engineering owners, an employee on the final capacity page, zero-capacity and overloaded cases, blocked/dependent tasks, timed and all-day deadlines, review history and a private expense.
 - [x] Add `frontend/playwright.config.ts`, a common fixture under `frontend/e2e/fixtures/`, and specs grouped by auth/routing, work/realtime, PWA, Overview and deployment. Use `QA_BASE_URL` for an owned disposable target, result-scoped fixtures, and separate browser contexts for roles. Assert API outcomes and visible results. Keep browser mocks separate from the real-API suite.
 - [x] Capture Vite screenshots at desktop and 390px. Record browser version, seed, image/revision, throttle settings and p50/p95 cold/warm time to usable KPI values, initial API request count and network bytes. Use the same fixture and settings in T06. Run E01, E03, E04, E05, E06 and E07 as baseline cases.
-- [ ] Record commands, environment and evidence in this ledger before beginning T01.
+- [x] Record commands, environment and evidence in this ledger before beginning T01.
 
 Current baseline commands from repo root
 
@@ -215,7 +215,7 @@ After T00 adds the runner, use `bunx playwright install` from `frontend/` and ru
 | E17 | Load the same workspace URL as an authorized actor and an outsider in different contexts, then load a second tenant. Switch tenant and revoke a role during requests. Inspect HTML, RSC, history and Cache Storage. Test an old Vite worker on the CSR origin while the separate SSR pilot is enabled. | No other tenant's sentinels or unauthorized fields appear. Late replies and Back cannot restore revoked content. Old worker receives only generic HTML on its own origin. | Pass (local focused) | Pending |
 | E18 | Run existing Expo Android/iOS client against the test reverse proxy. Sign in, load data, create a task, refresh and open supported app links. | Native API and app association contract holds. Record provider and device-dependent cases separately. | Pending | Pending |
 | E19 | Use keyboard, 390px layout and 200% text on sign-in, Overview, filters, editor, workflow approvals, downloads and Help. | No clipped controls, correct focus after open/close, readable and operable forms and scoped results. | Pending | Pending |
-| E20 | Switch Next back to Vite on the CSR origin. Keep a pre-deploy tab open and open a lazy-loaded view. Test a canonical task deep link and installed PWA. On the pilot origin disable SSR before switching between Node and Bun or rolling back. | Previous working UI and retained assets load, deep links remain usable, corrected worker stays active, and live data and session behavior survive. | Pending | Pending |
+| E20 | Switch Next back to Vite on the CSR origin. Keep a pre-deploy tab open and open a lazy-loaded view. Test a canonical task deep link and installed PWA. On the pilot origin disable SSR before switching between Node and Bun or rolling back. | Previous working UI and retained assets load, deep links remain usable, corrected worker stays active, and live data and session behavior survive. | Pass (local HTTPS switchback) | Pending |
 
 ## Local implementation evidence
 
@@ -251,6 +251,13 @@ Both Linux runtimes passed nine browser cases on the same seeded Go fixture, inc
 
 The focused original UI suite passed 11 tests. A fallback navigation regression after company creation reproduced on the migrated tree and passed after the fix. The earlier full migrated run also reported a CallRecording failure, which passed 18/18 on independent reruns in both checkouts. Full-suite confirmation belongs to the final CI revision.
 
+### Local HTTPS release rehearsal
+
+- The exact Vite baseline `53227560` passed all 223 frontend test files in [the main Web job](https://github.com/Schach-workplace/Schach_Workspace/actions/runs/52563384083/job/162636204206). The Windows test rerun was stopped after repeated loopback connection errors. The same baseline passed 14 live API browser cases and five task-refresh replays locally.
+- The connected Next and Go images reported the same `70055af7` revision over the QA proxy at 18137. Browser auth, canonical URLs, scheduling, two assignment widths, all three draft refresh routes and cross-session realtime passed. Two initial startup timeouts affected shell delivery and worker activation. Both passed on isolated reruns at the same origin.
+- **Vite switchback on 18137** ? Port 18137 kept the same Go fixture and API-scoped HTTPS session. Stopping Next made readiness return 502 while Go stayed ready. Caddy then served Vite. A canonical bookmark opened the correct task, the session updated it, a warm Next tab lazy-loaded Help from retained assets, and the corrected worker remained available. Restarting Next preserved the task and session. The built Vite regression also passed separately and runs in CI.
+- **Runtime switchback on 18138** ? The authenticated Overview returned SSR content under Node before the switch. Disabling SSR then switching to Bun and back to Node kept the same session and returned generic HTML. The original route restored uncached SSR. The disposable HTTPS trust was limited to the QA browser and requests.
+
 ### Linux runtime comparison
 
 Both runtimes served byte-identical standalone server code and the same build ID on Linux amd64. Nine local browser cases per runtime covered private SSR, role calculations, static assets and offline behavior. The table records one cold container start per runtime on the same host.
@@ -268,7 +275,7 @@ Both processes exited within the ten-second grace period with no forced terminat
 - [ ] Test CI revision matches the running Next web and Go API images. Browser and native API checks include real test HTTPS delivery.
 - [ ] Old links, installed PWA upgrades, worker safety, calls and notifications verified at their appropriate device/provider level.
 - [ ] Overview SSR decision and measured performance recorded. The origin that served the Vite worker retains generic HTML, and API-only sessions retain CSR.
-- [ ] Vite rollback and, when attempted, Bun runtime switchback rehearsed with the same test database and scoped records.
+- [x] Vite rollback and Bun runtime switchback rehearsed with the same local test database and scoped records.
 
 ## References
 

@@ -49,6 +49,15 @@ test('E02 opens an explicit legacy workspace task over the remembered tenant', a
   }
 });
 
+test('E20 a built Vite fallback opens a canonical task bookmark', async ({ page }) => {
+  test.skip(process.env.QA_VITE_ROLLBACK !== '1', 'Requires a built Vite rollback gateway.');
+  await signIn(page.request, 'founder');
+  const taskId = await findSentinelTask(page.request);
+  await page.goto('/w/c-schach/tasks/' + taskId);
+  await expect(page.getByRole('dialog')).toContainText(taskTitle);
+  await expect(page).toHaveURL(/\/#tasks\?/);
+});
+
 test('E02 denies a link to an inaccessible workspace and offers an authorized destination', async ({
   page,
 }) => {

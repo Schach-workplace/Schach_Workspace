@@ -203,6 +203,12 @@ jobs:
         run: |
           bunx playwright install --with-deps chromium
           bunx playwright test deployment.spec.ts auth-routing.spec.ts canonical-routing.spec.ts pwa.spec.ts
+      - name: Verify canonical bookmark in the built Vite fallback
+        working-directory: frontend
+        env:
+          QA_BASE_URL: http://127.0.0.1:18110
+          QA_VITE_ROLLBACK: "1"
+        run: bunx playwright test canonical-routing.spec.ts --grep "E20 a built Vite fallback"
       - name: Preview logs on failure
         if: failure()
         run: |

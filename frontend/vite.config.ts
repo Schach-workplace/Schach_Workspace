@@ -27,7 +27,8 @@ export default defineConfig(({ mode }) => ({
   // only; assertions and the worker count are unchanged. Evidence:
   // docs/connect-2.0/evidence/T006_REGRESSION_EVIDENCE.md
   test: { exclude: [...configDefaults.exclude, 'e2e/**', '.next*/**'], testTimeout: 15_000, hookTimeout: 30_000 },
-  base: './',
+  // Go can serve the connected shell at a nested Next bookmark during rollback.
+  base: mode === 'demo' ? './' : '/',
   server: {
     port: 5173,
     ...(mode === 'lan' ? { hmr: false, ws: false } : {}),
