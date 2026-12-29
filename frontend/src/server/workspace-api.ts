@@ -15,6 +15,14 @@ export async function readPilotWorkspace<T>(companyId: string, resource: 'planni
   if (!/^[a-zA-Z0-9_-]{1,100}$/.test(companyId)) return { status: 'forbidden' };
 
   const requestHeaders = await headers();
+  const purpose = [requestHeaders.get('purpose'), requestHeaders.get('sec-purpose')].join(' ');
+  if (
+    requestHeaders.has('next-router-prefetch') ||
+    requestHeaders.has('next-router-segment-prefetch') ||
+    /\bprefetch\b/i.test(purpose)
+  ) {
+    return { status: 'disabled' };
+  }
   try {
     const pilot = new URL(pilotOrigin);
     const origin = new URL(internalOrigin);

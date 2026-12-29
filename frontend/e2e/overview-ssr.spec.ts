@@ -22,6 +22,13 @@ test.describe('Isolated authenticated Overview pilot', () => {
     const credential = `schach_page_session=${session!.value}`;
     const duplicate = await request.get(url, { headers: { Cookie: `${credential}; ${credential}` } });
     expect(await duplicate.text()).not.toContain('data-overview-snapshot');
+    const prefetch = await request.get(url, { headers: { Purpose: 'prefetch' } });
+    expect(await prefetch.text()).not.toContain('data-overview-snapshot');
+    const routerPrefetch = await request.get(url + '?_rsc=qa', {
+      headers: { RSC: '1', 'Next-Router-Prefetch': '1' },
+    });
+    expect(routerPrefetch.headers()['cache-control']).toContain('no-store');
+    expect(await routerPrefetch.text()).not.toContain('Goals below target');
 
     const logout = await request.post('/api/auth/logout');
     expect(logout.ok()).toBe(true);
@@ -53,6 +60,15 @@ test.describe('Isolated authenticated Overview pilot', () => {
       const [yes, no] = await Promise.all([authorized.request.get(url), outsider.request.get(url)]);
       expect(await yes.text()).toContain('data-overview-snapshot');
       expect(await no.text()).not.toContain('data-overview-snapshot');
+      const [allowedFlight, deniedFlight] = await Promise.all([authorized, outsider].map(context =>
+        context.request.get(url + '?_rsc=qa', { headers: { RSC: '1' } }),
+      ));
+      for (const flight of [allowedFlight, deniedFlight]) {
+        expect(flight.headers()['content-type']).toContain('text/x-component');
+        expect(flight.headers()['cache-control']).toContain('no-store');
+      }
+      expect(await allowedFlight.text()).toContain('Goals below target');
+      expect(await deniedFlight.text()).not.toContain('Goals below target');
       expect((await outsider.request.get('/api/companies/c-schach/planning/overview-summary')).status()).toBe(403);
     } finally {
       await Promise.all([authorized.close(), outsider.close()]);
