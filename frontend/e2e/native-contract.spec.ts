@@ -1,4 +1,4 @@
-﻿import { accounts, company, expect, passwords, signIn, test } from './fixtures/workspace';
+import { accounts, company, expect, passwords, signIn, test } from './fixtures/workspace';
 
 test.describe('E14/E18 native contracts through the test HTTPS gateway', () => {
   test.skip(
@@ -30,7 +30,7 @@ test.describe('E14/E18 native contracts through the test HTTPS gateway', () => {
       });
       const headers = { ...client, Authorization: `Bearer ${token}` };
       try {
-        await signIn(web, 'founder');
+        await signIn(web, 'member');
         const cookies = (await web.storageState()).cookies;
         expect(
           cookies.some(
@@ -45,7 +45,7 @@ test.describe('E14/E18 native contracts through the test HTTPS gateway', () => {
         expect((await request.get('/api/auth/session', { headers })).status()).toBe(401);
         const restoredWeb = await web.get(company + '/bootstrap');
         expect(restoredWeb.status()).toBe(200);
-        expect((await restoredWeb.json()).me.email).toBe(accounts.founder);
+        expect((await restoredWeb.json()).me.email).toBe(accounts.member);
       } finally {
         await web.dispose();
       }
