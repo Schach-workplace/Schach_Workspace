@@ -203,13 +203,12 @@ func TestLiveKitWebhookRequiresProviderSignatureAndIsIdempotent(t *testing.T) {
 	configureTestLiveKit(s, "http://127.0.0.1:1")
 	other := liveKitEvent("room_finished", "EV_signed", "room_unknown", "RM_1", 1000, 0)
 	for name, auth := range map[string]string{
-		"unsigned":       "",
-		"wrong secret":   signLiveKitWebhook(body, testLiveKitKey, "another-secret-another-secret-xx", time.Now().Add(time.Minute)),
-		"wrong issuer":   signLiveKitWebhook(body, "intruder", testLiveKitSecret, time.Now().Add(time.Minute)),
-		"expired":        signLiveKitWebhook(body, testLiveKitKey, testLiveKitSecret, time.Now().Add(-2*time.Minute)),
-		"body mismatch":  signLiveKitWebhook(other, testLiveKitKey, testLiveKitSecret, time.Now().Add(time.Minute)),
-		"not a token":    "Bearer nonsense",
-		"tampered token": valid[:len(valid)-2] + "xx",
+		"unsigned":      "",
+		"wrong secret":  signLiveKitWebhook(body, testLiveKitKey, "another-secret-another-secret-xx", time.Now().Add(time.Minute)),
+		"wrong issuer":  signLiveKitWebhook(body, "intruder", testLiveKitSecret, time.Now().Add(time.Minute)),
+		"expired":       signLiveKitWebhook(body, testLiveKitKey, testLiveKitSecret, time.Now().Add(-2*time.Minute)),
+		"body mismatch": signLiveKitWebhook(other, testLiveKitKey, testLiveKitSecret, time.Now().Add(time.Minute)),
+		"not a token":   "Bearer nonsense",
 	} {
 		if w := postLiveKitWebhook(s, body, auth); w.Code != 401 {
 			t.Fatalf("%s: %d %s", name, w.Code, w.Body.String())

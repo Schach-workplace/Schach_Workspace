@@ -31,14 +31,34 @@ func TestOverviewProjection(t *testing.T) {
 }
 func TestOverviewQueueClock(t *testing.T) {
 	s, a := planningFixture(t)
-	now := time.Now().UTC()
-	x := Task{ID: newID("t"), CompanyID: a.Company.ID, OwnerID: a.User.ID, Code: newID("code"), Title: "Wait", Status: "blocked", Version: 4}
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	x := Task{ID: newID("t"), CompanyID: a.Company.ID, OwnerID: a.User.ID, CreatedBy: a.User.ID, Code: newID("code"), Title: "Wait", Status: "blocked", Priority: "medium", Recurrence: "none", Version: 4}
+	normalizeTask(&x)
 	if err := s.db.Create(&x).Error; err != nil {
 		t.Fatal(err)
 	}
 	for i, state := range []string{"done", "todo", "blocked", "blocked"} {
 		at := now.Add(time.Duration(i-4) * time.Hour)
-		f := TaskFact{ID: newID("tf"), TaskID: x.ID, CompanyID: a.Company.ID, TaskVersion: int64(i + 1), EffectiveAt: at, State: ReportTaskState{Status: state, Current: ReportDeadline{Date: now.AddDate(0, 0, i).Format(time.DateOnly)}}}
+		snapshot := ReportTaskState{
+			Status:  state,
+			Current: ReportDeadline{Mode: "all_day", Date: now.AddDate(0, 0, i).Format(time.DateOnly)},
+		}
+		f := TaskFact{
+			ID:             newID("tf"),
+			TaskID:         x.ID,
+			CompanyID:      a.Company.ID,
+			TaskVersion:    int64(i + 1),
+			RecordedAt:     at,
+			EffectiveAt:    at,
+			EffectiveAtRaw: at.Format(time.RFC3339Nano),
+			Operation:      "patch",
+			ActorID:        a.User.ID,
+			ActorKind:      "user",
+			Provenance:     "native_event",
+			KnownFrom:      now.Add(-4 * time.Hour),
+			StateHash:      reportStateHash(snapshot),
+			State:          snapshot,
+		}
 		if err := s.db.Create(&f).Error; err != nil {
 			t.Fatal(err)
 		}
