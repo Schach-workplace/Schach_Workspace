@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestPageSessionPilotSeparatesWebAndNative(t *testing.T) {
@@ -56,6 +57,13 @@ func TestPageSessionPilotSeparatesWebAndNative(t *testing.T) {
 	if status != 200 || len(token) != 64 || len(w.Result().Cookies()) != 0 {
 		t.Fatal("native login must still return its bearer session")
 	}
+	nativeSession := httptest.NewRequest("GET", "/api/auth/session", nil)
+	nativeSession.Header.Set("Authorization", "Bearer "+token)
+	w = httptest.NewRecorder()
+	s.ServeHTTP(w, nativeSession)
+	if w.Code != http.StatusOK {
+		t.Fatalf("native bearer session rejected while the pilot is enabled (%d)", w.Code)
+	}
 	logout := call("POST", "/api/auth/logout", page)
 	cleared := map[string]string{}
 	for _, cookie := range logout.Result().Cookies() {
@@ -68,5 +76,60 @@ func TestPageSessionPilotSeparatesWebAndNative(t *testing.T) {
 	}
 	if w := call("GET", "/api/auth/session", page); w.Code != 401 {
 		t.Fatalf("logged out page session was accepted: %d", w.Code)
+	}
+}
+
+func TestPageSessionRespectsPasswordGateExpiryAndRollback(t *testing.T) {
+	s, _ := testServer(t)
+	s.opts.PageSessions = true
+	page := login(t, s, "founder@example.com")
+	cid := firstCompany(t, s, page)
+	if err := s.db.Model(&User{}).Where("email = ?", "founder@example.com").Update("password_change_required", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	status, state, _ := req(t, s, "GET", "/api/auth/session", nil, page)
+	if status != http.StatusOK || state["passwordChangeRequired"] != true {
+		t.Fatalf("password gate missing from page session (%d)", status)
+	}
+	status, failure, _ := req(t, s, "GET", "/api/companies/"+cid+"/planning/overview-summary", nil, page)
+	if status != http.StatusForbidden || failure["error"].(map[string]any)["code"] != "password_change_required" {
+		t.Fatalf("password gate did not deny private summary (%d)", status)
+	}
+	s.opts.PageSessions = false
+	if status, _, _ := req(t, s, "GET", "/api/auth/session", nil, page); status != http.StatusOK {
+		t.Fatalf("rollback dropped an existing page session (%d)", status)
+	}
+	if err := s.db.Model(&SessionRecord{}).Where("token_hash = ?", hashToken(page.Value)).Update("expires_at", time.Now().Add(-time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if status, _, _ := req(t, s, "GET", "/api/auth/session", nil, page); status != http.StatusUnauthorized {
+		t.Fatalf("expired page session accepted after rollback (%d)", status)
+	}
+}
+
+func TestPageSessionRequiresMFAAndAcceptsSingleUseRecovery(t *testing.T) {
+	s, _ := testServer(t)
+	s.opts.PageSessions = true
+	s.opts.MFAEncryptionKey = make([]byte, 32)
+	page := login(t, s, "founder@example.com")
+	setup := financeOK(t, s, "POST", "/api/auth/mfa/setup", map[string]any{"password": strongPassword}, page)
+	secret, err := mfaSecretEncoding.DecodeString(setup["secret"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	confirmed := financeOK(t, s, "POST", "/api/auth/mfa/confirm", map[string]any{"code": totpCode(secret, time.Now().Unix()/30-1, 6)}, page)
+	input := map[string]any{"email": "founder@example.com", "password": strongPassword}
+	status, failure, denied := req(t, s, "POST", "/api/auth/login", input, nil)
+	if status != http.StatusUnauthorized || failure["error"].(map[string]any)["code"] != "mfa_required" || len(denied.Result().Cookies()) != 0 {
+		t.Fatalf("password alone must not establish a page session (%d)", status)
+	}
+	input["recoveryCode"] = confirmed["recoveryCodes"].([]any)[0]
+	status, _, accepted := req(t, s, "POST", "/api/auth/login", input, nil)
+	if status != http.StatusOK || len(accepted.Result().Cookies()) == 0 || accepted.Result().Cookies()[0].Name != pageCookieName {
+		t.Fatalf("MFA recovery did not establish a page session (%d)", status)
+	}
+	status, _, denied = req(t, s, "POST", "/api/auth/login", input, nil)
+	if status != http.StatusUnauthorized || len(denied.Result().Cookies()) != 0 {
+		t.Fatalf("reused recovery code established a page session (%d)", status)
 	}
 }
