@@ -407,7 +407,7 @@
             "docs/FINANCE_GUIDE.md",
             "docs/SECURITY_AND_LIMITATIONS.md",
             "backend/platform/finance_receipts.go",
-            "frontend/src/pages/Finance.tsx"
+            "frontend/src/views/Finance.tsx"
           ],
           "automation_refs": [
             "backend/platform/finance_test.go",
@@ -932,7 +932,7 @@
             "docs/SECURITY_AND_LIMITATIONS.md",
             "backend/platform/finance_statements.go",
             "backend/platform/finance_assistance_runtime.go",
-            "frontend/src/pages/Finance.tsx",
+            "frontend/src/views/Finance.tsx",
             "frontend/src/components/StatementImportReview.tsx"
           ],
           "automation_refs": [
@@ -1350,11 +1350,11 @@
             "docs/reports-storage.md",
             "docs/SECURITY_AND_LIMITATIONS.md",
             "backend/platform/report_reads.go",
-            "frontend/src/pages/GoalsReports.tsx"
+            "frontend/src/views/GoalsReports.tsx"
           ],
           "automation_refs": [
             "backend/platform/reporting_final_test.go",
-            "frontend/src/pages/Reports.test.tsx"
+            "frontend/src/views/Reports.test.tsx"
           ]
         },
         {
@@ -2238,7 +2238,7 @@
         "backend/platform/intelligence_lifecycle_test.go",
         "backend/platform/intelligence_facts_test.go",
         "backend/platform/intelligence_publication_test.go",
-        "frontend/src/pages/Reports.intelligence.test.tsx"
+        "frontend/src/views/Reports.intelligence.test.tsx"
       ],
       "limitations": [
         "Every case is NOT_RUN and LOCAL_CONFIG; author has not started/invoked a provider. Fresh separately provisioned capacity is required.",
@@ -2406,11 +2406,11 @@
             "docs/SECURITY_AND_LIMITATIONS.md",
             "backend/platform/intelligence_sources.go",
             "backend/platform/intelligence_reads.go",
-            "frontend/src/pages/GoalsReports.tsx"
+            "frontend/src/views/GoalsReports.tsx"
           ],
           "automation_refs": [
             "backend/platform/intelligence_sources_test.go",
-            "frontend/src/pages/Reports.intelligence.test.tsx"
+            "frontend/src/views/Reports.intelligence.test.tsx"
           ]
         },
         {
@@ -3220,7 +3220,7 @@
           ],
           "automation_refs": [
             "backend/platform/intelligence_publication_test.go",
-            "frontend/src/pages/Reports.intelligence.test.tsx"
+            "frontend/src/views/Reports.intelligence.test.tsx"
           ]
         },
         {

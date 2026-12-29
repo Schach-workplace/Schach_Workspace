@@ -1,14 +1,14 @@
 {
   "ask-another-team-for-work": {
-    "web": ["frontend/src/pages/WorkRequests.tsx"],
+    "web": ["frontend/src/views/WorkRequests.tsx"],
     "app": ["mobile/src/features/requests/RequestsScreen.tsx", "mobile/src/features/requests/RequestFormScreen.tsx"]
   },
   "follow-my-requests": {
-    "web": ["frontend/src/pages/WorkRequests.tsx"],
+    "web": ["frontend/src/views/WorkRequests.tsx"],
     "app": ["mobile/src/features/requests/RequestsScreen.tsx", "mobile/src/features/requests/RequestRow.tsx"]
   },
   "answer-a-request": {
-    "web": ["frontend/src/pages/WorkRequests.tsx"],
+    "web": ["frontend/src/views/WorkRequests.tsx"],
     "app": ["mobile/src/features/requests/RequestsScreen.tsx", "mobile/src/features/requests/RequestRow.tsx", "mobile/src/features/requests/RequestTimelineSheet.tsx"]
   },
   "make-a-request-from-a-message": {

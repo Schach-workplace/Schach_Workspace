@@ -1,3 +1,4 @@
+import { webEnv } from '@/webEnv';
 import { isIntelligenceRawExpiry } from '../../../shared/intelligence/rawExpiry';
 import { clearExecutionForm } from './executionInput';
 import { clearFormPrefix, readDraft } from '../communication/drafts';
@@ -7,7 +8,7 @@ import { useQuery, useQueryClient, type QueryFilters } from '@tanstack/react-que
 import { useWorkspace } from '../store';
 import { ApiError, request } from './api';
 import { useAwayRead } from './away';
-import { readDemoWorkspace, readDemoPeopleWorkflow } from './demo';
+import { readDemoWorkspace, readDemoPeopleWorkflow } from '@workspace/demo';
 import {
   useBusinessAttempt,
   beginAttempt,
@@ -43,7 +44,7 @@ export async function downloadFinanceFile(
   fileName: string,
   signal?: AbortSignal,
 ) {
-  const base = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
+  const base = (webEnv.VITE_API_URL ?? '').replace(/\/$/, '');
   const response = await fetch(`${base}/api/companies/${encodeURIComponent(company)}${path}`, {
     credentials: 'include',
     signal,
@@ -227,7 +228,7 @@ export function useExecutionRead<T>(
     )
       return;
     clearAttemptsForSource(
-      (import.meta.env.VITE_API_URL ?? window.location.origin) + ':' + store.mode,
+      (webEnv.VITE_API_URL ?? window.location.origin) + ':' + store.mode,
       company,
       user,
       path.startsWith('/reports/') ? path.split('/rows')[0] : path,
@@ -264,7 +265,7 @@ export function useExecutionRead<T>(
       template = path.match(/^\/task-templates\/([^/?]+)$/);
     if (project) {
       const body = readDraft({
-        serverOrigin: (import.meta.env.VITE_API_URL ?? window.location.origin) + ':' + store.mode,
+        serverOrigin: (webEnv.VITE_API_URL ?? window.location.origin) + ':' + store.mode,
         companyId: company,
         userId: user,
         conversationId: '$project:' + project[1],

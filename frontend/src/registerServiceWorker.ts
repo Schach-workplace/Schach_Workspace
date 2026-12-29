@@ -1,12 +1,12 @@
 /** Registers the service worker that makes the web app installable. */
 export function registerServiceWorker(
-  env: { PROD: boolean; MODE: string } = import.meta.env,
+  env: { PROD: boolean; MODE: string },
   nav: Navigator | undefined = typeof navigator === 'undefined' ? undefined : navigator,
 ) {
   // Development uses Vite's live server and the demo build is a single file.
   if (!env.PROD || env.MODE === 'demo' || !nav || !('serviceWorker' in nav)) return false;
   const register = () => {
-    nav.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
+    nav.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(() => {
       // Installability is optional; the app works without it.
     });
   };

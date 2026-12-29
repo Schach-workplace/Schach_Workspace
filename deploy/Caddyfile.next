@@ -1,0 +1,48 @@
+# Put this proxy behind the test site's HTTPS listener.
+http://:80 {
+	@go path /api /api/* /.well-known/apple-app-site-association /.well-known/assetlinks.json
+	handle @go {
+		reverse_proxy {$WORKSPACE_GO_UPSTREAM:app:8080}
+	}
+
+	# Keep these public files available even if the Next process fails.
+	@publicRecovery {
+		path /sw.js /manifest.json /offline.html /icons/icon-192.png /icons/icon-512.png
+		file {
+			root /srv/workspace-public
+		}
+	}
+	handle @publicRecovery {
+		root * /srv/workspace-public
+		header Cache-Control no-cache
+		header X-Content-Type-Options nosniff
+		file_server
+	}
+
+	@retainedAsset {
+		path /_next/static/*
+		file {
+			root /srv/workspace-assets
+		}
+	}
+	handle @retainedAsset {
+		root * /srv/workspace-assets
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# Development can still serve the same files from the running Next build.
+	@nextSupport path /sw.js /manifest.json /offline.html /_next/* /healthz
+	handle @nextSupport {
+		reverse_proxy {$WORKSPACE_NEXT_UPSTREAM:web:3000}
+	}
+
+	# Existing Vite tabs can still request assets while Next serves pages.
+	handle /assets/* {
+		reverse_proxy {$WORKSPACE_GO_UPSTREAM:app:8080}
+	}
+
+	handle {
+		reverse_proxy {$WORKSPACE_PAGE_UPSTREAM:web:3000}
+	}
+}

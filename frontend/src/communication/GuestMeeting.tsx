@@ -1,3 +1,4 @@
+import { webEnv } from '@/webEnv';
 // T037: the web guest page (the primary guest path). A meeting link
 // (`/#/meet?invite=cmg_…`) opens this page instead of the workspace, and
 // nothing of the workspace is loaded for a guest. GuestSession holds the
@@ -14,7 +15,7 @@ import { GuestMore } from './GuestMore';
 import { useGuestLive, useGuestSession } from './GuestSession';
 import { GuestWaiting } from './GuestWaiting';
 
-const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
+const API_BASE = (webEnv.VITE_API_URL ?? '').replace(/\/$/, '');
 const guestFetch: typeof fetch = (...args) => fetch(...args);
 
 export default function GuestMeetingPage({

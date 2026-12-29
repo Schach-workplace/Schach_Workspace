@@ -1,3 +1,4 @@
+import { webEnv } from '@/webEnv';
 // T052: the external guest's page. An invitation link (`/#/external?invite=…`)
 // opens it instead of the workspace. It never touches the member API client,
 // store or session: every request goes through externalRequest with the guest
@@ -24,7 +25,7 @@ import {
 } from '../../../shared/communication/externalChannels';
 import '../styles/external-channel.css';
 
-const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
+const API_BASE = (webEnv.VITE_API_URL ?? '').replace(/\/$/, '');
 const PAGE = 50;
 const MAX_LOADED = 200;
 /** The socket is a hint; polling covers a blocked or closed one. */
@@ -54,7 +55,7 @@ export default function ExternalChannelPage({
   fetcher.current = fetchImpl;
   // The token is read once and removed from the address bar at once, so it is
   // not kept in history, bookmarks or screenshots.
-  const [invite] = useState(() => externalInviteFromHash(window.location.hash));
+  const [invite] = useState(() => externalInviteFromHash(window.location.hash.replace(/^#external(?=\?|$)/, '#/external')));
   useEffect(() => {
     if (window.location.hash !== '#/external')
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/external`);

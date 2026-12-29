@@ -1,3 +1,4 @@
+import { workspaceRouteHash } from '../navigation/location';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -41,7 +42,7 @@ export default function MeasuredGoals({ onTask }: { onTask: (id: string) => void
     keepVisibleDuringRefresh: true,
   });
   const [id, setId] = useState(
-    () => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('goal') ?? '',
+    () => new URLSearchParams(workspaceRouteHash().split('?')[1] ?? '').get('goal') ?? '',
   );
   const [newGoal, setNewGoal] = useState(false);
   const data = w.data!;

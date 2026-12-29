@@ -1,3 +1,5 @@
+import { demoEmails } from '@workspace/demo';
+import { webEnv } from '@/webEnv';
 import { FieldGroup } from '@/components/ui/field';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
@@ -15,7 +17,7 @@ import {
   useNavigateWorkspaceHash,
 } from './components/DialogHistory';
 const Connect = lazy(() => import('./communication/Connect'));
-const HelpCenter = lazy(() => import('./pages/HelpCenter'));
+const HelpCenter = lazy(() => import('./views/HelpCenter'));
 import IncomingCallHost from './communication/IncomingCallHost';
 import { WorkspaceCallHostProvider } from './communication/WorkspaceCallHost';
 import { useNotificationCenter } from './communication/notifications';
@@ -89,16 +91,23 @@ import { Avatar, cx, ErrorMessage } from './components/UI';
 import { CompanyMark } from './components/CompanyLogo';
 import InitialPasswordDialog from './components/InitialPasswordDialog';
 import TaskDrawer from './components/TaskDrawer';
-import Overview from './pages/Overview';
-import TasksPage, { emptyFilters } from './pages/Tasks';
-import Projects from './pages/Projects';
-import { CalendarPage, WorkloadPage } from './pages/CalendarWorkload';
-import { GoalsPage, ReportsPage } from './pages/GoalsReports';
-import Organization, { roleNames } from './pages/Organization';
-import { InboxPage, SettingsPage } from './pages/InboxSettings';
-import FinancePage from './pages/Finance';
-import WorkRequestsPage from './pages/WorkRequests';
-import { MeetingsPage } from './pages/Meetings';
+import Overview from './views/Overview';
+import TasksPage, { emptyFilters } from './views/Tasks';
+import Projects from './views/Projects';
+import { CalendarPage, WorkloadPage } from './views/CalendarWorkload';
+import { GoalsPage, ReportsPage } from './views/GoalsReports';
+import Organization, { roleNames } from './views/Organization';
+import { InboxPage, SettingsPage } from './views/InboxSettings';
+import FinancePage from './views/Finance';
+import WorkRequestsPage from './views/WorkRequests';
+import { MeetingsPage } from './views/Meetings';
+import { destinationURL, parseWorkspaceLocation, routeId } from './navigation/destinations';
+import {
+  readWorkspaceDestination,
+  useWorkspaceLocation,
+  usesWorkspacePaths,
+  writeWorkspaceHistory,
+} from './navigation/location';
 
 const navigation = [
   { id: 'connect' as View, label: 'Connect', icon: UsersRound, group: 'workspace' },
@@ -189,10 +198,10 @@ const headings: Record<View, { title: string; description: string }> = {
   },
 };
 // Build-time constant so the demo sign-in is dropped from production bundles.
-const DEMO_BUILD = import.meta.env.VITE_DATA_MODE === 'demo';
+const DEMO_BUILD = webEnv.VITE_DATA_MODE === 'demo';
 const SIGN_IN_EMAIL_KEY = 'schach.sign-in.email';
 function readSignInEmail() {
-  if (DEMO_BUILD) return 'founder@schach.demo';
+  if (DEMO_BUILD) return demoEmails.founder;
   try {
     return sessionStorage.getItem(SIGN_IN_EMAIL_KEY) ?? '';
   } catch {
@@ -209,9 +218,8 @@ function rememberSignInEmail(email: string) {
   }
 }
 function hashView(): View {
-  const value = window.location.hash.replace(/^#\/?/, '').split('?')[0];
-  if (value === 'report') return 'reports';
-  return navigation.some((n) => n.id === value) ? (value as View) : 'overview';
+  const destination = readWorkspaceDestination();
+  return destination?.kind === 'member' ? destination.view : 'overview';
 }
 
 function Login({ onResetExit }: { onResetExit?: () => void } = {}) {
@@ -523,10 +531,10 @@ function Login({ onResetExit }: { onResetExit?: () => void } = {}) {
                   <h3>Explore a different perspective</h3>
                   <div>
                     {[
-                      { name: 'Founder', email: 'founder@schach.demo' },
-                      { name: 'CEO', email: 'ceo@schach.demo' },
-                      { name: 'Department head', email: 'head@schach.demo' },
-                      { name: 'Team member', email: 'member@schach.demo' },
+                      { name: 'Founder', email: demoEmails.founder },
+                      { name: 'CEO', email: demoEmails.ceo },
+                      { name: 'Department head', email: demoEmails.head },
+                      { name: 'Team member', email: demoEmails.member },
                     ].map((account) => (
                       <Button
                         className={email === account.email ? 'active' : ''}
@@ -583,7 +591,7 @@ export default function App() {
             accessEpoch={data?.me.memberAccessEpoch}
             people={data?.people}
           >
-            <WorkspaceApp />
+            <WorkspaceApp key={(session?.user.id ?? '') + ':' + companyId} />
           </WorkspaceCallHostProvider>
         </PeopleTools>
       </ConfirmationProvider>
@@ -595,10 +603,23 @@ function WorkspaceApp() {
   const confirm = useConfirmation();
   const navigateHash = useNavigateWorkspaceHash();
   const { data, session } = store;
+  const location = useWorkspaceLocation();
+  const destination = readWorkspaceDestination();
+  const memberDestination = destination?.kind === 'member' ? destination : undefined;
+  const routed = usesWorkspacePaths();
   useEffect(() => {
     if (session) rememberSignInEmail('');
   }, [session]);
-  const [view, setView] = useState<View>(hashView);
+  const [legacyView, setView] = useState<View>(hashView);
+  // A routed drawer keeps its originating view mounted until the drawer closes.
+  // A bookmarked task has no originating view and opens over the task list.
+  const taskFrom = routed && memberDestination?.recordId &&
+    (memberDestination.view === 'tasks' || memberDestination.view === 'my-work')
+    ? taskHistory()?.workspaceTaskFrom : undefined;
+  const priorDestination = taskFrom ? parseWorkspaceLocation(new URL(taskFrom, window.location.href)) : undefined;
+  const shownDestination = priorDestination?.kind === 'member' && priorDestination.companyId === store.companyId
+    ? priorDestination : memberDestination;
+  const view = routed ? shownDestination?.view ?? 'overview' : legacyView;
   const [resetRoute, setResetRoute] = useState(() => isResetPasswordHash());
   const connectNotifications = useNotificationCenter(
     store.companyId,
@@ -609,15 +630,10 @@ function WorkspaceApp() {
   );
   const connectUnread = connectNotifications.summary?.badge ?? 0;
   const [filters, setFilters] = useState<TaskFilters>(emptyFilters);
-  const [taskId, setTaskId] = useState('');
-  useEffect(() => {
-    const open = (e: Event) => {
-      const id = (e as CustomEvent<{ id: string }>).detail?.id;
-      if (id) setTaskId(id);
-    };
-    window.addEventListener('schach-open-task', open);
-    return () => window.removeEventListener('schach-open-task', open);
-  }, []);
+  const [localTaskId, setTaskId] = useState('');
+  const routeTaskId = memberDestination?.view === 'tasks' || memberDestination?.view === 'my-work'
+    ? memberDestination.recordId : undefined;
+  const taskId = localTaskId || routeTaskId;
   const [expenseId, setExpenseId] = useState('');
   useEffect(() => {
     const open = (e: Event) => {
@@ -651,16 +667,11 @@ function WorkspaceApp() {
     }
   }
   const searchRef = useRef<HTMLInputElement>(null);
-  const previousCompany = useRef('');
   useEffect(() => {
-    const handler = () => {
-      setView(hashView());
-      setResetRoute(isResetPasswordHash());
-      setMobileNav(false);
-    };
-    window.addEventListener('hashchange', handler);
-    return () => window.removeEventListener('hashchange', handler);
-  }, []);
+    setView(hashView());
+    setResetRoute(isResetPasswordHash());
+    setMobileNav(false);
+  }, [location]);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -677,27 +688,30 @@ function WorkspaceApp() {
     return () => window.removeEventListener('keydown', handler);
   }, []);
   useEffect(() => {
-    if (!data || previousCompany.current === `${data.company.id}/${data.me.id}`) return;
-    const prior = previousCompany.current;
-    previousCompany.current = `${data.company.id}/${data.me.id}`;
-    setFilters(emptyFilters);
-    setTaskId('');
-    setExpenseId('');
-    setProjectId('');
-    if (
-      prior ||
-      !window.location.hash ||
-      (data.me.role === 'member' && hashView() === 'overview')
-    ) {
-      const next =
-        data.me.role === 'finance' ? 'finance' : data.me.role === 'member' ? 'my-work' : 'overview';
-      setView(next);
-      navigateHash(next);
+    if (!data || isResetPasswordHash() || isInvitationHash()) return;
+    const current = readWorkspaceDestination();
+    const role = data.me.role;
+    const explicit = !!window.location.hash || /\/w\/[^/]+\/[^/]+/.test(window.location.pathname)
+      || (current?.kind === 'member' && !current.companyId);
+    const defaultView = role === 'finance' ? 'finance' : role === 'member' ? 'my-work' : 'overview';
+    const allowed = current?.kind === 'member' && (current.view !== 'overview' || role !== 'member');
+    if (routed) {
+      const target = explicit && allowed
+        ? current
+        : { kind: 'member' as const, view: defaultView as View, params: new URLSearchParams() };
+      const next = destinationURL(target, data.company.id);
+      if (next !== window.location.pathname + window.location.search + window.location.hash) {
+        writeWorkspaceHistory(next, true, taskHistory());
+      }
+    } else if (!current || (current.kind === 'member' && current.view === 'overview' && role === 'member')) {
+      setView(defaultView);
+      navigateHash(defaultView);
     }
-  }, [data?.company.id, data?.me.id, navigateHash]);
+  }, [data?.company.id, data?.me.role, location, navigateHash, routed]);
   function navigate(next: View, nextFilters?: Partial<TaskFilters>) {
     setView(next);
-    navigateHash(next);
+    navigateHash(routed && next === 'projects' && nextFilters?.projectId
+      ? 'projects?project=' + encodeURIComponent(nextFilters.projectId) : next);
     setMobileNav(false);
     setSearchFocused(false);
     setMobileSearch(false);
@@ -707,23 +721,52 @@ function WorkspaceApp() {
     if (next === 'finance') setExpenseId('');
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
-  function openTask(id: string, project = '') {
-    if (id !== 'new' && !data?.tasks.some((t) => t.id === id)) {
+  function openTask(id: string, project = '', validateList = true) {
+    if (validateList && id !== 'new' && !data?.tasks.some((t) => t.id === id)) {
       store.notify('This task is no longer available in the current workspace.');
       return;
     }
     setInitialProject(project);
-    setTaskId(id);
+    if (routed && id !== 'new' && routeId(id)) {
+      setTaskId('');
+      const state = taskHistory() || (routeTaskId ? undefined : { workspaceTaskFrom: window.location.href });
+      navigateHash('tasks?task=' + id, { company: store.companyId, replace: !!routeTaskId, state });
+    } else {
+      setTaskId(id);
+    }
     setSearchFocused(false);
     setMobileSearch(false);
   }
+  function taskHistory() {
+    const workspaceTaskFrom: unknown = window.history.state?.workspaceTaskFrom;
+    return typeof workspaceTaskFrom === 'string' ? { workspaceTaskFrom } : undefined;
+  }
+  function closeTask() {
+    if (localTaskId) {
+      setTaskId('');
+    } else if (routeTaskId) {
+      if (routed && taskHistory()) window.history.back();
+      else navigateHash(memberDestination?.view ?? 'tasks', { company: store.companyId, replace: true });
+    }
+  }
+  useEffect(() => {
+    const open = (e: Event) => {
+      const id = (e as CustomEvent<{ id: string }>).detail?.id;
+      if (id) openTask(id, '', false);
+    };
+    window.addEventListener('schach-open-task', open);
+    return () => window.removeEventListener('schach-open-task', open);
+  });
   function openExpense(id: string) {
     if (!data?.expenses.some((e) => e.id === id)) {
       store.notify('This expense is no longer available in the current workspace.');
       return;
     }
-    navigate('finance');
-    setExpenseId(id);
+    if (routed) navigateHash('finance?expense=' + encodeURIComponent(id));
+    else {
+      navigate('finance');
+      setExpenseId(id);
+    }
   }
   async function refresh() {
     setLocalError('');
@@ -765,6 +808,20 @@ function WorkspaceApp() {
       </div>
     );
   if (!session) return <Login />;
+  if (memberDestination?.companyId && !session.companies.some((company) => company.id === store.companyId)) {
+    return (
+      <div className="app-loading">
+        <h2>You don't have access to this workspace.</h2>
+        {session.companies.map((company) => (
+          <Button key={company.id} onClick={() => void store.switchCompany(company.id)}>
+            Open {company.name}
+          </Button>
+        ))}
+        <Button variant="outline" onClick={signOut}>Sign out</Button>
+        <ErrorMessage error={localError} />
+      </div>
+    );
+  }
   if (store.mode === 'api' && session.companies.length === 0)
     return <NoCompanyScreen onSignOut={signOut} signOutError={localError} />;
   if (!data)
@@ -1187,10 +1244,7 @@ function WorkspaceApp() {
               onExpense={openExpense}
               onTask={openTask}
               onNavigate={navigate}
-              onProject={(id) => {
-                navigate('projects');
-                setProjectId(id);
-              }}
+              onProject={(id) => navigate('projects', { projectId: id })}
             />
           )}
           {(view === 'tasks' || view === 'my-work') && (
@@ -1203,7 +1257,17 @@ function WorkspaceApp() {
             />
           )}
           {view === 'projects' && (
-            <Projects selectedId={projectId} onSelect={setProjectId} onTask={openTask} />
+            <Projects
+              selectedId={(shownDestination?.view === 'projects' ? shownDestination.recordId : undefined)
+                ?? (routed ? '' : projectId)}
+              onSelect={(id) => {
+                if (routed || memberDestination?.recordId) {
+                  setProjectId('');
+                  navigateHash(id ? 'projects?project=' + encodeURIComponent(id) : 'projects');
+                } else setProjectId(id);
+              }}
+              onTask={openTask}
+            />
           )}
           {view === 'requests' && (
             <WorkRequestsPage key={`${data.company.id}:${data.readBasis ?? ''}`} onTask={openTask} />
@@ -1227,17 +1291,14 @@ function WorkspaceApp() {
               <Connect
                 notificationState={connectNotifications}
                 onTask={openTask}
-                onProject={(id) => {
-                  navigate('projects');
-                  setProjectId(id);
-                }}
+                onProject={(id) => navigate('projects', { projectId: id })}
                 key={store.companyId + ':' + (store.session?.user.id ?? '')}
               />
             </AsyncView>
           )}
           {view === 'people' && <Organization onNavigate={navigate} />}
           {view === 'finance' && (
-            <FinancePage key={data.company.id} initialExpenseId={expenseId} onOpenTask={openTask} />
+            <FinancePage key={data.company.id} initialExpenseId={shownDestination?.params.get('expense') ?? expenseId} onOpenTask={openTask} />
           )}
           {view === 'inbox' && (
             <InboxPage key={`${data.company.id}:${data.me.id}:${data.readBasis ?? ''}`} onTask={openTask} onExpense={openExpense} />
@@ -1309,7 +1370,8 @@ function WorkspaceApp() {
           ])}
           taskId={taskId}
           initialProject={initialProject}
-          onClose={() => setTaskId('')}
+          routeControlsBack={!!routeTaskId && !localTaskId}
+          onClose={closeTask}
         />
       )}
       {store.mode === 'api' && (

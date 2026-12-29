@@ -46,6 +46,7 @@ export function captureCalendarReturn() {
 }
 
 export const hasCalendarReturn = () => pending !== null;
+export const calendarReturnCompany = () => pending?.company;
 
 /** Takes the sign-in once, for the company that started it. */
 export function takeCalendarReturn(company: string): CalendarReturn | null {

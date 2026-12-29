@@ -1,3 +1,4 @@
+import { webEnv } from '@/webEnv';
 // T019: the web navigation snapshot (spaces, categories, favorites, collapsed
 // sections). The server decides visibility and rights; this hook only loads,
 // caches (scoped, cleared by resetConnectScope via "connect_nav") and applies
@@ -36,7 +37,7 @@ export function useConnectNav(
   rooms: readonly NavRoom[] = [],
 ) {
   const key = navCacheKey({
-    serverOrigin: import.meta.env.VITE_API_URL || window.location.origin,
+    serverOrigin: webEnv.VITE_API_URL || window.location.origin,
     companyId: company,
     userId: user,
   });

@@ -1,3 +1,4 @@
+import { webEnv } from '@/webEnv';
 import { RealtimeConnection, type RealtimeSocket } from '../../../shared/communication/realtime';
 import { webClient } from '../data/clientInfo';
 import { ApiError } from '../data/api';
@@ -9,7 +10,7 @@ import { ActivityMonitor } from '../../../shared/communication/presence';
 // authenticates it; there is never a token in the URL.
 
 export function realtimeURL(company: string) {
-  const base = new URL(import.meta.env.VITE_API_URL || '/', window.location.origin);
+  const base = new URL(webEnv.VITE_API_URL || '/', window.location.origin);
   base.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';
   base.pathname = `${base.pathname.replace(/\/$/, '')}/api/companies/${encodeURIComponent(company)}/connect/v2/stream`;
   // T056: a browser cannot set WebSocket headers; version only, no token.

@@ -9,7 +9,7 @@ import { clearAllDrafts } from '../communication/drafts';
 import PeopleOnboarding from './PeopleOnboarding';
 const state = vi.hoisted(() => ({ mutate: vi.fn(), withhold: false }));
 import PeopleTools from './PeopleTools';
-import Organization from '../pages/Organization';
+import Organization from '../views/Organization';
 vi.mock('../store', () => ({
   useWorkspace: () => ({
     mode: 'api',

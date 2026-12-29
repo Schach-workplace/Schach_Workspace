@@ -1,3 +1,4 @@
+import { webEnv } from '@/webEnv';
 export * from '../../../shared/finance/assistanceIntent';
 export { formatExactMoney, parseExactMoney } from '../../../shared/finance/money';
 import { request, ApiError } from './api';
@@ -15,7 +16,7 @@ export async function uploadFinanceFile(
 ) {
   const path = `/companies/${encodeURIComponent(company)}/finance/intakes/${encodeURIComponent(intake.id)}`;
   await request(path, { signal });
-  const origin = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
+  const origin = (webEnv.VITE_API_URL ?? '').replace(/\/$/, '');
   const response = await fetch(origin + '/api' + path + '/upload', {
     method: 'POST',
     credentials: 'include',

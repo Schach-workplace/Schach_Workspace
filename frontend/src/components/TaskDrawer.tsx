@@ -108,8 +108,9 @@ export default function TaskDrawer(props: {
   taskId: string;
   onClose: () => void;
   initialProject?: string;
+  routeControlsBack?: boolean;
 }) {
-  useDialogBack(true, props.onClose);
+  useDialogBack(!props.routeControlsBack, props.onClose);
   const [assistanceOpen, setAssistanceOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const detail = useTaskDetail(props.taskId, editing);

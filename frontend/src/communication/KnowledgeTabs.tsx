@@ -1,3 +1,4 @@
+import { webEnv } from '@/webEnv';
 // Connect 2.0 T048 (web): the "Files and boards" panel of a conversation and
 // the linked knowledge cards under message bodies.
 //
@@ -71,7 +72,7 @@ import './KnowledgeTabs.css';
 
 // --- Transport ------------------------------------------------------------------
 
-const apiBase = () => (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
+const apiBase = () => (webEnv.VITE_API_URL ?? '').replace(/\/$/, '');
 
 /** The absolute URL of a path relative to /companies/{cid} (download links). */
 export function companyURL(companyId: string, path: string) {

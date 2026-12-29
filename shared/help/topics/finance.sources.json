@@ -1,7 +1,7 @@
 {
   "hand-in-an-expense": {
     "web": [
-      "frontend/src/pages/Finance.tsx",
+      "frontend/src/views/Finance.tsx",
       "frontend/src/components/FinanceForms.tsx",
       "frontend/src/components/FinanceDetail.tsx"
     ],
@@ -14,7 +14,7 @@
   },
   "follow-my-expense": {
     "web": [
-      "frontend/src/pages/Finance.tsx",
+      "frontend/src/views/Finance.tsx",
       "frontend/src/components/FinanceDetail.tsx"
     ],
     "app": [
@@ -25,7 +25,7 @@
   },
   "correct-an-expense": {
     "web": [
-      "frontend/src/pages/Finance.tsx",
+      "frontend/src/views/Finance.tsx",
       "frontend/src/components/FinanceDetail.tsx",
       "frontend/src/components/FinanceForms.tsx"
     ],
@@ -37,7 +37,7 @@
   },
   "cancel-an-expense": {
     "web": [
-      "frontend/src/pages/Finance.tsx",
+      "frontend/src/views/Finance.tsx",
       "frontend/src/components/FinanceDetail.tsx"
     ],
     "app": [
@@ -47,7 +47,7 @@
   },
   "approve-an-expense": {
     "web": [
-      "frontend/src/pages/Finance.tsx",
+      "frontend/src/views/Finance.tsx",
       "frontend/src/components/FinanceDetail.tsx"
     ],
     "app": [
@@ -59,7 +59,7 @@
   },
   "mark-an-expense-as-paid": {
     "web": [
-      "frontend/src/pages/Finance.tsx",
+      "frontend/src/views/Finance.tsx",
       "frontend/src/components/FinanceDetail.tsx"
     ],
     "app": [
@@ -70,7 +70,7 @@
   },
   "see-the-money-of-a-department": {
     "web": [
-      "frontend/src/pages/Finance.tsx"
+      "frontend/src/views/Finance.tsx"
     ],
     "app": [
       "mobile/src/features/finance/FinanceScreen.tsx",
@@ -81,7 +81,7 @@
   },
   "set-a-department-budget": {
     "web": [
-      "frontend/src/pages/Finance.tsx",
+      "frontend/src/views/Finance.tsx",
       "frontend/src/components/FinanceForms.tsx"
     ],
     "app": [
@@ -93,7 +93,7 @@
   },
   "manage-expense-categories": {
     "web": [
-      "frontend/src/pages/Finance.tsx",
+      "frontend/src/views/Finance.tsx",
       "frontend/src/components/FinanceForms.tsx"
     ],
     "app": [
@@ -153,7 +153,7 @@
   },
   "export-expenses": {
     "web": [
-      "frontend/src/pages/Finance.tsx",
+      "frontend/src/views/Finance.tsx",
       "frontend/src/components/ExpenseExport.tsx"
     ],
     "app": [

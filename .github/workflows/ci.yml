@@ -148,6 +148,63 @@ jobs:
       - name: Tests
         run: npm test
 
+  web-next:
+    name: Next web (Bun)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.11"
+      - name: Frozen install and build
+        working-directory: frontend
+        run: |
+          bun install --frozen-lockfile
+          bun run build:next
+          if grep -rlE 'SchachDemo|schach\.demo' .next/static .next/server; then
+            echo "Connected Next build contains the browser demo dataset."
+            exit 1
+          fi
+      - name: Test Next frontend
+        working-directory: frontend
+        run: bun run test
+      - name: Build and start production preview
+        run: |
+          bun --cwd frontend run build
+          docker build --target api --build-arg WORKSPACE_BUILD_REVISION="$GITHUB_SHA" -t schach-ci-next-api .
+          pwsh -NoProfile -File frontend/e2e/fixtures/start-baseline.ps1 -WebDist frontend/dist -ApiImage schach-ci-next-api
+          docker network create schach-ci-next
+          docker network connect schach-ci-next schach-next-baseline-18110
+          docker build --target runtime -f frontend/Dockerfile --build-arg WORKSPACE_WEB_REVISION="$GITHUB_SHA" -t schach-ci-next-web .
+          docker run -d --name schach-ci-next-web --network schach-ci-next schach-ci-next-web
+          docker run -d --name schach-ci-next-gateway --network schach-ci-next -p 127.0.0.1:18120:80 \
+            -e WORKSPACE_GO_UPSTREAM=schach-next-baseline-18110:8080 \
+            -e WORKSPACE_NEXT_UPSTREAM=schach-ci-next-web:3000 \
+            -e WORKSPACE_PAGE_UPSTREAM=schach-ci-next-web:3000 \
+            -v "$PWD/deploy/Caddyfile.next:/etc/caddy/Caddyfile:ro" caddy:2-alpine
+          for attempt in {1..30}; do
+            if bash scripts/smoke-next-web.sh http://127.0.0.1:18120 "$GITHUB_SHA"; then exit 0; fi
+            sleep 2
+          done
+          docker logs schach-ci-next-web
+          exit 1
+      - name: Verify on the isolated API
+        working-directory: frontend
+        env:
+          QA_BASE_URL: http://127.0.0.1:18120
+        run: |
+          bunx playwright install --with-deps chromium
+          bunx playwright test deployment.spec.ts auth-routing.spec.ts --grep 'deployment|E01 founder|E01 member'
+      - name: Preview logs on failure
+        if: failure()
+        run: |
+          docker logs schach-ci-next-gateway || true
+          docker logs schach-ci-next-web || true
+
   mobile:
     name: Mobile
     runs-on: ubuntu-latest

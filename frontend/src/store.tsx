@@ -1,3 +1,4 @@
+import { webEnv } from '@/webEnv';
 import {
   filterBusinessAttemptsForGraph,
   sameBusinessActorBasis,
@@ -16,6 +17,8 @@ import {
   useState,
 } from 'react';
 import type { ReactNode } from 'react';
+import { usesWorkspacePaths, writeWorkspaceHistory } from './navigation/location';
+import { destinationURL, routeId } from './navigation/destinations';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { readPages, affectedScopes, eventScopes, readDetail } from './data/readScopes';
 import type {
@@ -43,9 +46,9 @@ import {
   initialDemoSession,
   readDemoWorkspace,
   resetDemo as resetDemoData,
-} from './data/demo';
+} from '@workspace/demo';
 
-const MODE = import.meta.env.VITE_DATA_MODE === 'demo' ? 'demo' : 'api';
+const MODE = webEnv.VITE_DATA_MODE === 'demo' ? 'demo' : 'api';
 const Ctx = createContext<WorkspaceStore | null>(null);
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 10_000, refetchOnWindowFocus: true } },
@@ -65,7 +68,7 @@ function rememberCompany(id: string) {
   }
 }
 
-function Store({ children }: { children: ReactNode }) {
+function Store({ children, requestedCompanyId }: { children: ReactNode; requestedCompanyId?: string }) {
   const client = useQueryClient();
   useEffect(() => {
     const denied = (event: Event) => {
@@ -142,7 +145,9 @@ function Store({ children }: { children: ReactNode }) {
     window.addEventListener('schach-password-change-required', requirePasswordChange);
     return () => window.removeEventListener('schach-password-change-required', requirePasswordChange);
   }, []);
-  const [companyId, setCompanyId] = useState(() => readPreference());
+  const [selectedCompanyId, setCompanyId] = useState(() => readPreference());
+  const companyId = requestedCompanyId || selectedCompanyId;
+  const memberOfCompany = session?.companies.some((company) => company.id === companyId) ?? false;
   const [authLoading, setAuthLoading] = useState(MODE === 'api');
   const [sessionCheckError, setSessionCheckError] = useState('');
   const [sessionVerificationPending, setSessionVerificationPending] = useState(false);
@@ -213,12 +218,14 @@ function Store({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [retrySession, authLoading, checkSession]);
   useEffect(() => {
-    if (session && !session.companies.some((c) => c.id === companyId))
+    if (session && !requestedCompanyId && !memberOfCompany)
       setCompanyId(session.companies[0]?.id ?? '');
-  }, [session, companyId]);
+  }, [session, requestedCompanyId, memberOfCompany]);
   useEffect(() => {
-    if (companyId) rememberCompany(companyId);
-  }, [companyId]);
+    if (!memberOfCompany) return;
+    rememberCompany(companyId);
+    if (requestedCompanyId) setCompanyId(companyId);
+  }, [companyId, memberOfCompany, requestedCompanyId]);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(''), 5000);
@@ -254,7 +261,7 @@ function Store({ children }: { children: ReactNode }) {
     !!session &&
     !session.passwordChangeRequired &&
     !sessionVerificationPending &&
-    !!companyId &&
+    memberOfCompany &&
     !deniedCompanies.includes(companyId);
   const workspace = useQuery({
     queryKey: bootstrapKey,
@@ -310,7 +317,7 @@ function Store({ children }: { children: ReactNode }) {
       resetConnectScope('denied', sameActor ? ['business_attempts'] : []);
       if (sameActor)
         filterBusinessAttemptsForGraph(
-          (import.meta.env.VITE_API_URL ?? window.location.origin) + ':' + MODE,
+          (webEnv.VITE_API_URL ?? window.location.origin) + ':' + MODE,
           companyId,
           session?.user.id ?? '',
           workspace.data!.me,
@@ -536,6 +543,11 @@ function Store({ children }: { children: ReactNode }) {
       setError('');
       setCompanyId(id);
       rememberCompany(id);
+      if (usesWorkspacePaths() && routeId(id)) {
+        writeWorkspaceHistory('/w/' + id);
+      } else if (window.location.hash) {
+        writeWorkspaceHistory(window.location.pathname, true);
+      }
     },
     [session],
   );
@@ -594,6 +606,14 @@ function Store({ children }: { children: ReactNode }) {
           if (result.id && next?.companies.some((c) => c.id === result.id)) {
             setCompanyId(result.id);
             rememberCompany(result.id);
+            if (usesWorkspacePaths() && routeId(result.id)) {
+              writeWorkspaceHistory(destinationURL({
+                kind: 'member', view: 'overview', companyId: result.id, params: new URLSearchParams(),
+              }));
+            } else if (window.location.hash) {
+              // Preserve the Vite onboarding path after Settings creates a company.
+              writeWorkspaceHistory(window.location.pathname, true);
+            }
           }
         } else if (path === '' || path.startsWith('/people')) await refreshSession();
         if (!markingRead) {
@@ -805,10 +825,10 @@ function Store({ children }: { children: ReactNode }) {
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
-export function WorkspaceProvider({ children }: { children: ReactNode }) {
+export function WorkspaceProvider({ children, requestedCompanyId }: { children: ReactNode; requestedCompanyId?: string }) {
   return (
     <QueryClientProvider client={queryClient}>
-      <Store>{children}</Store>
+      <Store requestedCompanyId={requestedCompanyId}>{children}</Store>
     </QueryClientProvider>
   );
 }

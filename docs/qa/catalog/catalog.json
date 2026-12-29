@@ -657,7 +657,7 @@
       "source_refs": [
         "docs/USER_GUIDE.md",
         "docs/API_CONTRACT.md",
-        "frontend/src/pages/InboxSettings.tsx",
+        "frontend/src/views/InboxSettings.tsx",
         "frontend/src/components/EntityForm.tsx",
         "backend/platform/organization.go",
         "frontend/src/components/AttentionPreferences.tsx"
@@ -712,7 +712,7 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/InboxSettings.tsx",
+            "frontend/src/views/InboxSettings.tsx",
             "frontend/src/components/EntityForm.tsx",
             "backend/platform/organization.go",
             "frontend/src/components/AttentionPreferences.tsx"
@@ -763,7 +763,7 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/InboxSettings.tsx",
+            "frontend/src/views/InboxSettings.tsx",
             "frontend/src/components/EntityForm.tsx",
             "backend/platform/organization.go",
             "frontend/src/components/AttentionPreferences.tsx"
@@ -814,7 +814,7 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/InboxSettings.tsx",
+            "frontend/src/views/InboxSettings.tsx",
             "frontend/src/components/EntityForm.tsx",
             "backend/platform/organization.go",
             "frontend/src/components/AttentionPreferences.tsx"
@@ -864,7 +864,7 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/InboxSettings.tsx",
+            "frontend/src/views/InboxSettings.tsx",
             "frontend/src/components/EntityForm.tsx",
             "backend/platform/organization.go",
             "frontend/src/components/AttentionPreferences.tsx"
@@ -916,7 +916,7 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/InboxSettings.tsx",
+            "frontend/src/views/InboxSettings.tsx",
             "frontend/src/components/EntityForm.tsx",
             "backend/platform/organization.go",
             "frontend/src/components/AttentionPreferences.tsx"
@@ -967,7 +967,7 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/InboxSettings.tsx",
+            "frontend/src/views/InboxSettings.tsx",
             "frontend/src/components/EntityForm.tsx",
             "backend/platform/organization.go",
             "frontend/src/components/AttentionPreferences.tsx"
@@ -1189,7 +1189,7 @@
       ],
       "source_refs": [
         "docs/USER_GUIDE.md",
-        "frontend/src/pages/Overview.tsx",
+        "frontend/src/views/Overview.tsx",
         "frontend/src/App.tsx",
         "frontend/src/store.tsx"
       ],
@@ -1241,7 +1241,7 @@
           ],
           "source_refs": [
             "docs/USER_GUIDE.md",
-            "frontend/src/pages/Overview.tsx",
+            "frontend/src/views/Overview.tsx",
             "frontend/src/App.tsx",
             "frontend/src/store.tsx"
           ],
@@ -1288,7 +1288,7 @@
           ],
           "source_refs": [
             "docs/USER_GUIDE.md",
-            "frontend/src/pages/Overview.tsx",
+            "frontend/src/views/Overview.tsx",
             "frontend/src/App.tsx",
             "frontend/src/store.tsx"
           ],
@@ -1335,7 +1335,7 @@
           ],
           "source_refs": [
             "docs/USER_GUIDE.md",
-            "frontend/src/pages/Overview.tsx",
+            "frontend/src/views/Overview.tsx",
             "frontend/src/App.tsx",
             "frontend/src/store.tsx"
           ],
@@ -1382,7 +1382,7 @@
           ],
           "source_refs": [
             "docs/USER_GUIDE.md",
-            "frontend/src/pages/Overview.tsx",
+            "frontend/src/views/Overview.tsx",
             "frontend/src/App.tsx",
             "frontend/src/store.tsx"
           ],
@@ -1430,7 +1430,7 @@
           ],
           "source_refs": [
             "docs/USER_GUIDE.md",
-            "frontend/src/pages/Overview.tsx",
+            "frontend/src/views/Overview.tsx",
             "frontend/src/App.tsx",
             "frontend/src/store.tsx"
           ],
@@ -1549,7 +1549,7 @@
       ],
       "source_refs": [
         "docs/USER_GUIDE.md",
-        "frontend/src/pages/Tasks.tsx",
+        "frontend/src/views/Tasks.tsx",
         "frontend/src/App.tsx"
       ],
       "automation_refs": [
@@ -1599,7 +1599,7 @@
           ],
           "source_refs": [
             "docs/USER_GUIDE.md",
-            "frontend/src/pages/Tasks.tsx",
+            "frontend/src/views/Tasks.tsx",
             "frontend/src/App.tsx"
           ],
           "automation_refs": [
@@ -1644,7 +1644,7 @@
           ],
           "source_refs": [
             "docs/USER_GUIDE.md",
-            "frontend/src/pages/Tasks.tsx",
+            "frontend/src/views/Tasks.tsx",
             "frontend/src/App.tsx"
           ],
           "automation_refs": [
@@ -1689,7 +1689,7 @@
           ],
           "source_refs": [
             "docs/USER_GUIDE.md",
-            "frontend/src/pages/Tasks.tsx",
+            "frontend/src/views/Tasks.tsx",
             "frontend/src/App.tsx"
           ],
           "automation_refs": [
@@ -1734,7 +1734,7 @@
           ],
           "source_refs": [
             "docs/USER_GUIDE.md",
-            "frontend/src/pages/Tasks.tsx",
+            "frontend/src/views/Tasks.tsx",
             "frontend/src/App.tsx"
           ],
           "automation_refs": [
@@ -1780,7 +1780,7 @@
           ],
           "source_refs": [
             "docs/USER_GUIDE.md",
-            "frontend/src/pages/Tasks.tsx",
+            "frontend/src/views/Tasks.tsx",
             "frontend/src/App.tsx"
           ],
           "automation_refs": [
@@ -1912,14 +1912,14 @@
         "backend/platform/task_mutations.go",
         "backend/platform/task_evidence.go",
         "backend/platform/deadlines.go",
-        "frontend/src/pages/Tasks.tsx"
+        "frontend/src/views/Tasks.tsx"
       ],
       "automation_refs": [
         "backend/platform/platform_test.go",
         "backend/platform/task_retries_test.go",
         "backend/platform/task_evidence_test.go",
         "backend/platform/deadlines_test.go",
-        "frontend/src/pages/TaskImport.retry.test.tsx",
+        "frontend/src/views/TaskImport.retry.test.tsx",
         "mobile/src/TaskRoute.test.tsx"
       ],
       "limitations": [
@@ -1970,14 +1970,14 @@
             "backend/platform/task_mutations.go",
             "backend/platform/task_evidence.go",
             "backend/platform/deadlines.go",
-            "frontend/src/pages/Tasks.tsx"
+            "frontend/src/views/Tasks.tsx"
           ],
           "automation_refs": [
             "backend/platform/platform_test.go",
             "backend/platform/task_retries_test.go",
             "backend/platform/task_evidence_test.go",
             "backend/platform/deadlines_test.go",
-            "frontend/src/pages/TaskImport.retry.test.tsx",
+            "frontend/src/views/TaskImport.retry.test.tsx",
             "mobile/src/TaskRoute.test.tsx"
           ]
         },
@@ -2022,14 +2022,14 @@
             "backend/platform/task_mutations.go",
             "backend/platform/task_evidence.go",
             "backend/platform/deadlines.go",
-            "frontend/src/pages/Tasks.tsx"
+            "frontend/src/views/Tasks.tsx"
           ],
           "automation_refs": [
             "backend/platform/platform_test.go",
             "backend/platform/task_retries_test.go",
             "backend/platform/task_evidence_test.go",
             "backend/platform/deadlines_test.go",
-            "frontend/src/pages/TaskImport.retry.test.tsx",
+            "frontend/src/views/TaskImport.retry.test.tsx",
             "mobile/src/TaskRoute.test.tsx"
           ]
         },
@@ -2077,14 +2077,14 @@
             "backend/platform/task_mutations.go",
             "backend/platform/task_evidence.go",
             "backend/platform/deadlines.go",
-            "frontend/src/pages/Tasks.tsx"
+            "frontend/src/views/Tasks.tsx"
           ],
           "automation_refs": [
             "backend/platform/platform_test.go",
             "backend/platform/task_retries_test.go",
             "backend/platform/task_evidence_test.go",
             "backend/platform/deadlines_test.go",
-            "frontend/src/pages/TaskImport.retry.test.tsx",
+            "frontend/src/views/TaskImport.retry.test.tsx",
             "mobile/src/TaskRoute.test.tsx"
           ]
         },
@@ -2131,14 +2131,14 @@
             "backend/platform/task_mutations.go",
             "backend/platform/task_evidence.go",
             "backend/platform/deadlines.go",
-            "frontend/src/pages/Tasks.tsx"
+            "frontend/src/views/Tasks.tsx"
           ],
           "automation_refs": [
             "backend/platform/platform_test.go",
             "backend/platform/task_retries_test.go",
             "backend/platform/task_evidence_test.go",
             "backend/platform/deadlines_test.go",
-            "frontend/src/pages/TaskImport.retry.test.tsx",
+            "frontend/src/views/TaskImport.retry.test.tsx",
             "mobile/src/TaskRoute.test.tsx"
           ]
         },
@@ -2184,7 +2184,7 @@
             "backend/platform/task_mutations.go",
             "backend/platform/task_evidence.go",
             "backend/platform/deadlines.go",
-            "frontend/src/pages/Tasks.tsx"
+            "frontend/src/views/Tasks.tsx"
           ],
           "automation_refs": [
             "backend/platform/platform_test.go",
@@ -2233,14 +2233,14 @@
             "backend/platform/task_mutations.go",
             "backend/platform/task_evidence.go",
             "backend/platform/deadlines.go",
-            "frontend/src/pages/Tasks.tsx"
+            "frontend/src/views/Tasks.tsx"
           ],
           "automation_refs": [
             "backend/platform/platform_test.go",
             "backend/platform/task_retries_test.go",
             "backend/platform/task_evidence_test.go",
             "backend/platform/deadlines_test.go",
-            "frontend/src/pages/TaskImport.retry.test.tsx",
+            "frontend/src/views/TaskImport.retry.test.tsx",
             "mobile/src/TaskRoute.test.tsx"
           ]
         },
@@ -2289,14 +2289,14 @@
             "backend/platform/task_mutations.go",
             "backend/platform/task_evidence.go",
             "backend/platform/deadlines.go",
-            "frontend/src/pages/Tasks.tsx"
+            "frontend/src/views/Tasks.tsx"
           ],
           "automation_refs": [
             "backend/platform/platform_test.go",
             "backend/platform/task_retries_test.go",
             "backend/platform/task_evidence_test.go",
             "backend/platform/deadlines_test.go",
-            "frontend/src/pages/TaskImport.retry.test.tsx",
+            "frontend/src/views/TaskImport.retry.test.tsx",
             "mobile/src/TaskRoute.test.tsx"
           ]
         },
@@ -2341,7 +2341,7 @@
             "backend/platform/task_mutations.go",
             "backend/platform/task_evidence.go",
             "backend/platform/deadlines.go",
-            "frontend/src/pages/Tasks.tsx"
+            "frontend/src/views/Tasks.tsx"
           ],
           "automation_refs": [
             "backend/platform/platform_test.go",
@@ -2392,7 +2392,7 @@
             "backend/platform/task_mutations.go",
             "backend/platform/task_evidence.go",
             "backend/platform/deadlines.go",
-            "frontend/src/pages/Tasks.tsx"
+            "frontend/src/views/Tasks.tsx"
           ],
           "automation_refs": [
             "backend/platform/task_retries_test.go",
@@ -2442,12 +2442,12 @@
             "backend/platform/task_mutations.go",
             "backend/platform/task_evidence.go",
             "backend/platform/deadlines.go",
-            "frontend/src/pages/Tasks.tsx"
+            "frontend/src/views/Tasks.tsx"
           ],
           "automation_refs": [
             "backend/platform/platform_test.go",
             "backend/platform/task_retries_test.go",
-            "frontend/src/pages/TaskImport.retry.test.tsx"
+            "frontend/src/views/TaskImport.retry.test.tsx"
           ]
         },
         {
@@ -2496,7 +2496,7 @@
             "backend/platform/task_mutations.go",
             "backend/platform/task_evidence.go",
             "backend/platform/deadlines.go",
-            "frontend/src/pages/Tasks.tsx"
+            "frontend/src/views/Tasks.tsx"
           ],
           "automation_refs": [
             "backend/platform/platform_test.go",
@@ -2548,7 +2548,7 @@
             "backend/platform/task_mutations.go",
             "backend/platform/task_evidence.go",
             "backend/platform/deadlines.go",
-            "frontend/src/pages/Tasks.tsx"
+            "frontend/src/views/Tasks.tsx"
           ],
           "automation_refs": [
             "backend/platform/deadlines_test.go",
@@ -2693,13 +2693,13 @@
       "source_refs": [
         "docs/USER_GUIDE.md",
         "docs/API_CONTRACT.md",
-        "frontend/src/pages/Projects.tsx",
+        "frontend/src/views/Projects.tsx",
         "frontend/src/components/ProjectMilestones.tsx",
         "backend/platform/project_milestones.go",
         "backend/platform/task_schedule.go"
       ],
       "automation_refs": [
-        "frontend/src/pages/Projects.test.tsx",
+        "frontend/src/views/Projects.test.tsx",
         "frontend/src/components/ProjectMilestones.test.tsx",
         "frontend/src/components/ProjectMilestones.retry.test.tsx",
         "backend/platform/project_milestones_test.go",
@@ -2748,13 +2748,13 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Projects.tsx",
+            "frontend/src/views/Projects.tsx",
             "frontend/src/components/ProjectMilestones.tsx",
             "backend/platform/project_milestones.go",
             "backend/platform/task_schedule.go"
           ],
           "automation_refs": [
-            "frontend/src/pages/Projects.test.tsx",
+            "frontend/src/views/Projects.test.tsx",
             "frontend/src/components/ProjectMilestones.test.tsx",
             "frontend/src/components/ProjectMilestones.retry.test.tsx",
             "backend/platform/project_milestones_test.go",
@@ -2799,13 +2799,13 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Projects.tsx",
+            "frontend/src/views/Projects.tsx",
             "frontend/src/components/ProjectMilestones.tsx",
             "backend/platform/project_milestones.go",
             "backend/platform/task_schedule.go"
           ],
           "automation_refs": [
-            "frontend/src/pages/Projects.test.tsx",
+            "frontend/src/views/Projects.test.tsx",
             "frontend/src/components/ProjectMilestones.test.tsx",
             "frontend/src/components/ProjectMilestones.retry.test.tsx",
             "backend/platform/project_milestones_test.go",
@@ -2850,13 +2850,13 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Projects.tsx",
+            "frontend/src/views/Projects.tsx",
             "frontend/src/components/ProjectMilestones.tsx",
             "backend/platform/project_milestones.go",
             "backend/platform/task_schedule.go"
           ],
           "automation_refs": [
-            "frontend/src/pages/Projects.test.tsx",
+            "frontend/src/views/Projects.test.tsx",
             "backend/platform/platform_test.go"
           ]
         },
@@ -2899,13 +2899,13 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Projects.tsx",
+            "frontend/src/views/Projects.tsx",
             "frontend/src/components/ProjectMilestones.tsx",
             "backend/platform/project_milestones.go",
             "backend/platform/task_schedule.go"
           ],
           "automation_refs": [
-            "frontend/src/pages/Projects.test.tsx",
+            "frontend/src/views/Projects.test.tsx",
             "frontend/src/components/ProjectMilestones.test.tsx",
             "frontend/src/components/ProjectMilestones.retry.test.tsx",
             "backend/platform/project_milestones_test.go",
@@ -2950,13 +2950,13 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Projects.tsx",
+            "frontend/src/views/Projects.tsx",
             "frontend/src/components/ProjectMilestones.tsx",
             "backend/platform/project_milestones.go",
             "backend/platform/task_schedule.go"
           ],
           "automation_refs": [
-            "frontend/src/pages/Projects.test.tsx",
+            "frontend/src/views/Projects.test.tsx",
             "frontend/src/components/ProjectMilestones.test.tsx",
             "frontend/src/components/ProjectMilestones.retry.test.tsx",
             "backend/platform/project_milestones_test.go",
@@ -3004,13 +3004,13 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Projects.tsx",
+            "frontend/src/views/Projects.tsx",
             "frontend/src/components/ProjectMilestones.tsx",
             "backend/platform/project_milestones.go",
             "backend/platform/task_schedule.go"
           ],
           "automation_refs": [
-            "frontend/src/pages/Projects.test.tsx",
+            "frontend/src/views/Projects.test.tsx",
             "frontend/src/components/ProjectMilestones.test.tsx",
             "frontend/src/components/ProjectMilestones.retry.test.tsx",
             "backend/platform/project_milestones_test.go",
@@ -3055,13 +3055,13 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Projects.tsx",
+            "frontend/src/views/Projects.tsx",
             "frontend/src/components/ProjectMilestones.tsx",
             "backend/platform/project_milestones.go",
             "backend/platform/task_schedule.go"
           ],
           "automation_refs": [
-            "frontend/src/pages/Projects.test.tsx",
+            "frontend/src/views/Projects.test.tsx",
             "frontend/src/components/ProjectMilestones.test.tsx",
             "frontend/src/components/ProjectMilestones.retry.test.tsx",
             "backend/platform/project_milestones_test.go",
@@ -3106,13 +3106,13 @@
             "Close draft/recovery controls after recording the result; sign out test sessions. Retain immutable history until evidence review, then discard this isolated fixture through its approved fixture lifecycle."
           ],
           "source_refs": [
-            "frontend/src/pages/Projects.tsx",
+            "frontend/src/views/Projects.tsx",
             "frontend/src/components/ScheduleReview.tsx",
             "backend/platform/task_schedule.go"
           ],
           "automation_refs": [
             "backend/platform/task_schedule_test.go",
-            "frontend/src/pages/Projects.test.tsx"
+            "frontend/src/views/Projects.test.tsx"
           ]
         }
       ],
@@ -3244,13 +3244,13 @@
       "source_refs": [
         "docs/PLANNING_AND_GOALS.md",
         "docs/API_CONTRACT.md",
-        "frontend/src/pages/CalendarWorkload.tsx",
+        "frontend/src/views/CalendarWorkload.tsx",
         "backend/platform/planning_calendar.go"
       ],
       "automation_refs": [
         "backend/platform/planning_calendar_test.go",
-        "frontend/src/pages/CalendarRange.test.tsx",
-        "frontend/src/pages/CalendarWorkload.test.tsx"
+        "frontend/src/views/CalendarRange.test.tsx",
+        "frontend/src/views/CalendarWorkload.test.tsx"
       ],
       "limitations": [
         "Month renders 42 days; Week renders 7. Current API calendar is complete within its bounded request or unavailable, never a first-100 approximation.",
@@ -3295,13 +3295,13 @@
           "source_refs": [
             "docs/PLANNING_AND_GOALS.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/CalendarWorkload.tsx",
+            "frontend/src/views/CalendarWorkload.tsx",
             "backend/platform/planning_calendar.go"
           ],
           "automation_refs": [
             "backend/platform/planning_calendar_test.go",
-            "frontend/src/pages/CalendarRange.test.tsx",
-            "frontend/src/pages/CalendarWorkload.test.tsx"
+            "frontend/src/views/CalendarRange.test.tsx",
+            "frontend/src/views/CalendarWorkload.test.tsx"
           ]
         },
         {
@@ -3342,13 +3342,13 @@
           "source_refs": [
             "docs/PLANNING_AND_GOALS.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/CalendarWorkload.tsx",
+            "frontend/src/views/CalendarWorkload.tsx",
             "backend/platform/planning_calendar.go"
           ],
           "automation_refs": [
             "backend/platform/planning_calendar_test.go",
-            "frontend/src/pages/CalendarRange.test.tsx",
-            "frontend/src/pages/CalendarWorkload.test.tsx"
+            "frontend/src/views/CalendarRange.test.tsx",
+            "frontend/src/views/CalendarWorkload.test.tsx"
           ]
         },
         {
@@ -3388,13 +3388,13 @@
           "source_refs": [
             "docs/PLANNING_AND_GOALS.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/CalendarWorkload.tsx",
+            "frontend/src/views/CalendarWorkload.tsx",
             "backend/platform/planning_calendar.go"
           ],
           "automation_refs": [
             "backend/platform/planning_calendar_test.go",
-            "frontend/src/pages/CalendarRange.test.tsx",
-            "frontend/src/pages/CalendarWorkload.test.tsx"
+            "frontend/src/views/CalendarRange.test.tsx",
+            "frontend/src/views/CalendarWorkload.test.tsx"
           ]
         },
         {
@@ -3434,13 +3434,13 @@
           "source_refs": [
             "docs/PLANNING_AND_GOALS.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/CalendarWorkload.tsx",
+            "frontend/src/views/CalendarWorkload.tsx",
             "backend/platform/planning_calendar.go"
           ],
           "automation_refs": [
             "backend/platform/planning_calendar_test.go",
-            "frontend/src/pages/CalendarRange.test.tsx",
-            "frontend/src/pages/CalendarWorkload.test.tsx"
+            "frontend/src/views/CalendarRange.test.tsx",
+            "frontend/src/views/CalendarWorkload.test.tsx"
           ]
         },
         {
@@ -3482,13 +3482,13 @@
           "source_refs": [
             "docs/PLANNING_AND_GOALS.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/CalendarWorkload.tsx",
+            "frontend/src/views/CalendarWorkload.tsx",
             "backend/platform/planning_calendar.go"
           ],
           "automation_refs": [
             "backend/platform/planning_calendar_test.go",
-            "frontend/src/pages/CalendarRange.test.tsx",
-            "frontend/src/pages/CalendarWorkload.test.tsx"
+            "frontend/src/views/CalendarRange.test.tsx",
+            "frontend/src/views/CalendarWorkload.test.tsx"
           ]
         },
         {
@@ -3529,11 +3529,11 @@
           "source_refs": [
             "docs/PLANNING_AND_GOALS.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/CalendarWorkload.tsx",
+            "frontend/src/views/CalendarWorkload.tsx",
             "backend/platform/planning_calendar.go"
           ],
           "automation_refs": [
-            "frontend/src/pages/CalendarRange.test.tsx",
+            "frontend/src/views/CalendarRange.test.tsx",
             "backend/platform/planning_calendar_test.go"
           ]
         }
@@ -3648,14 +3648,14 @@
       "source_refs": [
         "docs/PLANNING_AND_GOALS.md",
         "frontend/src/components/PlanningView.tsx",
-        "frontend/src/pages/CalendarWorkload.tsx",
+        "frontend/src/views/CalendarWorkload.tsx",
         "backend/platform/planning.go"
       ],
       "automation_refs": [
         "backend/platform/planning_test.go",
         "backend/platform/planning_suggestions_test.go",
         "backend/platform/task_schedule_test.go",
-        "frontend/src/pages/CalendarWorkload.test.tsx",
+        "frontend/src/views/CalendarWorkload.test.tsx",
         "mobile/src/PlanningGoals.test.tsx"
       ],
       "limitations": [
@@ -3702,14 +3702,14 @@
           "source_refs": [
             "docs/PLANNING_AND_GOALS.md",
             "frontend/src/components/PlanningView.tsx",
-            "frontend/src/pages/CalendarWorkload.tsx",
+            "frontend/src/views/CalendarWorkload.tsx",
             "backend/platform/planning.go"
           ],
           "automation_refs": [
             "backend/platform/planning_test.go",
             "backend/platform/planning_suggestions_test.go",
             "backend/platform/task_schedule_test.go",
-            "frontend/src/pages/CalendarWorkload.test.tsx",
+            "frontend/src/views/CalendarWorkload.test.tsx",
             "mobile/src/PlanningGoals.test.tsx"
           ]
         },
@@ -3751,14 +3751,14 @@
           "source_refs": [
             "docs/PLANNING_AND_GOALS.md",
             "frontend/src/components/PlanningView.tsx",
-            "frontend/src/pages/CalendarWorkload.tsx",
+            "frontend/src/views/CalendarWorkload.tsx",
             "backend/platform/planning.go"
           ],
           "automation_refs": [
             "backend/platform/planning_test.go",
             "backend/platform/planning_suggestions_test.go",
             "backend/platform/task_schedule_test.go",
-            "frontend/src/pages/CalendarWorkload.test.tsx",
+            "frontend/src/views/CalendarWorkload.test.tsx",
             "mobile/src/PlanningGoals.test.tsx"
           ]
         },
@@ -3799,7 +3799,7 @@
           "source_refs": [
             "docs/PLANNING_AND_GOALS.md",
             "frontend/src/components/PlanningView.tsx",
-            "frontend/src/pages/CalendarWorkload.tsx",
+            "frontend/src/views/CalendarWorkload.tsx",
             "backend/platform/planning.go"
           ],
           "automation_refs": [
@@ -3844,14 +3844,14 @@
           "source_refs": [
             "docs/PLANNING_AND_GOALS.md",
             "frontend/src/components/PlanningView.tsx",
-            "frontend/src/pages/CalendarWorkload.tsx",
+            "frontend/src/views/CalendarWorkload.tsx",
             "backend/platform/planning.go"
           ],
           "automation_refs": [
             "backend/platform/planning_test.go",
             "backend/platform/planning_suggestions_test.go",
             "backend/platform/task_schedule_test.go",
-            "frontend/src/pages/CalendarWorkload.test.tsx",
+            "frontend/src/views/CalendarWorkload.test.tsx",
             "mobile/src/PlanningGoals.test.tsx"
           ]
         },
@@ -3892,14 +3892,14 @@
           "source_refs": [
             "docs/PLANNING_AND_GOALS.md",
             "frontend/src/components/PlanningView.tsx",
-            "frontend/src/pages/CalendarWorkload.tsx",
+            "frontend/src/views/CalendarWorkload.tsx",
             "backend/platform/planning.go"
           ],
           "automation_refs": [
             "backend/platform/planning_test.go",
             "backend/platform/planning_suggestions_test.go",
             "backend/platform/task_schedule_test.go",
-            "frontend/src/pages/CalendarWorkload.test.tsx",
+            "frontend/src/views/CalendarWorkload.test.tsx",
             "mobile/src/PlanningGoals.test.tsx"
           ]
         },
@@ -7216,7 +7216,7 @@
             "docs/FINANCE_GUIDE.md",
             "docs/SECURITY_AND_LIMITATIONS.md",
             "backend/platform/finance_receipts.go",
-            "frontend/src/pages/Finance.tsx"
+            "frontend/src/views/Finance.tsx"
           ],
           "automation_refs": [
             "backend/platform/finance_test.go",
@@ -7741,7 +7741,7 @@
             "docs/SECURITY_AND_LIMITATIONS.md",
             "backend/platform/finance_statements.go",
             "backend/platform/finance_assistance_runtime.go",
-            "frontend/src/pages/Finance.tsx",
+            "frontend/src/views/Finance.tsx",
             "frontend/src/components/StatementImportReview.tsx"
           ],
           "automation_refs": [
@@ -8159,11 +8159,11 @@
             "docs/reports-storage.md",
             "docs/SECURITY_AND_LIMITATIONS.md",
             "backend/platform/report_reads.go",
-            "frontend/src/pages/GoalsReports.tsx"
+            "frontend/src/views/GoalsReports.tsx"
           ],
           "automation_refs": [
             "backend/platform/reporting_final_test.go",
-            "frontend/src/pages/Reports.test.tsx"
+            "frontend/src/views/Reports.test.tsx"
           ]
         },
         {
@@ -9037,7 +9037,7 @@
         "docs/PEOPLE_ADMINISTRATION.md",
         "docs/USER_GUIDE.md",
         "docs/API_CONTRACT.md",
-        "frontend/src/pages/Organization.tsx",
+        "frontend/src/views/Organization.tsx",
         "frontend/src/components/PeopleOnboarding.tsx",
         "frontend/src/components/AccessReview.tsx",
         "frontend/src/components/DepartureHandover.tsx",
@@ -9103,7 +9103,7 @@
             "docs/PEOPLE_ADMINISTRATION.md",
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Organization.tsx",
+            "frontend/src/views/Organization.tsx",
             "frontend/src/components/PeopleOnboarding.tsx",
             "frontend/src/components/AccessReview.tsx",
             "frontend/src/components/DepartureHandover.tsx",
@@ -9163,7 +9163,7 @@
             "docs/PEOPLE_ADMINISTRATION.md",
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Organization.tsx",
+            "frontend/src/views/Organization.tsx",
             "frontend/src/components/PeopleOnboarding.tsx",
             "frontend/src/components/AccessReview.tsx",
             "frontend/src/components/DepartureHandover.tsx",
@@ -9223,7 +9223,7 @@
             "docs/PEOPLE_ADMINISTRATION.md",
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Organization.tsx",
+            "frontend/src/views/Organization.tsx",
             "frontend/src/components/PeopleOnboarding.tsx",
             "frontend/src/components/AccessReview.tsx",
             "frontend/src/components/DepartureHandover.tsx",
@@ -9284,7 +9284,7 @@
             "docs/PEOPLE_ADMINISTRATION.md",
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Organization.tsx",
+            "frontend/src/views/Organization.tsx",
             "frontend/src/components/PeopleOnboarding.tsx",
             "frontend/src/components/AccessReview.tsx",
             "frontend/src/components/DepartureHandover.tsx",
@@ -9343,7 +9343,7 @@
             "docs/PEOPLE_ADMINISTRATION.md",
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Organization.tsx",
+            "frontend/src/views/Organization.tsx",
             "frontend/src/components/PeopleOnboarding.tsx",
             "frontend/src/components/AccessReview.tsx",
             "frontend/src/components/DepartureHandover.tsx",
@@ -9401,7 +9401,7 @@
             "docs/PEOPLE_ADMINISTRATION.md",
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Organization.tsx",
+            "frontend/src/views/Organization.tsx",
             "frontend/src/components/PeopleOnboarding.tsx",
             "frontend/src/components/AccessReview.tsx",
             "frontend/src/components/DepartureHandover.tsx",
@@ -9460,7 +9460,7 @@
             "docs/PEOPLE_ADMINISTRATION.md",
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Organization.tsx",
+            "frontend/src/views/Organization.tsx",
             "frontend/src/components/PeopleOnboarding.tsx",
             "frontend/src/components/AccessReview.tsx",
             "frontend/src/components/DepartureHandover.tsx",
@@ -9519,7 +9519,7 @@
             "docs/PEOPLE_ADMINISTRATION.md",
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Organization.tsx",
+            "frontend/src/views/Organization.tsx",
             "frontend/src/components/PeopleOnboarding.tsx",
             "frontend/src/components/AccessReview.tsx",
             "frontend/src/components/DepartureHandover.tsx",
@@ -9580,7 +9580,7 @@
             "docs/PEOPLE_ADMINISTRATION.md",
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Organization.tsx",
+            "frontend/src/views/Organization.tsx",
             "frontend/src/components/PeopleOnboarding.tsx",
             "frontend/src/components/AccessReview.tsx",
             "frontend/src/components/DepartureHandover.tsx",
@@ -9644,7 +9644,7 @@
             "docs/PEOPLE_ADMINISTRATION.md",
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Organization.tsx",
+            "frontend/src/views/Organization.tsx",
             "frontend/src/components/PeopleOnboarding.tsx",
             "frontend/src/components/AccessReview.tsx",
             "frontend/src/components/DepartureHandover.tsx",
@@ -9705,7 +9705,7 @@
             "docs/PEOPLE_ADMINISTRATION.md",
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Organization.tsx",
+            "frontend/src/views/Organization.tsx",
             "frontend/src/components/PeopleOnboarding.tsx",
             "frontend/src/components/AccessReview.tsx",
             "frontend/src/components/DepartureHandover.tsx",
@@ -9766,7 +9766,7 @@
             "docs/PEOPLE_ADMINISTRATION.md",
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/Organization.tsx",
+            "frontend/src/views/Organization.tsx",
             "frontend/src/components/PeopleOnboarding.tsx",
             "frontend/src/components/AccessReview.tsx",
             "frontend/src/components/DepartureHandover.tsx",
@@ -9914,7 +9914,7 @@
       "source_refs": [
         "docs/USER_GUIDE.md",
         "docs/API_CONTRACT.md",
-        "frontend/src/pages/InboxSettings.tsx",
+        "frontend/src/views/InboxSettings.tsx",
         "frontend/src/components/AttentionInbox.tsx",
         "backend/platform/attention_access.go",
         "backend/platform/attention_transitions.go"
@@ -9923,7 +9923,7 @@
         "backend/platform/attention_access_test.go",
         "backend/platform/attention_transitions_test.go",
         "backend/platform/attention_producers_test.go",
-        "frontend/src/pages/Attention.test.tsx",
+        "frontend/src/views/Attention.test.tsx",
         "mobile/src/AttentionInbox.test.tsx",
         "mobile/src/AttentionRoutes.test.tsx"
       ],
@@ -9970,7 +9970,7 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/InboxSettings.tsx",
+            "frontend/src/views/InboxSettings.tsx",
             "frontend/src/components/AttentionInbox.tsx",
             "backend/platform/attention_access.go",
             "backend/platform/attention_transitions.go"
@@ -9979,7 +9979,7 @@
             "backend/platform/attention_access_test.go",
             "backend/platform/attention_transitions_test.go",
             "backend/platform/attention_producers_test.go",
-            "frontend/src/pages/Attention.test.tsx",
+            "frontend/src/views/Attention.test.tsx",
             "mobile/src/AttentionInbox.test.tsx",
             "mobile/src/AttentionRoutes.test.tsx"
           ]
@@ -10022,7 +10022,7 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/InboxSettings.tsx",
+            "frontend/src/views/InboxSettings.tsx",
             "frontend/src/components/AttentionInbox.tsx",
             "backend/platform/attention_access.go",
             "backend/platform/attention_transitions.go"
@@ -10031,7 +10031,7 @@
             "backend/platform/attention_access_test.go",
             "backend/platform/attention_transitions_test.go",
             "backend/platform/attention_producers_test.go",
-            "frontend/src/pages/Attention.test.tsx",
+            "frontend/src/views/Attention.test.tsx",
             "mobile/src/AttentionInbox.test.tsx",
             "mobile/src/AttentionRoutes.test.tsx"
           ]
@@ -10074,13 +10074,13 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/InboxSettings.tsx",
+            "frontend/src/views/InboxSettings.tsx",
             "frontend/src/components/AttentionInbox.tsx",
             "backend/platform/attention_access.go",
             "backend/platform/attention_transitions.go"
           ],
           "automation_refs": [
-            "frontend/src/pages/Attention.test.tsx",
+            "frontend/src/views/Attention.test.tsx",
             "backend/platform/read_scopes_test.go",
             "backend/platform/finance_test.go"
           ]
@@ -10124,7 +10124,7 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/InboxSettings.tsx",
+            "frontend/src/views/InboxSettings.tsx",
             "frontend/src/components/AttentionInbox.tsx",
             "backend/platform/attention_access.go",
             "backend/platform/attention_transitions.go"
@@ -10133,7 +10133,7 @@
             "backend/platform/attention_access_test.go",
             "backend/platform/attention_transitions_test.go",
             "backend/platform/attention_producers_test.go",
-            "frontend/src/pages/Attention.test.tsx",
+            "frontend/src/views/Attention.test.tsx",
             "mobile/src/AttentionInbox.test.tsx",
             "mobile/src/AttentionRoutes.test.tsx"
           ]
@@ -10177,7 +10177,7 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/InboxSettings.tsx",
+            "frontend/src/views/InboxSettings.tsx",
             "frontend/src/components/AttentionInbox.tsx",
             "backend/platform/attention_access.go",
             "backend/platform/attention_transitions.go"
@@ -10186,7 +10186,7 @@
             "backend/platform/attention_access_test.go",
             "backend/platform/attention_transitions_test.go",
             "backend/platform/attention_producers_test.go",
-            "frontend/src/pages/Attention.test.tsx",
+            "frontend/src/views/Attention.test.tsx",
             "mobile/src/AttentionInbox.test.tsx",
             "mobile/src/AttentionRoutes.test.tsx"
           ]
@@ -10230,7 +10230,7 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/InboxSettings.tsx",
+            "frontend/src/views/InboxSettings.tsx",
             "frontend/src/components/AttentionInbox.tsx",
             "backend/platform/attention_access.go",
             "backend/platform/attention_transitions.go"
@@ -10239,7 +10239,7 @@
             "backend/platform/attention_access_test.go",
             "backend/platform/attention_transitions_test.go",
             "backend/platform/attention_producers_test.go",
-            "frontend/src/pages/Attention.test.tsx",
+            "frontend/src/views/Attention.test.tsx",
             "mobile/src/AttentionInbox.test.tsx",
             "mobile/src/AttentionRoutes.test.tsx"
           ]
@@ -10283,7 +10283,7 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/InboxSettings.tsx",
+            "frontend/src/views/InboxSettings.tsx",
             "frontend/src/components/AttentionInbox.tsx",
             "backend/platform/attention_access.go",
             "backend/platform/attention_transitions.go"
@@ -10292,7 +10292,7 @@
             "backend/platform/attention_access_test.go",
             "backend/platform/attention_transitions_test.go",
             "backend/platform/attention_producers_test.go",
-            "frontend/src/pages/Attention.test.tsx",
+            "frontend/src/views/Attention.test.tsx",
             "mobile/src/AttentionInbox.test.tsx",
             "mobile/src/AttentionRoutes.test.tsx"
           ]
@@ -10338,7 +10338,7 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/InboxSettings.tsx",
+            "frontend/src/views/InboxSettings.tsx",
             "frontend/src/components/AttentionInbox.tsx",
             "backend/platform/attention_access.go",
             "backend/platform/attention_transitions.go"
@@ -10347,7 +10347,7 @@
             "backend/platform/attention_access_test.go",
             "backend/platform/attention_transitions_test.go",
             "backend/platform/attention_producers_test.go",
-            "frontend/src/pages/Attention.test.tsx",
+            "frontend/src/views/Attention.test.tsx",
             "mobile/src/AttentionInbox.test.tsx",
             "mobile/src/AttentionRoutes.test.tsx"
           ]
@@ -10390,7 +10390,7 @@
           "source_refs": [
             "docs/USER_GUIDE.md",
             "docs/API_CONTRACT.md",
-            "frontend/src/pages/InboxSettings.tsx",
+            "frontend/src/views/InboxSettings.tsx",
             "frontend/src/components/AttentionInbox.tsx",
             "backend/platform/attention_access.go",
             "backend/platform/attention_transitions.go"
@@ -10399,7 +10399,7 @@
             "backend/platform/attention_access_test.go",
             "backend/platform/attention_transitions_test.go",
             "backend/platform/attention_producers_test.go",
-            "frontend/src/pages/Attention.test.tsx",
+            "frontend/src/views/Attention.test.tsx",
             "mobile/src/AttentionInbox.test.tsx",
             "mobile/src/AttentionRoutes.test.tsx"
           ]
@@ -10596,7 +10596,7 @@
         "backend/platform/intelligence_lifecycle_test.go",
         "backend/platform/intelligence_facts_test.go",
         "backend/platform/intelligence_publication_test.go",
-        "frontend/src/pages/Reports.intelligence.test.tsx"
+        "frontend/src/views/Reports.intelligence.test.tsx"
       ],
       "limitations": [
         "Every case is NOT_RUN and LOCAL_CONFIG; author has not started/invoked a provider. Fresh separately provisioned capacity is required.",
@@ -10764,11 +10764,11 @@
             "docs/SECURITY_AND_LIMITATIONS.md",
             "backend/platform/intelligence_sources.go",
             "backend/platform/intelligence_reads.go",
-            "frontend/src/pages/GoalsReports.tsx"
+            "frontend/src/views/GoalsReports.tsx"
           ],
           "automation_refs": [
             "backend/platform/intelligence_sources_test.go",
-            "frontend/src/pages/Reports.intelligence.test.tsx"
+            "frontend/src/views/Reports.intelligence.test.tsx"
           ]
         },
         {
@@ -11578,7 +11578,7 @@
           ],
           "automation_refs": [
             "backend/platform/intelligence_publication_test.go",
-            "frontend/src/pages/Reports.intelligence.test.tsx"
+            "frontend/src/views/Reports.intelligence.test.tsx"
           ]
         },
         {
@@ -14056,7 +14056,7 @@
           "source_refs": [
             "docs/API_CONTRACT.md",
             "docs/PLANNING_AND_GOALS.md",
-            "frontend/src/pages/Projects.tsx"
+            "frontend/src/views/Projects.tsx"
           ],
           "automation_refs": [
             "backend/platform/platform_test.go"
@@ -14105,7 +14105,7 @@
           "source_refs": [
             "backend/platform/deadlines.go",
             "backend/platform/report_reads.go",
-            "frontend/src/pages/GoalsReports.tsx"
+            "frontend/src/views/GoalsReports.tsx"
           ],
           "automation_refs": [
             "backend/platform/deadlines_test.go",

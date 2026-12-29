@@ -38,7 +38,7 @@ async function until(predicate) {
 }
 try {
   check('No external script or stylesheet is needed', !/<script[^>]*\bsrc=/.test(html) && !/<link[^>]*rel="stylesheet"/.test(html));
-  check('CSS assets are embedded', !/url\((?!["']?data:)[^)]*\)/.test(html));
+  check('CSS assets are embedded', !/url\((?!["']?(?:data:|#))[^)]*\)/.test(html));
   const script = inspection.document.querySelector('script[type="module"]')?.textContent;
   check('Exactly one compiled application is embedded', !!script && inspection.document.querySelectorAll('script').length === 1);
   window.document.write(html.replace(/<script\b[\s\S]*?<\/script>/gi, ''));
@@ -71,10 +71,15 @@ try {
   engineering.click();
   await until(() => window.document.querySelector('.finance-budget-card'));
   check('Department drilldown shows its real allocation and expense records', window.document.body.textContent.includes('Engineering budgets') && window.document.body.textContent.includes('Design software annual renewal'));
-  const company = window.document.querySelector('select[aria-label="Switch company"]');
-  check('Both demonstration companies are available', company?.options.length === 2);
-  company.value = 'c-meridian';
-  company.dispatchEvent(new window.Event('change', { bubbles: true }));
+  const company = window.document.querySelector('button[aria-label="Switch company"]');
+  assert.ok(company, 'Company switcher exists');
+  company.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  const choices = () => [...window.document.querySelectorAll('[role="listbox"] [role="option"][data-choice-value]')];
+  await until(() => choices().length === 2);
+  check('Both demonstration companies are available', choices().some(option => option.dataset.choiceValue === 'c-schach'));
+  const otherCompany = choices().find(option => option.dataset.choiceValue === 'c-meridian');
+  assert.ok(otherCompany, 'Meridian is an available company');
+  otherCompany.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   await new Promise((resolve) => setTimeout(resolve, 100));
   const taskNav = [...window.document.querySelectorAll('nav[aria-label="Main navigation"] button')].find((button) => button.textContent.trim().startsWith('All tasks'));
   assert.ok(taskNav, 'Task navigation exists');
@@ -93,7 +98,8 @@ try {
   const assistance = window.document.querySelector('button[aria-label="Local assistance history"]');
   assert.ok(assistance, 'Manual assistance entry exists');
   assistance.click();
-  await until(() => window.document.body.textContent.includes('Local inference is unavailable in demo mode. Continue manually.'));
+  await until(() => window.document.body.textContent.includes('Local assistance requires a connected Workspace server with local models.') &&
+    window.document.body.textContent.includes('Continue manually using the existing conversation, task, finance or report tools.'));
   check('Offline assistance preserves the explicit local-provider-unavailable manual flow', true);
   check('No external module or fetch was attempted, including caught failures', externalRequests.length === 0);
   check('No application error was reported during the compiled flow', errors.length === 0);

@@ -1,3 +1,5 @@
+import { workspaceRouteHash, subscribeWorkspaceLocation } from '../navigation/location';
+import { useNavigateWorkspaceHash } from '../components/DialogHistory';
 import AcceptedWorkChart from '../components/AcceptedWorkChart';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -536,16 +538,16 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
 
 export function ReportsPage({ onTask }: { onTask: (id: string) => void }) {
   const store = useWorkspace();
+  const navigateHash = useNavigateWorkspaceHash();
   const capabilities = useReportQuestionCapabilities(store);
   const questionsAvailable = !!capabilities?.enabled && store.data?.company.id === store.companyId;
   const chatAvailable = questionsAvailable && capabilities?.projectChat;
-  const [hash, setHash] = useState(window.location.hash);
+  const [hash, setHash] = useState(workspaceRouteHash());
   useEffect(() => {
-    const update = () => setHash(window.location.hash);
-    window.addEventListener('hashchange', update);
-    return () => window.removeEventListener('hashchange', update);
+    const update = () => setHash(workspaceRouteHash());
+    return subscribeWorkspaceLocation(update);
   }, []);
-  const direct = hash.startsWith('#report?');
+  const direct = /^#\/?report\?/.test(hash);
   const params = new URLSearchParams(hash.split('?')[1] ?? '');
   const [basis, setBasis] = useState(direct ? 'history' : 'current');
   const visibleBasis =
@@ -553,8 +555,8 @@ export function ReportsPage({ onTask }: { onTask: (id: string) => void }) {
       ? 'current'
       : basis;
   useEffect(() => {
-    if (hash.startsWith('#report?')) setBasis('history');
-  }, [hash]);
+    if (direct) setBasis('history');
+  }, [direct, hash]);
   if (direct && params.get('company') !== store.companyId)
     return (
       <Card className="panel">
@@ -615,7 +617,7 @@ export function ReportsPage({ onTask }: { onTask: (id: string) => void }) {
           data={store.data}
           capabilities={capabilities}
           onHistory={(id) => {
-            window.location.hash = `#report?company=${encodeURIComponent(store.companyId)}&snapshot=${encodeURIComponent(id)}`;
+            navigateHash(`#report?company=${encodeURIComponent(store.companyId)}&snapshot=${encodeURIComponent(id)}`);
             setBasis('history');
           }}
         />
@@ -633,7 +635,7 @@ export function ReportsPage({ onTask }: { onTask: (id: string) => void }) {
       ) : (
         <SavedReports
           onOpen={(id) => {
-            window.location.hash = `#report?company=${encodeURIComponent(store.companyId)}&snapshot=${encodeURIComponent(id)}`;
+            navigateHash(`#report?company=${encodeURIComponent(store.companyId)}&snapshot=${encodeURIComponent(id)}`);
             setBasis('history');
           }}
         />

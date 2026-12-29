@@ -3,7 +3,7 @@ import { useWorkspace } from '../store';
 import { request, ApiError } from './api';
 import { useAwayRead } from './away';
 import { readPages } from './readScopes';
-import { demoAttentionRead, demoAttentionDetail } from './demo';
+import { demoAttentionRead, demoAttentionDetail } from '@workspace/demo';
 import type { AttentionView } from '../types';
 export function useAttention({
   state = 'open',

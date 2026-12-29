@@ -24,6 +24,7 @@
 #   BACKUP_DIR     where backups and deploy.log go          (default /backups)
 #   HEALTH_URL     local health check  (default http://127.0.0.1:8080/api/health)
 #   HEALTH_WAIT    seconds to wait for health                (default 120)
+#   NEXT_WEB_ORIGIN optional Next proxy origin for matching web/API release checks
 #   COMPOSE_FILES  compose files, space separated  (default compose.yaml
 #                  compose.production.yaml, plus deploy/compose.livekit.yaml
 #                  when deploy/livekit.yaml exists)
@@ -53,7 +54,11 @@ done
 cd "${SCHACH_DEPLOY_ROOT:-$(dirname "$0")/..}"
 ROOT=$(pwd)
 BACKUP_DIR=${BACKUP_DIR:-/backups}
-HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/api/health}
+if [ -n "${NEXT_WEB_ORIGIN:-}" ]; then
+  HEALTH_URL=${HEALTH_URL:-"${NEXT_WEB_ORIGIN%/}/api/health"}
+else
+  HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/api/health}
+fi
 HEALTH_WAIT=${HEALTH_WAIT:-120}
 if [ -z "${COMPOSE_FILES:-}" ]; then
   COMPOSE_FILES="compose.yaml compose.production.yaml"
@@ -197,6 +202,7 @@ echo "Backup: $backup ($(du -h "$backup" | cut -f1))"
 say "Updating code and building"
 printf '%s %s\n' "$OLD" "$NEW" >"$incomplete"
 git merge --ff-only --quiet "$NEW"
+export WORKSPACE_WEB_REVISION="$NEW"
 if ! dc build; then
   git reset --keep "$OLD"
   rm -f -- "$incomplete"
@@ -208,7 +214,11 @@ fi
 healthy() {
   local deadline=$((SECONDS + HEALTH_WAIT))
   while [ $SECONDS -lt $deadline ]; do
-    if curl -fsS -m 5 "$HEALTH_URL" 2>/dev/null | grep -q '"ok":true'; then return 0; fi
+    if curl -fsS -m 5 "$HEALTH_URL" 2>/dev/null | grep -q '"ok":true'; then
+      if [ -z "${NEXT_WEB_ORIGIN:-}" ] || bash "$ROOT/scripts/smoke-next-web.sh" "$NEXT_WEB_ORIGIN" "${1:-$NEW}"; then
+        return 0
+      fi
+    fi
     sleep 3
   done
   return 1
@@ -227,10 +237,23 @@ start_failed() {
   echo
   dc ps -a || true
   dc logs --tail 40 migrate app || true
+  if [ -n "${NEXT_WEB_ORIGIN:-}" ]; then dc logs --tail 40 web web-gateway || true; fi
   if [ -z "$migrations" ]; then
+    if [ -n "${NEXT_WEB_ORIGIN:-}" ] &&
+       curl -fsS -m 5 "$HEALTH_URL" | grep -q '"ok":true'; then
+      # The API is ready. Roll back the UI route and keep the corrected worker.
+      # Leave the incomplete marker so a later deploy cannot silently remove
+      # the fallback before an operator verifies the release.
+      if WORKSPACE_PAGE_UPSTREAM=app:8080 dc up -d --no-deps --force-recreate web-gateway &&
+         curl -fsS -m 10 "${NEXT_WEB_ORIGIN%/}/" | grep -q '/assets/' &&
+         curl -fsS -m 10 "${NEXT_WEB_ORIGIN%/}/sw.js" >/dev/null; then
+        log "failed ${NEW:0:7}: $1; Vite UI fallback active"
+        fail "$1 The Vite UI fallback is active. Review web logs and retry the Next rollout."
+      fi
+    fi
     say "Putting ${OLD:0:7} back (this release had no migrations)"
     git reset --keep "$OLD"
-    if dc up -d --build && healthy; then
+    if WORKSPACE_WEB_REVISION="$OLD" dc up -d --build && healthy "$OLD"; then
       rm -f -- "$incomplete"
       log "failed ${NEW:0:7}: $1; rolled back to ${OLD:0:7}"
       fail "$1 The previous version ${OLD:0:7} is running again."

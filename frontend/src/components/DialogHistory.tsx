@@ -8,15 +8,21 @@ import {
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
+import { usesWorkspacePaths, workspaceHref, writeWorkspaceHistory } from '../navigation/location';
 
 const dialogEntry = 'workspaceDialog';
+type NavigationOptions = { company?: string; replace?: boolean; state?: object };
 
 function hasDialogEntry() {
   return window.history.state?.[dialogEntry] === true;
 }
 
-function setHash(hash: string) {
-  window.location.hash = hash;
+function setHash(hash: string, options: NavigationOptions = {}) {
+  if (usesWorkspacePaths() || options.replace) {
+    writeWorkspaceHistory(workspaceHref(hash, options.company), options.replace, options.state);
+  } else {
+    window.location.hash = hash;
+  }
 }
 
 function createDialogHistory() {
@@ -24,7 +30,7 @@ function createDialogHistory() {
   let listening = false;
   let guarded = false;
   let retiring = false;
-  let queuedHash: string | undefined;
+  let queued: [string, NavigationOptions] | undefined;
 
   function sync() {
     if (!listening || retiring) return;
@@ -37,27 +43,26 @@ function createDialogHistory() {
     }
   }
 
-  function navigate(hash: string) {
+  function navigate(hash: string, options: NavigationOptions = {}) {
     if (retiring) {
-      queuedHash = hash;
+      queued = [hash, options];
       return;
     }
     if (!hasDialogEntry()) {
-      setHash(hash);
+      setHash(hash, options);
       return;
     }
-    const oldURL = window.location.href;
-    const next = new URL(oldURL);
-    next.hash = hash;
-    if (next.href === oldURL) return;
+    const next = workspaceHref(hash, options.company);
+    if (new URL(next, window.location.href).href === window.location.href) return;
 
     // Navigation from a dialog uses its existing entry for the destination page.
     // Back can then return to the original page in one step.
-    const state = { ...window.history.state };
-    delete state[dialogEntry];
+    const state = usesWorkspacePaths() ? options.state : { ...window.history.state };
+    if (state && dialogEntry in state) {
+      delete state[dialogEntry];
+    }
     guarded = false;
-    window.history.replaceState(state, '', next);
-    window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: next.href }));
+    writeWorkspaceHistory(next, true, state);
     queueMicrotask(sync);
   }
 
@@ -67,9 +72,9 @@ function createDialogHistory() {
     guarded = false;
     if (dismiss) flushSync(dismiss);
 
-    const next = queuedHash;
-    queuedHash = undefined;
-    if (next !== undefined) navigate(next);
+    const next = queued;
+    queued = undefined;
+    if (next) navigate(...next);
     // Re-arm for an underlying dialog, or if the top dialog refused to close.
     sync();
   }

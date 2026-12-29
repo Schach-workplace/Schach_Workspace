@@ -9,7 +9,10 @@ beforeEach(() => {
   window.history.replaceState(null, '', '#calendar');
   window.history.pushState({ page: 'tasks' }, '', '#tasks');
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  delete document.documentElement.dataset.workspaceRouter;
+});
 
 function Panels() {
   const [outer, setOuter] = useState(false);
@@ -104,4 +107,19 @@ it('uses the dialog entry for a page opened from the drawer', async () => {
   await waitFor(() => expect(window.location.hash).toBe('#tasks'));
   window.history.back();
   await waitFor(() => expect(window.location.hash).toBe('#calendar'));
+});
+
+it('uses the dialog entry for a canonical route and restores the scoped page on Back', async () => {
+  document.documentElement.dataset.workspaceRouter = 'path';
+  window.history.replaceState(null, '', '/w/team-a/calendar');
+  window.history.pushState(null, '', '/w/team-a/tasks');
+  openDrawer();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Go to Inbox' }));
+  expect(window.location.pathname).toBe('/w/team-a/inbox');
+  expect(window.location.hash).toBe('');
+  window.history.back();
+  await waitFor(() => expect(window.location.pathname).toBe('/w/team-a/tasks'));
+  window.history.back();
+  await waitFor(() => expect(window.location.pathname).toBe('/w/team-a/calendar'));
 });

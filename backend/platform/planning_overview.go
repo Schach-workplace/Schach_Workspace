@@ -79,67 +79,78 @@ func overviewTimings(tx *gorm.DB, a *access, now time.Time) (map[string]overview
 	return out, nil
 }
 
-func (s *Server) planningOverview(w http.ResponseWriter, r *http.Request) error {
-	a, e := s.access(r)
-	if e != nil {
-		return e
-	}
-	var plan PlanningView
-	var history map[string]overviewHistory
+type overviewProjection struct {
+	Weeks       []PlanningWeek             `json:"weeks"`
+	History     map[string]overviewHistory `json:"history"`
+	Decisions   []overviewDecision         `json:"decisions"`
+	Goals       []Goal                     `json:"goals"`
+	GeneratedAt string                     `json:"generatedAt"`
+}
+
+func readOverviewProjection(tx *gorm.DB, a *access, now time.Time) (overviewProjection, error) {
 	decisions := []overviewDecision{}
 	goals := []Goal{}
-	e = s.withReportAccessTransaction(r, a, func(tx *gorm.DB) error {
+	monday := now.AddDate(0, 0, -(int(now.Weekday())+6)%7)
+	f := PlanningFilters{From: monday.Format(time.DateOnly), To: monday.AddDate(0, 0, 13).Format(time.DateOnly)}
+	switch a.Member.Role {
+	case "member":
+		f.OwnerID = a.User.ID
+	case "head":
+		f.DepartmentID = a.Member.DepartmentID
+	}
+	plan, err := loadPlanning(tx, a, f, now)
+	if err != nil {
+		return overviewProjection{}, err
+	}
+	history, err := overviewTimings(tx, a, now)
+	if err != nil {
+		return overviewProjection{}, err
+	}
+	if a.Member.Role == "founder" || a.Member.Role == "ceo" {
+		if err = goalReadQuery(tx, a).Select("id,name,target,baseline,current,unit,due_date,owner_id,department_id").Order("due_date,id").Find(&goals).Error; err != nil {
+			return overviewProjection{}, err
+		}
+	}
+	if a.Member.Role == "founder" || a.Member.Role == "ceo" || a.Member.Role == "head" {
+		var items []AttentionItem
+		if err = attentionCandidates(tx, a).Where("state=?", "open").Order("created_at,id").Limit(1001).Find(&items).Error; err != nil {
+			return overviewProjection{}, err
+		}
+		if len(items) > 1000 {
+			return overviewProjection{}, rangeTooLarge()
+		}
+		for _, item := range items {
+			source, err := attentionSource(tx, a, item)
+			if err != nil {
+				if attentionMissing(err) {
+					continue
+				}
+				return overviewProjection{}, err
+			}
+			if source.CanDecide {
+				decisions = append(decisions, overviewDecision{source.Title, source.Kind, source.SourceKind, source.SourceID, item.CreatedAt})
+			}
+		}
+	}
+	return overviewProjection{Weeks: plan.Weeks, History: history, Decisions: decisions, Goals: goals, GeneratedAt: plan.GeneratedAt}, nil
+}
+
+func (s *Server) planningOverview(w http.ResponseWriter, r *http.Request) error {
+	a, err := s.access(r)
+	if err != nil {
+		return err
+	}
+	var projection overviewProjection
+	err = s.withReportAccessTransaction(r, a, func(tx *gorm.DB) error {
 		loc, err := time.LoadLocation(a.Company.Timezone)
 		if err != nil {
 			return err
 		}
-		now := time.Now().In(loc)
-		monday := now.AddDate(0, 0, -(int(now.Weekday())+6)%7)
-		f := PlanningFilters{From: monday.Format(time.DateOnly), To: monday.AddDate(0, 0, 13).Format(time.DateOnly)}
-		switch a.Member.Role {
-		case "member":
-			f.OwnerID = a.User.ID
-		case "head":
-			f.DepartmentID = a.Member.DepartmentID
-		}
-		plan, err = loadPlanning(tx, a, f, now)
-		if err != nil {
-			return err
-		}
-		history, err = overviewTimings(tx, a, now)
-		if err != nil {
-			return err
-		}
-		if a.Member.Role == "founder" || a.Member.Role == "ceo" {
-			if err = goalReadQuery(tx, a).Select("id,name,target,baseline,current,unit,due_date,owner_id,department_id").Order("due_date,id").Find(&goals).Error; err != nil {
-				return err
-			}
-		}
-		if a.Member.Role == "founder" || a.Member.Role == "ceo" || a.Member.Role == "head" {
-			var items []AttentionItem
-			if err = attentionCandidates(tx, a).Where("state=?", "open").Order("created_at,id").Limit(1001).Find(&items).Error; err != nil {
-				return err
-			}
-			if len(items) > 1000 {
-				return rangeTooLarge()
-			}
-			for _, item := range items {
-				source, err := attentionSource(tx, a, item)
-				if err != nil {
-					if attentionMissing(err) {
-						continue
-					}
-					return err
-				}
-				if source.CanDecide {
-					decisions = append(decisions, overviewDecision{source.Title, source.Kind, source.SourceKind, source.SourceID, item.CreatedAt})
-				}
-			}
-		}
-		return nil
+		projection, err = readOverviewProjection(tx, a, time.Now().In(loc))
+		return err
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
-	if e != nil {
-		return e
+	if err != nil {
+		return err
 	}
-	return respond(w, 200, map[string]any{"weeks": plan.Weeks, "history": history, "decisions": decisions, "goals": goals, "generatedAt": plan.GeneratedAt})
+	return respond(w, 200, projection)
 }

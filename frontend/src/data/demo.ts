@@ -1779,3 +1779,10 @@ async function demoAttentionMutation(
   saveDB(db);
   return { ok: true, id: resultId };
 }
+
+export const demoEmails = {
+  founder: 'founder@schach.demo',
+  ceo: 'ceo@schach.demo',
+  head: 'head@schach.demo',
+  member: 'member@schach.demo',
+};

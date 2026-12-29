@@ -8,7 +8,7 @@ import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select'
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspace } from '../store';
 import { request } from '../data/api';
-import { demoAttentionPreferences } from '../data/demo';
+import { demoAttentionPreferences } from '@workspace/demo';
 import { ErrorMessage, Field } from './UI';
 import { BellRing, LoaderCircle } from 'lucide-react';
 import '../styles/shell.css';

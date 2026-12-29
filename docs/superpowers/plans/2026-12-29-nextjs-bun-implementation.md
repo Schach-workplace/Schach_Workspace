@@ -1,0 +1,260 @@
+# Schach Workspace Next.js and Bun Implementation Plan
+
+**Goal** — Migrate the website and installed PWA to Next.js App Router with Bun tooling and preserve existing Workspace behavior. Pilot authenticated server rendering on Overview after measuring the current app.
+
+**Architecture** — Next.js serves web pages, static assets and the PWA worker. The same HTTPS origin routes APIs, realtime upgrades, files and app associations to Go. Browser providers continue to own live queries, editors, offline queues and calls. Expo continues using the existing API.
+
+**Stack** — Next.js App Router, Turbopack, React, Tailwind via PostCSS, Bun, TanStack Query, Vitest, Playwright, Go, SQLite for local QA and PostgreSQL for release parity.
+
+## Progress tracker
+
+**2026-12-29** — Repository review complete on branch `test` at `9c6bd6e7`. This file is the migration specification and progress ledger. Implementation and migration tests are pending. Existing tests cited below are coverage to reuse.
+
+| Task | Deliverable | Depends on | Status | Commit / test evidence |
+|---|---|---|---|---|
+| T00 | Isolated fixtures, Vite baseline and E2E runner | — | In review | Two companies, 200 active members, Vite build, Help, 17 representative browser checks and KPI timings. Full baseline suite and interrupted replay remain open. |
+| T01 | Next.js and Bun preview with existing Vite behavior | T00 | Verified | Clean npm/Bun lockfile installs, Next and Vite production builds, Linux standalone, browser preview at 18120, and 14 demo checks. |
+| T02 | App Router URLs and legacy-link compatibility | T01 | Verified | Earlier Next suite 17/17. Integrated build 7/7 across canonical routing, PWA and task assignment. Vite link/scoping checks and company creation regression passed. |
+| T03 | PWA installation, worker upgrade and push parity | T01, T02 | In review | 10 worker/registration tests, real same-origin Vite v1 to Next v2 update, and automated offline check. Provider and device delivery pending. |
+| T04 | Test environment, CI and reversible web deployment | T01–T03 | In review | Local Linux artifact, gateway, readiness and Vite fallback verified. Test branch CI and hosted HTTPS remain separate release gates. |
+| T05 | Go session support for authenticated SSR | T03, T04 | Verified | Focused Go session/auth tests passed on SQLite and PostgreSQL. Private HTML denied after logout, for an outsider and with ambiguous cookies. |
+| T06 | Compact, permission-scoped Overview SSR pilot | T04, T05 | In review | Four-role parity and streamed summary proved on local fixture. Pilot remains opt-in while hosted privacy, performance and rollout evidence are pending. |
+| T07 | End-to-end qualification and rollback rehearsal | T04, T06 | Blocked | Local rollback/outage and worker upgrade exercised. Hosted HTTPS/provider/device setup is required for remaining release checks. |
+| T08 | Bun production-runtime qualification | T04, T07 | In review | Bun 1.3.14 and Node both passed 9 runtime cases on the seeded fixture. Keep Node default until hosted qualification. |
+
+Use **Pending**, **In progress**, **Blocked**, **In review** or **Verified**. Mark a subtask only after verifying its result. Add dated entries with commit, deployed web/API revisions, environment, case IDs, pass/fail/blocked counts and artifact or CI links. For a blocker record what is missing and who can resolve it. Record mock, live API and provider/device results separately.
+
+| Date | Task | Update | Revision / evidence |
+|---|---|---|---|
+| 2026-12-29 | Planning | Traced routing, session, role metrics, realtime, worker and deployment. | `9c6bd6e7` |
+| 2026-12-29 | Reverification | Matched plan to the current checkout. Clarified tenant URLs, worker isolation, gate order, build artifacts and data scope. | `9c6bd6e7` |
+| 2026-12-29 | Baseline spot check | Existing Vite Vitest suites for Root, worker registration, worker behavior, PlanningView and RoleOverview passed. T00 still needs the full baseline. | `9c6bd6e7` · 5 files, 15 passed |
+
+| 2026-12-29 | Implementation started | Isolated feature worktree on the latest branch. Baseline, Next entry and worker are assigned to subagents. | `53227560` |
+
+## Delivery constraints
+
+- Show an isolated local preview before pushing migration changes to `test`. Use the authorized test origin for deployment gates. Keep the previous Vite image and route configuration available through rollback rehearsal.
+- Bun manages web dependencies and scripts. Qualify Bun as the production server runtime separately. The initial standalone test image can use Node while runtime compatibility is being verified.
+- Preserve Go as the authorization and business API. Keep the native bearer session contract, existing Web Push setup, upload and export paths and Go-managed app associations. This plan requires no database schema migration.
+- Keep tenant data and role-specific results out of shared caches. Keep timed/all-day deadline semantics and company-local time. Retain access-epoch reauthorization, mutation idempotency and realtime fallback.
+- Use only disposable QA data for tests that write, revoke access, switch flags or interrupt traffic. Preserve the single-file demo as a separate build throughout the transition.
+
+## Rendering and routing decisions
+
+Canonical member pages use `/w/[companyId]/…`, including `/w/[companyId]/overview` and `/w/[companyId]/tasks/[id]`. Short paths in the table are destinations within that workspace. Keep unscoped equivalents and `/` as client compatibility entries. Use the explicit company from a legacy link when present, otherwise resolve the selected company after the existing session and membership checks. Preserve the user’s intended company if access is denied and offer an authorized destination instead of silently opening a similarly named record in another company. Guest and sign-in paths are unscoped.
+
+| Surface | First release | Follow-on |
+|---|---|---|
+| `/`, `/sign-in`, `/offline.html` | Static generic shell, client session discovery and sign-in. Dedicated offline fallback. | Preserve MFA, forced password changes and Web session recovery. |
+| `/overview` | Client reads until worker and cookie gates pass. | First dynamic SSR pilot. Stream small authorized KPI summary with client drilldowns. Members continue to My Work. |
+| `/my-work`, `/tasks`, `/tasks/[id]`, `/projects`, `/projects/[id]`, `/goals` | Client initial data, routed editors and direct entity links. | Consider request-time previews of authorized detail and first page. Keep interactive editors, boards and mutations client-side. |
+| `/workload`, `/people`, `/calendar`, `/meetings` | Client search, paging, filters and scheduling. Maintain current 25-person workload windows and whole-result search. | Consider compact SSR headers or direct meeting preview if measurements support it. |
+| `/finance`, `/reports`, `/requests`, `/inbox`, `/settings` | Dynamic client reads. Keep protected files and exports on Go. | Evaluate selective SSR for direct links. Snapshot reports still require current access. |
+| `/connect`, `/meet`, `/external` | Generic shell and client-only media, guests, WebSocket, drafts and push. Separate guest layout. | Keep call host mounted through ordinary member navigation. |
+| `/help`, fonts and icons | Static assets and build-time help content appropriate for its audience, with client contextual actions. | Consider ISR only for a future shared publishing feed. Current bundled articles update on release. |
+
+## Code map
+
+| Concern | Existing code and dependency | Migration boundary |
+|---|---|---|
+| Boot and routes | `frontend/src/main.tsx` captures calendar return first. `Root.tsx` selects member or guest by hash. `App.tsx` holds navigation, task drawer and call host. `src/pages` contains components and tests. | Add `frontend/src/app/layout.tsx`, `page.tsx`, `legacy-entry.tsx`; move `src/pages` to `src/views` so Next does not discover those files as Pages Router routes. |
+| Toolchain | `frontend/vite.config.ts` handles API/WS proxy, Tailwind, Vitest, demo substitution and LAN reload. `frontend/tsconfig.json` imports Vite types. | Add `next.config.ts`, `postcss.config.mjs` and `bun.lock`. Keep fallback build/test configuration during cutover and configure monorepo paths for `shared/`. |
+| Data and live state | `store.tsx` authorizes and reads `/bootstrap`, then tasks and finance. `data/api.ts` includes credentials. `data/execution.ts` scopes queries. `communication/realtime.ts` reuses sockets by company and user. | Persist providers across routes. Add `frontend/src/server/workspace-api.ts` only for scoped SSR reads. Preserve existing client invalidation. |
+| Session | `backend/platform/auth.go` issues `schach_session` with `Path=/api`, so browser page requests do not carry it. `server.go` owns Go routing and origin checks. | Default CSR uses current session. Add staged Go cookie policy for SSR and keep native sessions independent. |
+| KPI inputs | `frontend/src/components/RoleOverview.tsx` combines Workspace reads with `/planning/overview`. `shared/planning/overview.ts` defines `makeOverview(w, extra, now)`. `backend/platform/planning_overview.go` supplies weeks, history, goals and decisions. | Reuse calculation and authorization. Add compact read input and summary DTO before attempting SSR. |
+| Offline and push | `public/sw.js` caches every successful navigation as `index.html`. `manifest.json` keeps its install identity. Push receipts and click targets are handled by the existing worker and Go. | Replace navigation cache behavior before SSR. Keep worker/manifest URLs and existing subscriptions. |
+| Delivery | Root `Dockerfile` copies Vite `dist` to Go. `scripts/deploy.sh` checks `/api/health`. The QA launcher and demo scripts expect Vite output. | Add standalone Next image, proxy split and web readiness. Update `compose.yaml` overlay, CI, QA and release tools with fallback kept available. |
+
+## Review focus
+
+- `store.tsx` keys protected reads by account, company and access basis. Keep routine refetches from tearing down a mounted editor, then verify confirmed access changes still invalidate its state. T02 / C04, E03.
+- The proxy cannot read a hash fragment. Keep a browser bridge for old task, guest, reset and invitation links. T02 / C03, E02, E08.
+- The current worker manually caches successful navigations. HTTP cache headers alone cannot prevent it from storing authenticated HTML. T03 and T06 / C06, E10, E17.
+- `/planning/overview` supplies a bounded timing projection and decision set alongside other inputs. Calculating from a partial task list can silently change totals. T06 / C09, C10, E15.
+- `/api/health` can stay green while Next or its assets fail. Gate on the running web build and rehearse switchback. T04 and T07 / C07, E12, E20.
+
+## Tasks and subtasks
+
+### T00 — Capture a trustworthy baseline
+
+- [ ] Run the existing frontend suite, build, Help check, and task-refresh replay. Record failures against the unmodified baseline before beginning migration. Follow the existing QA launcher on Linux or WSL where Bash and Go CGO are available.
+- [ ] Build a deterministic fixture with two companies and 200 active employees in the primary company. Include founder, CEO, head, member, finance, viewer, guest/outsider and a user with both companies. Use different sentinel tasks in each company. Include sales and engineering owners, an employee on the final capacity page, zero-capacity and overloaded cases, blocked/dependent tasks, timed and all-day deadlines, review history and a private expense.
+- [ ] Add `frontend/playwright.config.ts`, a common fixture under `frontend/e2e/fixtures/`, and specs grouped by auth/routing, work/realtime, PWA, Overview and deployment. Use `QA_BASE_URL` for an owned disposable target, result-scoped fixtures, and separate browser contexts for roles. Assert API outcomes and visible results. Keep browser mocks separate from the real-API suite.
+- [ ] Capture Vite screenshots at desktop and 390px. Record browser version, seed, image/revision, throttle settings and p50/p95 cold/warm time to usable KPI values, initial API request count and network bytes. Use the same fixture and settings in T06. Run E01, E03, E04, E05, E06 and E07 as baseline cases.
+- [ ] Record commands, environment and evidence in this ledger before beginning T01.
+
+Current baseline commands from repo root
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run build
+npm --prefix frontend test
+# The Help checker uses TypeScript from the installed mobile dependencies.
+node scripts/help/check.mjs
+bash docs/qa/tools/start-isolated-qa.sh
+```
+
+The QA launcher defaults to `127.0.0.1:9080`, creates a new database and refuses the retained workspace on port 8080. Existing task refresh commands and `QA_BASE_URL` are in [TASK_REFRESH_REALTIME.md](../../qa/TASK_REFRESH_REALTIME.md).
+
+### T01 — Launch the existing React app in Next.js
+
+- [ ] Pin compatible Next.js, React and Bun versions in the web package. Commit `frontend/bun.lock`. Add `dev:next`, `build:next` and `start:next` alongside the existing Vite scripts. While both builders share `package.json`, update both lockfiles when dependencies change and verify `npm ci` and Bun frozen install in separate clean jobs or layers. Retain Vitest and its Vite support for existing imports such as the worker's `?raw`.
+- [ ] Move view modules and tests from `frontend/src/pages` to `src/views`. Repair imports and tools with hard-coded paths such as `scripts/package_release.py`. Verify Next discovers only the intended App Router routes.
+- [ ] Move global CSS, metadata, fonts and icons into the root layout. Replace Tailwind's Vite integration with PostCSS on the Next path. Set the Turbopack root and standalone tracing scope for `../shared`. Verify Radix overlays, local fonts and LiveKit styles against current screenshots.
+- [ ] Wrap the existing `Root` in a client entry using `next/dynamic` with `ssr: false`. Keep calendar URL capture before app requests and guard browser globals. Centralize `VITE_*` replacements, with same-origin API requests by default. Keep runtime-only origins and secrets out of public build variables.
+- [ ] Preserve demo stub substitution in the connected build. Scan both Next browser and server artifacts for fictional identities and sample data. Keep `build:demo`, `scripts/make-preview.mjs` and `frontend/scripts/verify-preview.mjs` working against the retained Vite output.
+- [ ] Start Next behind a local same-origin HTTP and upgrade proxy to the isolated Go API. Show the preview. Run C01–C03 and E01, E03, E04 and E05. Within `frontend/`, verify `bun install --frozen-lockfile`, `bun run build:next` and `bun run test`.
+
+### T02 — Move to real routes and preserve UI state
+
+- [ ] Add a typed internal destination map and `parseLegacyDestination(hash: string)` in `frontend/src/navigation/destinations.ts`. Normalize supported `#view` and `#/view` forms. Retain supported route parameters and validate IDs. Restrict destinations to internal routes and preserve existing unknown-route fallback.
+- [ ] Extract the shared member layout to `src/app/(workspace)/w/[companyId]/layout.tsx`. Keep Workspace, Query and call providers mounted across child routes in the same company. Treat the route company ID as the requested scope. Resolve it against Go before rendering data, and clear old scoped state when that ID or the signed-in user changes. Keep filters and fragment parameters from bypassing this check.
+- [ ] Add canonical screen URLs and direct record links. List navigation can open a scoped task drawer with Back/close support. A direct link or refresh shows the authorized detail using the same editor. Preserve contextual Help and update `scripts/help/check.mjs` when moving its navigation sources.
+- [ ] Keep old hashes working at `/`, including report snapshots, Finance, Connect notifications and tasks. Keep invitation, reset and guest secrets in the fragment through the compatibility bridge. Keep guest routes outside the member provider. Preserve calendar OAuth state, URL cleanup and intended destination. Update new link emitters after old links pass.
+- [ ] Move screen by screen without remounting an open editor during routine reads. Retain existing task retry keys, version conflicts, approvals and revocation. Keep Connect capability negotiation, v2 replay and fallback polling.
+- [ ] Run C03–C05 and local E01–E07 using the current Vite/Next fixtures. Exercise guest routes, OAuth handoff and call-host mounting with deterministic fixtures for E08/E09 here. Complete the real OAuth and media/provider cases on test HTTPS in T07 after T04 is available. Commit independently of the SSR work.
+
+### T03 — Upgrade the PWA worker
+
+- [ ] Add `frontend/public/offline.html` and a versioned cache. Allow only public static assets and the generic offline fallback. Keep private navigation HTML, Next RSC and prefetch responses, APIs and authorized files outside Cache Storage. Remove obsolete Workspace cache entries by prefix during activation and leave unrelated caches intact.
+- [ ] Keep root `/sw.js` and manifest identity, scope and start URL stable. Serve valid worker JavaScript with revalidation. Test the actual runtime file permissions, including the case that previously caused 403 from Go.
+- [ ] Preserve Web Push configuration, subscription, receipts, badges and click reauthorization. Support existing legacy click links and canonical links. Exercise permission denied, revoked access, background messages, calls and inbox notifications.
+- [ ] Release the worker upgrade with private SSR off on any site that has served Vite. Keep that origin on generic HTML during the pilot. Use a separate approved QA HTTPS origin that has never served the Vite worker for all private SSR tests, with its own Go origin/callback settings. Keep readiness and session flags scoped to that origin. Test a waiting worker and offline-then-return upgrade on the Vite-to-Next QA origin.
+- [ ] Run C06, E10 and E11. Record installed-device/provider results separately from browser worker simulation.
+
+### T04 — Add a reversible test deployment
+
+- [ ] Add `frontend/Dockerfile` with `output: 'standalone'`. Copy `public/` and `.next/static/` into the correct traced directory. Keep build caches, env and runtime files out of Docker context. Keep both services on private host ports and expose only the existing HTTPS proxy.
+- [ ] Add a test Compose overlay and Caddy route split. Forward `/api`, `/api/*` and Go-managed association paths under `/.well-known` to Go with original Host/Origin and upgrade support. Send web pages and `/_next/*` to Next. Test streaming, CSP, files, media, and upstream header handling through HTTPS.
+- [ ] Add web readiness and release revision probes to `scripts/deploy.sh`. Check route and asset, worker MIME/readability, API health and actual web/API revisions. Use one immutable web artifact for all replicas of a release and a deployment identifier tied to that artifact. Retain prior hashed assets through the rollout window so existing tabs and lazy imports can finish. Keep the corrected worker and offline assets available during Vite switchback. Keep existing database migration and backup handling for schema releases.
+- [ ] Add CI checks for Bun frozen install, production Next build/type check, demo exclusion, Vitest and isolated Playwright. Keep Go SQLite/PostgreSQL and Expo jobs. Update QA/demo launchers, Help sources, release packaging, and CI references that assume `dist/index.html` or Vite build flags.
+- [ ] Push the locally reviewed build to `test` and exercise the authorized test origin with SSR off. Require C01, C02, C07, E10 and E12 for routing/readiness acceptance. Start E11, E13 and E18 on built images when the test providers and devices are available. Record missing capabilities as release blockers for T07.
+
+### T05 — Make the web session available to request-time pages
+
+- [ ] Keep `schach_session; Path=/api` as default. On the isolated SSR pilot origin, issue the Go session as a distinct `schach_page_session; Path=/` web cookie after successful login. Go prefers this cookie when present and only uses the legacy name when the page cookie is absent. An invalid page cookie must not silently fall back to another identity. Existing API-only sessions can use CSR until clean sign-in. Preserve lifetime, HttpOnly, Secure on HTTPS and SameSite settings. Login expires the other web cookie and logout revokes the active session and clears both. Test the original mobile bearer flow. For pilot rollback disable SSR first and keep the Go cookie reader through the web rollback.
+- [ ] Add a server-only session/read helper. Forward the approved page-session cookie to the fixed internal Go origin and preserve the web client identification where required. Call `/api/auth/session` and the precise authorized tenant read using uncached fetches. Return distinct allowed, unauthenticated, forbidden and temporary outage results. Go verifies the role and access for the requested data. Keep cookies, raw session state and server origins out of serialized props and test artifacts.
+- [ ] Verify logout, password-change requirements, MFA, expiry, tenant switch, auth recovery and rollback under both cookie policies. Run C08 and E14. Keep the SSR setting disabled by default.
+
+### T06 — Pilot authenticated Overview SSR
+
+- [ ] Measure the current chain and projection separately. `/bootstrap` supplies authorization metadata, `/tasks` and finance supply data used by `makeOverview`, and `/planning/overview` adds timing, decisions, goals and capacity. Include history gaps and the existing bounded projection behavior when measuring.
+- [ ] Add `GET /api/companies/{cid}/planning/overview-summary` for compact authorized inputs. Use the same access transaction and task, goal, planning and finance rules as current reads. Select only fields the summary needs and preserve correctness beyond page one. Return explicit partial/unavailable information if bounded computation cannot complete.
+- [ ] Compute headline cards and secondary metrics with the same shared planning logic, using one company-timezone calculation point. Define a serializable summary shape with metric IDs, labels, values, periods and generation time. Verify exact role parity. Reserve task text, detailed rows and sensitive source records for authorized client detail reads.
+- [ ] Enable dynamic SSR only on the isolated pilot origin for eligible sessions. Render the compact summary with separate loading/error boundaries for slower sections. Seed only matching queries. Disable private route prefetch in the pilot. Treat initial SSR props as provisional when the user/company/access basis changes. Cancel old reads, clear scoped UI and client state, and revalidate on session changes and history restoration. Check actual private, uncached HTML and RSC headers through the proxy. In-memory routing and browser history are part of the isolation test.
+- [ ] Run C09–C11 and E14–E17 with the flag enabled and off. Compare Vite CSR, Next CSR and Next SSR on the 200-person fixture. Record first usable KPI time, bytes, browser and Go request counts, backend p95 and errors. Require a measured first-render gain with stable access, request volume and error behavior to ship SSR. Leave CSR as the fallback.
+- [ ] Record the SSR choice and commit the pilot separately. Enabling private HTML on the existing PWA origin requires a follow-up review of safe rollout to dormant installs and rollback. A cookie, deployment date or successful install in one tab is insufficient to establish worker safety for every returning client. Consider additional routes only after measuring the pilot.
+
+### T07 — Verify the rollout and rehearse reversal
+
+- [ ] Run the component and E2E matrices against the actual test images. Complete provider parts of E08, E09, E11, E13 and E18 here. Cover keyboard navigation, narrow layout and 200% text. Record browser, installed PWA, physical devices and outstanding provider cases separately.
+- [ ] Fail web readiness in isolated QA while Go health stays green. On the CSR test origin, restore the prior Vite UI and proxy route without changing retained QA data or bringing back the old navigation-caching worker. Smoke canonical deep links on switchback, including translation to supported legacy routes. Confirm warm sessions, installed PWA state, old-tab asset loading, task writes and realtime. Switch back to Next and repeat. On the pilot origin rehearse disabling SSR before a runtime rollback.
+- [ ] Record image digests, flags, test CI link, measured SSR decision and rollback evidence. Keep Vite fallback until the verified web release and reversal are reviewed. Keep the demo build working until its replacement is verified.
+
+### T08 — Qualify Bun as the production JS runtime
+
+- [ ] Build and run the same locked Next web app under Bun in the target Linux image. Use `bun --bun` where the CLI would otherwise invoke Node or explicitly run the standalone entry with Bun. Verify the actual runtime, install scripts, native dependencies and architecture.
+- [ ] Compare startup time, memory, cold/warm latency, private SSR, streamed responses, static assets, worker delivery and clean shutdown with the Node image. Run C07, C11, E11–E13 and E16–E20.
+- [ ] Switch the deployed runtime only after equivalent compatibility. Record the Bun version, image digest, results and switchback image.
+
+## Test execution and evidence
+
+Record each case below as **Pending**, **Pass**, **Fail** or **Blocked**. E2E cases have separate local and test HTTPS results. Record device/provider evidence with the case ID and update the progress ledger. Run focused tests first for the affected area, then the matching CI jobs.
+
+- **Browser and DOM** — From `frontend/`, run `bun run test` and select focused files with `bun run test -- src/sw.test.ts src/registerServiceWorker.test.ts src/store.revocation.test.tsx`.
+- **Go and shared behavior** — From `backend/` on Linux with CGO, run `go test ./platform -run 'TestOverviewProjection|TestOverviewQueueClock|TestAuthenticationRecoversAfterTemporaryDatabaseFailure|TestRealInvalidSessionsStillRequireSignIn' -count=1`. Run new summary and auth cases on both database engines when those changes land.
+- **Artifact acceptance** — Test the production build and the image routed through HTTPS. Verify the expected release revision and exercise real API session, attachment and realtime flows.
+
+## Component, integration and artifact test cases
+
+| ID | Task | Input and expected result | Current or planned coverage | Status |
+|---|---|---|---|---|
+| C01 | T01, T04 | Frozen install, Vite fallback and Next production builds complete. No demo identities/data in connected client or server output. Browser demo still opens. | Web CI, `verify-preview.mjs`, Next artifact scan | Pass (local) |
+| C02 | T01, T04 | Linux standalone loads shared modules, fonts, icons, CSS and worker. Next route list contains intended pages only. | Next route manifest and built-image smoke | Pass (local) |
+| C03 | T01, T02 | Parse slash and non-slash fragments, allowed parameters, unknown routes and malformed IDs. Guest boot calls no member bootstrap. | `Root.test.tsx`, new `destinations.test.ts` | Pass (local) |
+| C04 | T02 | Routine refetch retains focused input, text selection, draft and retry key. New version shows conflict. Confirmed loss clears protected content. | `store.details.test.tsx`, `store.revocation.test.tsx`, `scripts/qa-task-refresh.cjs` | Pending |
+| C05 | T02 | Tenant switch and access changes invalidate scoped queries. Late reply is ignored. Eligible tab keeps one socket through navigation, excluded cohort falls back. | `store.scopes.test.tsx`, `incomingCall.app.test.tsx`, `communication/realtime.test.ts` | Pending |
+| C06 | T03 | Old cache removal, static asset fetch, and offline fallback work. Successful private navigation and RSC fetches create zero cache entries. Push IDs, badge, receipts and click routes are preserved. | Expand `sw.test.ts`, `registerServiceWorker.test.ts` | Pass (local) |
+| C07 | T04, T08 | Valid asset/worker types, readable file modes, correct release headers, Go association paths, API cookie/WS upgrade and binary downloads through the target image. | Compose smoke and Go association tests | Pending |
+| C08 | T05 | Cookie defaults, distinct pilot cookie, both cookies with conflicting actors, invalid pilot cookie without legacy fallback, cleanup, expiry, invalid session vs transient DB error, password change, MFA, native bearer and downgrade. | Go auth/mobile tests, `session_availability_test.go`, `login.mfa.test.tsx` | Pass (local) |
+| C09 | T06 | Same-day inputs produce matching role metrics, including timed deadlines, history gaps, blocked dependencies, capacity, 30-day window, zero values and records past page one. | `RoleOverview.test.ts`, `planning_overview_test.go`, summary parity tests on SQLite/PostgreSQL | Pass (local) |
+| C10 | T06 | Founder, CEO and head get their authorized summaries, member goes to My Work, outsider and revoked actor get no private response. Private detail rows do not serialize in summary. | Go read-transaction tests and Next integration | Pass (local) |
+| C11 | T06, T08 | Two concurrent tenants sharing a route path get distinct private payloads. Denial, expiry and temporary outage are distinct. Old worker gets a generic page. | Production-build integration, E14, E16 and E17 | Pending |
+
+## End-to-end acceptance matrix
+
+Run locally against the production build, then repeat release cases on the owned test HTTPS origin. Use Chromium desktop and 390px viewport for the fast suite, with Firefox and WebKit coverage for routing, session, forms and keyboard. Verify installed PWA push and real media on supported devices with test provider configuration. A mocked push or WebSocket test records fixture coverage only.
+
+After T00 adds the runner, use `bunx playwright install` from `frontend/` and run `QA_BASE_URL=<isolated-origin> bunx playwright test`. Use `--grep E03` to select a case. Wait on an observed API response, socket state or accessible UI result. Use normal browser interactions and real Go writes for the parity suite. Retain failure traces and screenshots with fictional data, excluding session state and credentials.
+
+| ID | Scenario and actions | Expected result | Local | Test HTTPS |
+|---|---|---|---|---|
+| E01 | Log in as founder, CEO, head and member in separate contexts. Reload, sign out, and repeat enabled MFA and password-change flows. | Correct role screen, member redirected to My Work, valid reload, no private data after sign-out. | Pending | Pending |
+| E02 | Open old Overview, task, Connect, Inbox, report, Finance, reset and invite links. Start a multi-tenant user in company B before opening a company A link. Refresh canonical URLs and navigate Back/Forward. Try expired, malformed and denied links. | Exact permitted destination under the correct company, or explicit denial if the company is inaccessible. Normal history. Secrets in fragments stay out of server requests and proxy logs. | Pending | Pending |
+| E03 | Create tasks from Calendar, My Work and All Tasks. Type through routine refresh and simultaneous profile edit. In disposable QA interrupt one save response, then retry. Change an existing task version and revoke access during an edit. | Same title, selection and focus during refresh. A retry creates one task. Conflict handling stays intact. Revocation clears the protected draft. | Pending | Pending |
+| E04 | Search Department and Accountable owner at desktop and phone widths. Pick a Sales owner, change to Engineering, add cross-department collaborator, dependency, recurrence and estimate. Save with independent approval unchecked. | Department auto-fills, department filters owners, collaborator can cross departments, and all values round-trip correctly. Workload reflects planned time. | Pass (local focused) | Pending |
+| E05 | Load the 200-person capacity list in 25-person batches. Find the last-page employee via search. Combine department and utilization filters and inspect a weekly cell. | No duplicates or missing authorized people. Search covers all authorized rows. Cell details match hours. Empty and reset states work. | Pass (local focused) | Pending |
+| E06 | Two contexts watch the same company. Create and update a task, reconnect and repeat. Test eligible and excluded realtime cohorts. | Other client refreshes automatically. Eligible client reuses one scoped socket across navigation. Excluded client falls back. No cross-company update. | Pending | Pending |
+| E07 | Schedule a recurring meeting, RSVP as another user, edit one occurrence, inspect the calendar, submit a request and act from Inbox. | Expected dates and roles, stable count and status updates, and valid source links after reload. | Pending | Pending |
+| E08 | Enter guest and external channel with no member session. Complete calendar OAuth through the test provider and exercise cancelled return. | Guest paths never bootstrap member state. URL tokens clear after capture. OAuth state is bound to the initiating tab and company and sanitized in callback logs. | Pending | Pending |
+| E09 | While ringing or in an active call, navigate between Overview, Tasks and Connect, use Back to dismiss a task drawer, then switch tenant or lose access. | Ordinary navigation keeps the call host alive. Scope switch or revocation cleans up the affected subscriptions and call state. | Pending | Pending |
+| E10 | Install Vite PWA, populate legacy cache, switch to Next on the same origin, restart and go offline. Test waiting worker, reactivation and switching accounts. | One app identity. New worker removes obsolete app cache, serves readable offline page and does not store private HTML or route payloads. Unknown readiness goes to CSR. | Pass (local focused) | Pending |
+| E11 | With configured test push, close the installed app. Send a message mention, call invitation and inbox alert. Click each, then repeat with target access revoked or notifications disabled. | Provider delivery observed for enabled cases, correct permitted click target and receipts where applicable. Access denial preserves privacy. | Pending | Pending |
+| E12 | Check deployed release markers, web and API health, manifest, worker, Next assets, private download, and association endpoints. Stop web while Go stays healthy in QA. | Correct revision/type/status, readable worker and expected proxy routes. Web outage fails release readiness. | Pending | Pending |
+| E13 | Use test LiveKit and media config. Ring, join, check both directions of audio/video, reconnect, hang up, upload and download through HTTPS. | Call and file flows work through the real proxy. If provider is unavailable, mark the positive case blocked and test the unavailable UI separately. | Pending | Pending |
+| E14 | Try legacy API-only session, fresh staged login, conflicting old/new cookies, expiry, revocation, Go outage and recovery. Use the original mobile app with bearer auth in parallel. | API-only session continues via CSR. Staged session uses the same identity in browser API and SSR. Invalid page cookie cannot fall back to the other identity. Logout clears both names and paths. Retry and native contract hold. | Pending | Pending |
+| E15 | Apply fixed fixture to all four roles. Open and filter every Overview metric and follow a task row. Update the record from another context. | Expected headline KPIs and 15 founder secondary metrics. Three groups remain readable at 390px. Role counts agree with permitted data and refresh correctly. | Pass (local focused) | Pending |
+| E16 | On eligible SSR browser delay a secondary section and compare initial response, hydration and timing to Vite and Next CSR. | Headline values in initial authorized HTML. Optional section streams or retries independently. No hydration errors or initial block on complete task/finance reads. | Pass (local focused) | Pending |
+| E17 | Load the same workspace URL as an authorized actor and an outsider in different contexts, then load a second tenant. Switch tenant and revoke a role during requests. Inspect HTML, RSC, history and Cache Storage. Test an old Vite worker on the CSR origin while the separate SSR pilot is enabled. | No other tenant's sentinels or unauthorized fields appear. Late replies and Back cannot restore revoked content. Old worker receives only generic HTML on its own origin. | Pass (local focused) | Pending |
+| E18 | Run existing Expo Android/iOS client against the test reverse proxy. Sign in, load data, create a task, refresh and open supported app links. | Native API and app association contract holds. Record provider and device-dependent cases separately. | Pending | Pending |
+| E19 | Use keyboard, 390px layout and 200% text on sign-in, Overview, filters, editor, workflow approvals, downloads and Help. | No clipped controls, correct focus after open/close, readable and operable forms and scoped results. | Pending | Pending |
+| E20 | Switch Next back to Vite on the CSR origin. Keep a pre-deploy tab open and open a lazy-loaded view. Test a canonical task deep link and installed PWA. On the pilot origin disable SSR before switching between Node and Bun or rolling back. | Previous working UI and retained assets load, deep links remain usable, corrected worker stays active, and live data and session behavior survive. | Pending | Pending |
+
+## Local implementation evidence
+
+- **Initial preview** ? HTTP port 18120 routes Next and Go through Caddy. The seeded preview has 200 active employees in its primary company. Sign in using the fictional accounts in the repository README.
+- **Worker upgrade** ? On isolated HTTP port 18121, Edge first ran the actual Vite worker, then switched the proxy to Next on the same origin, updated to the replacement worker, and showed the generic fallback when offline. The automated cache test separately confirms legacy cache cleanup and unrelated-cache retention.
+- **Outage rehearsal** ? On port 18122 with Next intentionally unavailable, Go health returned 200, web readiness returned 502, the Vite fallback served HTML and the corrected worker served JavaScript.
+- **SSR controls** ? The legacy origin remains CSR. Pilot port 18128 is separate, with its own disposable Go instance and page-session setting. Initial request-time HTML, duplicate session cookies, logout, an outsider request, and metric parity were checked locally.
+- **Review changes** ? Count duplicate credentials from the original cookie header. Check actual Go and web build revisions and asset content types. Retain public chunks and recovery files through web replacement. Measure the streamed and hydrated KPI views separately.
+- **Runtime choice** ? Use Bun 1.3.11 for frozen dependency installation. The optional Linux server uses Bun 1.3.14 after the older runtime returned HTTP 500 for page rendering. Keep Node as the default until the hosted qualification is complete.
+
+For an authorized isolated Docker test environment, build both images from the same revision and supply a dedicated test env file from outside the repository.
+
+```bash
+export WORKSPACE_WEB_REVISION="$(git rev-parse HEAD)"
+docker compose --env-file /path/to/qa.env -p schach-next-qa -f compose.yaml -f deploy/compose.next-qa.yaml up -d --build
+bash scripts/smoke-next-web.sh http://127.0.0.1:18120 "$WORKSPACE_WEB_REVISION"
+```
+
+The env file needs the owning fixture's Go backend variables and correct external test origin. Use a separate Compose project, a fresh hostname and explicit `WORKSPACE_PAGE_SESSIONS=true` plus `WORKSPACE_SSR_PILOT_ORIGIN` for the pilot. Keep the flag off on the origin that served Vite. The gateway can be recreated with `WORKSPACE_PAGE_UPSTREAM=app:8080` to serve the Vite UI with the corrected worker. Keep the asset volume across rollout and rollback.
+
+### Local KPI timing and regressions
+
+These are illustrative Edge samples on the seeded 200-person environments at 40 ms latency and 10 Mbps. The Next samples used three cold/warm pairs. Vite used five. The earlier Vite figure uses the representative API image and timings can vary with fixture edits and host load. CSR timings wait for the hydrated Overview; SSR timings stop at the first rendered headline values.
+
+| Runtime and view | Desktop cold p50 / p95 | 390px cold p50 / p95 |
+|---|---:|---:|
+| Vite hydrated baseline | 4719 / 6267 ms | 4406 / 4767 ms |
+| Next hydrated CSR | 3975 / 4078 ms | 3569 / 3707 ms |
+| Next with Node, first streamed KPI | 1002 / 1065 ms | 1025 / 1037 ms |
+| Next with Bun 1.3.14, first streamed KPI | 1271 / 1324 ms | 1058 / 1061 ms |
+
+Both Linux runtimes passed nine browser cases on the same seeded Go fixture, including scoped SSR, role calculation parity and offline behavior. The compact API and session suites passed five Go tests per database engine. Browser timing does not count internal Next-to-Go requests. The pilot did not establish production latency or load.
+
+The focused original UI suite passed 11 tests. A fallback navigation regression after company creation reproduced on the migrated tree and passed after the fix. The earlier full migrated run also reported a CallRecording failure, which passed 18/18 on independent reruns in both checkouts. Full-suite confirmation belongs to the final CI revision.
+
+## Completion checklist
+
+- [ ] Local preview and baseline comparison evidence recorded. All implementation subtasks show verified status or an explicit blocker.
+- [ ] Test CI revision matches the running Next web and Go API images. Browser and native API checks include real test HTTPS delivery.
+- [ ] Old links, installed PWA upgrades, worker safety, calls and notifications verified at their appropriate device/provider level.
+- [ ] Overview SSR decision and measured performance recorded. The origin that served the Vite worker retains generic HTML, and API-only sessions retain CSR.
+- [ ] Vite rollback and, when attempted, Bun runtime switchback rehearsed with the same test database and scoped records.
+
+## References
+
+- [Isolated Workspace QA](../../qa/TEST_ENVIRONMENT.md), [fault injection cases](../../qa/FAULT_INJECTION.md), and [server deployment](../../deploy/SERVER_DEPLOYMENT.md)
+- [Next.js Vite migration](https://nextjs.org/docs/app/guides/migrating/from-vite), [self-hosting](https://nextjs.org/docs/app/guides/self-hosting), [PWA](https://nextjs.org/docs/app/guides/progressive-web-apps) and [authentication](https://nextjs.org/docs/app/guides/authentication)
+- [Bun with Next.js](https://bun.com/guides/ecosystem/nextjs)

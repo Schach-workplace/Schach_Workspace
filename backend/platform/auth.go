@@ -21,6 +21,7 @@ import (
 )
 
 const cookieName = "schach_session"
+const pageCookieName = "schach_page_session"
 const passwordIterations = 600000
 
 // phoneSessionLifetime is how long the phone app stays signed in (BE-AUTH-01).
@@ -261,7 +262,16 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	s.loginPairs.reset(key)
 	s.loginAddresses.refund(address)
 	s.mfaFailures.reset(u.ID)
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/api", HttpOnly: true, Secure: s.opts.SecureCookies, SameSite: http.SameSiteLaxMode, Expires: expires, MaxAge: int(lifetime / time.Second)})
+	name, path := cookieName, "/api"
+	if s.opts.PageSessions && r.Pattern == "POST /api/auth/login" {
+		name, path = pageCookieName, "/"
+	}
+	http.SetCookie(w, &http.Cookie{Name: name, Value: token, Path: path, HttpOnly: true, Secure: s.opts.SecureCookies, SameSite: http.SameSiteLaxMode, Expires: expires, MaxAge: int(lifetime / time.Second)})
+	if name == pageCookieName {
+		s.clearWebSessionCookie(w, cookieName, "/api")
+	} else if _, err := r.Cookie(pageCookieName); err == nil && r.Pattern == "POST /api/auth/login" {
+		s.clearWebSessionCookie(w, pageCookieName, "/")
+	}
 	session, err := s.sessionFor(s.db, u)
 	if err != nil {
 		return err
@@ -320,8 +330,12 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/api", HttpOnly: true, Secure: s.opts.SecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: -1, Expires: time.Unix(1, 0)})
+	s.clearWebSessionCookie(w, cookieName, "/api")
+	s.clearWebSessionCookie(w, pageCookieName, "/")
 	return ok(w, "")
+}
+func (s *Server) clearWebSessionCookie(w http.ResponseWriter, name, path string) {
+	http.SetCookie(w, &http.Cookie{Name: name, Path: path, HttpOnly: true, Secure: s.opts.SecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: -1, Expires: time.Unix(1, 0)})
 }
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	u, token, e := s.authenticate(r)

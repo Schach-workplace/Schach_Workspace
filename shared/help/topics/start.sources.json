@@ -31,7 +31,7 @@
     "app": ["mobile/src/features/home/HomeScreen.tsx", "mobile/src/features/home/HomeHero.tsx", "mobile/src/features/home/HomeShortcuts.tsx", "mobile/src/features/home/NeedsYouNow.tsx", "mobile/src/features/home/YourDay.tsx"]
   },
   "read-the-overview": {
-    "web": ["frontend/src/pages/Overview.tsx"],
+    "web": ["frontend/src/views/Overview.tsx"],
     "app": ["mobile/src/features/overview/OverviewScreen.tsx"]
   },
   "search-everything": {

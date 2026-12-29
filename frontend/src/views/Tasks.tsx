@@ -177,6 +177,7 @@ export function TaskTable({
 }
 
 import RoleOverview from '../components/RoleOverview';
+import { useNavigateWorkspaceHash } from '../components/DialogHistory';
 export default function TasksPage({
   filters,
   setFilters,
@@ -189,6 +190,7 @@ export default function TasksPage({
   mine?: boolean;
 }) {
   const store = useWorkspace();
+  const navigate = useNavigateWorkspaceHash();
   const business = useBusinessAttempt<{ rows: CreateTaskInput[] }>('task-import');
   const data = store.data!;
   const [layout, setLayout] = useState('list');
@@ -252,7 +254,7 @@ export default function TasksPage({
   return (
     <div className="page-content">
       {mine && data.me.role === 'member' && (
-        <RoleOverview key={scope} data={data} onTask={onTask} onNavigate={view=>{window.location.hash=view}}/>
+        <RoleOverview key={scope} data={data} onTask={onTask} onNavigate={navigate}/>
       )}
       {mine && data.me.role !== 'member' && (
         <div className="my-work-summary">

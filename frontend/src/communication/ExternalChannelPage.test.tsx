@@ -86,6 +86,13 @@ describe('external channel page', () => {
     expect(count('/external/session')).toBe(0);
   });
 
+  it('opens and clears the invitation from the legacy fragment without a slash', async () => {
+    open(`#external?invite=${token}`);
+    await screen.findByRole('button', { name: /Accept and open/ });
+    expect(window.location.hash).toBe('#/external');
+    expect(calls.find((call) => call.path === '/external/invitation')?.body).toEqual({ token });
+  });
+
   it('keeps the notice open when this browser already has a channel', async () => {
     answers['POST /external/accept'] = refused(409, 'external_session_active', 'Leave it first.');
     open(`#/external?invite=${token}`);

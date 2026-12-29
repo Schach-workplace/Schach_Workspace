@@ -1,3 +1,4 @@
+import { workspaceRouteHash, replaceWorkspaceHash, subscribeWorkspaceLocation } from '../navigation/location';
 // Connect 2.0 T020.02: the invitee's pending room invitations, and an
 // invitation link opened in this browser (#connect?company=..&roomInvite=..).
 // The token is read from the fragment once, removed from the address bar and
@@ -49,11 +50,15 @@ export default function RoomInvitations({
   }, [companyId, userId]);
 
   useEffect(() => {
-    const parsed = parseRoomInvitation(window.location.hash);
-    if (!parsed || (parsed.companyId && parsed.companyId !== companyId)) return;
-    setLinkToken(parsed.token);
-    // Keep the token out of history and later copies of the address.
-    window.history.replaceState(null, '', window.location.pathname + window.location.search + '#connect');
+    const capture = () => {
+      const parsed = parseRoomInvitation(workspaceRouteHash());
+      if (!parsed || (parsed.companyId && parsed.companyId !== companyId)) return;
+      setLinkToken(parsed.token);
+      // Keep the token out of history and later copies of the address.
+      replaceWorkspaceHash('connect');
+    };
+    capture();
+    return subscribeWorkspaceLocation(capture);
   }, [companyId]);
 
   const respond = async (body: Record<string, string>, path: string, accept: boolean, id?: string) => {

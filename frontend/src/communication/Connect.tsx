@@ -1,3 +1,5 @@
+import { workspaceRouteHash, replaceWorkspaceHash, subscribeWorkspaceLocation } from '../navigation/location';
+import { webEnv } from '@/webEnv';
 import AutomatedBadge from './AutomatedBadge';
 import { automatedLabel } from '../../../shared/communication/attribution';
 import { FieldGroup } from '@/components/ui/field';
@@ -208,11 +210,10 @@ export default function Connect({
   const readiness = useCommunicationReadiness(workspace.mode === 'api' ? workspace.companyId : '');
   const [target, setTarget] = useState<{ conversationId: string; messageId: string } | null>(null);
   const navigateHash = useNavigateWorkspaceHash();
-  const [hash, setHash] = useState(() => window.location.hash);
+  const [hash, setHash] = useState(() => workspaceRouteHash());
   useEffect(() => {
-    const read = () => setHash(window.location.hash);
-    window.addEventListener('hashchange', read);
-    return () => window.removeEventListener('hashchange', read);
+    const read = () => setHash(workspaceRouteHash());
+    return subscribeWorkspaceLocation(read);
   }, []);
   const knowledge = parseKnowledgeLink(window.location.origin + '/' + hash.replace(/^#\//, '#'), window.location.origin);
   const boardRoute = workspace.mode === 'api' && (knowledge?.kind === 'board' || knowledge?.kind === 'export') ? knowledge : null;
@@ -220,17 +221,17 @@ export default function Connect({
     const url = knowledgeLink(window.location.origin, workspace.companyId, { kind: 'board', ...link });
     if (url) navigateHash(new URL(url).hash);
   };
-  const navigationApplied = useRef(false);
+  const navigationApplied = useRef('');
   useEffect(() => {
-    if (navigationApplied.current || workspace.mode !== 'api') return;
+    if (navigationApplied.current === hash || workspace.mode !== 'api') return;
+    navigationApplied.current = hash;
     const params = new URLSearchParams(hash.split('?')[1] ?? '');
     if (params.has('board')) return;
     const conversation = params.get('conversation');
     if (conversation) {
-      navigationApplied.current = true;
       chat.select(conversation);
-      const message = params.get('message');
-      if (message) setTarget({ conversationId: conversation, messageId: message });
+      const messageId = params.get('message');
+      setTarget(messageId ? { conversationId: conversation, messageId } : null);
     }
   }, [workspace.companyId, workspace.mode, chat, hash]);
   const userId = workspace.session?.user.id ?? '';
@@ -272,7 +273,7 @@ export default function Connect({
   useEffect(() => {
     if (workspace.mode !== 'api') return;
     const apply = () => {
-      const params = new URLSearchParams(window.location.hash.split('?')[1] ?? '');
+      const params = new URLSearchParams(workspaceRouteHash().split('?')[1] ?? '');
       const eventId = params.get('notification');
       if (!eventId) return;
       const company = params.get('company') || workspace.companyId;
@@ -282,20 +283,18 @@ export default function Connect({
             setNotificationNotice('This notification is no longer available.');
           });
         } else {
-          window.history.replaceState(null, '', '#connect');
+          replaceWorkspaceHash('connect');
           setNotificationNotice('This notification is no longer available.');
         }
         return;
       }
       if (notificationLink.current === company + ':' + eventId) return;
       notificationLink.current = company + ':' + eventId;
-      window.history.replaceState(null, '', '#connect');
-      navigationApplied.current = true;
+      replaceWorkspaceHash('connect');
       void openNotification(company, eventId);
     };
     apply();
-    window.addEventListener('hashchange', apply);
-    return () => window.removeEventListener('hashchange', apply);
+    return subscribeWorkspaceLocation(apply);
   }, [workspace.companyId, workspace.mode, workspace.session, workspace.switchCompany, openNotification]);
   if (boardRoute) {
     const authorizedCompany = !boardRoute.companyId || boardRoute.companyId === workspace.companyId;
@@ -481,7 +480,7 @@ function ConnectView({
   const targetRequest = useRef(0);
   const pendingSource = useRef('');
   const draftScope = {
-    serverOrigin: import.meta.env.VITE_API_URL || window.location.origin,
+    serverOrigin: webEnv.VITE_API_URL || window.location.origin,
     companyId: workspace.companyId,
     userId: data.me.id,
     conversationId: chat.selected,
@@ -1021,7 +1020,7 @@ function ConnectView({
     picturedMessage.conversationId === chat.selected &&
     picturedMessage.images?.find((image) => image.id === picture?.imageId);
   const mediaURL = (id: string, action: 'preview' | 'download') =>
-    `${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api${chatMediaPath(workspace.companyId, chat.selected, id, action)}`;
+    `${(webEnv.VITE_API_URL ?? '').replace(/\/$/, '')}/api${chatMediaPath(workspace.companyId, chat.selected, id, action)}`;
   const playingRecording = useRef<HTMLMediaElement>(null);
   const attachments = (message: Message) =>
     !message.removed &&

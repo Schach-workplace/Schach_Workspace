@@ -30,7 +30,8 @@ import Root from './Root';
 
 afterEach(() => {
   cleanup();
-  window.location.hash = '';
+  delete document.documentElement.dataset.workspaceRouter;
+  window.history.replaceState(null, '', '/');
 });
 
 describe('Root', () => {
@@ -73,5 +74,13 @@ describe('Root', () => {
     expect(screen.queryByText('workspace app')).toBeNull();
     expect(screen.queryByText('guest meeting page')).toBeNull();
     expect(loaded.external).toBe(1);
+  });
+
+  it('opens a canonical guest route without mounting the workspace', async () => {
+    document.documentElement.dataset.workspaceRouter = 'path';
+    window.history.replaceState(null, '', '/meet');
+    render(<Root />);
+    expect(await screen.findByText('guest meeting page')).toBeTruthy();
+    expect(screen.queryByText('workspace app')).toBeNull();
   });
 });
