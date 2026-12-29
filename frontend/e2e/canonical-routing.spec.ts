@@ -110,3 +110,20 @@ test('E02 keeps the workspace shell mounted across scoped menu navigation and Ba
   expect(await original!.evaluate((node) => node.isConnected)).toBe(true);
   expect(pageRequests).toEqual([]);
 });
+
+test('E02 legacy work links resolve to the correct company and view', async ({ page }) => {
+  test.skip(process.env.QA_CANONICAL_PATHS !== '1', 'Requires the Next legacy URL bridge.');
+  await signIn(page.request, 'founder');
+  for (const [legacy, view, label] of [
+    ['overview', 'overview', 'Overview'],
+    ['/connect', 'connect', 'Connect'],
+    ['inbox', 'inbox', 'Inbox'],
+    ['report', 'reports', 'Reports'],
+    ['finance', 'finance', 'Finance'],
+  ] as const) {
+    await page.goto('/#' + legacy + '?company=c-schach');
+    await expect(page).toHaveURL(new RegExp('/w/c-schach/' + view + '$'));
+    const nav = page.getByRole('navigation', { name: 'Main navigation' });
+    await expect(nav.locator(`button[title="${label}"]`)).toHaveAttribute('aria-current', 'page');
+  }
+});

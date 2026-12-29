@@ -7,10 +7,10 @@ const url = '/w/c-schach/overview';
 test.describe('Isolated authenticated Overview pilot', () => {
   test.skip(process.env.QA_SSR_PILOT !== '1', 'Requires the fresh SSR pilot origin and page-session API.');
 
-  test('E14 E16 SSR sends a small founder summary to a page-authenticated request', async ({ request }) => {
+  test('E14 E16 SSR sends a small founder summary to a page-authenticated request', async ({ request, baseURL }) => {
     await signIn(request, 'founder');
     const session = (await request.storageState()).cookies.find(cookie => cookie.name === 'schach_page_session');
-    expect(session).toMatchObject({ path: '/', httpOnly: true });
+    expect(session).toMatchObject({ path: '/', httpOnly: true, secure: baseURL!.startsWith('https:') });
     const response = await request.get(url);
     expect(response.status()).toBe(200);
     expect(response.headers()['cache-control']).toContain('no-store');
@@ -36,6 +36,68 @@ test.describe('Isolated authenticated Overview pilot', () => {
     expect(await (await request.get(url)).text()).not.toContain('data-overview-snapshot');
   });
 
+  test('E14 legacy cookies retain CSR and cannot override the page identity', async ({
+    playwright, browser, baseURL, ignoreHTTPSErrors,
+  }) => {
+    const founder = await playwright.request.newContext({ baseURL, ignoreHTTPSErrors });
+    const member = await playwright.request.newContext({ baseURL, ignoreHTTPSErrors });
+    try {
+      await signIn(founder, 'founder');
+      await signIn(member, 'member');
+      const pageToken = (await founder.storageState()).cookies.find(c => c.name === 'schach_page_session');
+      const memberToken = (await member.storageState()).cookies.find(c => c.name === 'schach_page_session');
+      expect(pageToken).toBeDefined();
+      expect(memberToken).toBeDefined();
+      const legacy = 'schach_session=' + memberToken!.value;
+      const page = 'schach_page_session=' + pageToken!.value;
+      const authSession = '/api/auth/session';
+
+      const legacyApi = await founder.get(authSession, { headers: { Cookie: legacy } });
+      expect(legacyApi.status()).toBe(200);
+      expect((await legacyApi.json()).user.id).toBe('u-member');
+      const legacyPage = await founder.get(url, { headers: { Cookie: legacy } });
+      expect(legacyPage.status()).toBe(200);
+      const html = await legacyPage.text();
+      expect(html).toContain('Workspace');
+      expect(html).not.toContain('data-overview-snapshot');
+      const legacyBrowser = await browser.newContext({
+        baseURL, ignoreHTTPSErrors,
+        storageState: { cookies: [{ ...memberToken!, name: 'schach_session', path: '/api' }], origins: [] },
+      });
+      try {
+        const tab = await legacyBrowser.newPage();
+        await tab.goto(url);
+        await expect(tab.getByRole('heading', { name: 'My work', exact: true }).first()).toBeVisible();
+      } finally {
+        await legacyBrowser.close();
+      }
+
+      const bothApi = await founder.get(authSession, { headers: { Cookie: legacy + '; ' + page } });
+      expect(bothApi.status()).toBe(200);
+      expect((await bothApi.json()).user.id).toBe('u-founder');
+
+      const invalid = legacy + '; schach_page_session=' + '0'.repeat(64);
+      expect((await founder.get(authSession, { headers: { Cookie: invalid } })).status()).toBe(401);
+      const invalidPage = await founder.get(url, { headers: { Cookie: invalid } });
+      expect(invalidPage.status()).toBe(200);
+      const invalidHtml = await invalidPage.text();
+      expect(invalidHtml).toContain('Workspace');
+      expect(invalidHtml).not.toContain('data-overview-snapshot');
+
+      const logout = await founder.post('/api/auth/logout');
+      const cleared = logout.headersArray()
+        .filter(header => header.name.toLowerCase() === 'set-cookie')
+        .map(header => header.value);
+      expect(logout.status()).toBe(200);
+      expect(cleared).toEqual(expect.arrayContaining([
+        expect.stringMatching(/^schach_session=; Path=\/api;/),
+        expect.stringMatching(/^schach_page_session=; Path=\/;/),
+      ]));
+    } finally {
+      await Promise.all([founder.dispose(), member.dispose()]);
+    }
+  });
+
   for (const actor of ['founder', 'ceo', 'head', 'member'] as const) {
     test(`E15 compact projection matches complete Overview calculations for ${actor}`, async ({ request }) => {
       await signIn(request, actor);
@@ -53,9 +115,9 @@ test.describe('Isolated authenticated Overview pilot', () => {
     });
   }
 
-  test('E17 same path is private across isolated actors', async ({ browser, baseURL }) => {
-    const authorized = await browser.newContext({ baseURL });
-    const outsider = await browser.newContext({ baseURL });
+  test('E17 same path is private across isolated actors', async ({ browser, baseURL, ignoreHTTPSErrors }) => {
+    const authorized = await browser.newContext({ baseURL, ignoreHTTPSErrors });
+    const outsider = await browser.newContext({ baseURL, ignoreHTTPSErrors });
     try {
       await Promise.all([signIn(authorized.request, 'founder'), signIn(outsider.request, 'outsider')]);
       const [yes, no] = await Promise.all([authorized.request.get(url), outsider.request.get(url)]);

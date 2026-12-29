@@ -7,6 +7,7 @@ test('Overview cold/warm KPI baseline at desktop and 390px', async ({
   browser,
   browserName,
   baseURL,
+  ignoreHTTPSErrors,
 }, info) => {
   test.skip(samples < 1, 'Set QA_METRIC_SAMPLES to collect measurements and screenshots.');
   test.setTimeout(120_000 + samples * 60_000);
@@ -16,6 +17,7 @@ test('Overview cold/warm KPI baseline at desktop and 390px', async ({
     for (let index = 0; index < samples; index++) {
       const context = await browser.newContext({
         baseURL,
+        ignoreHTTPSErrors,
         viewport: { width, height: 900 },
         serviceWorkers: 'block',
       });

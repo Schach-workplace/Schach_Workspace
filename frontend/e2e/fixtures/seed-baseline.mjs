@@ -12,6 +12,9 @@ const port = new URL(target).port;
 const container = pilot ? 'schach-next-ssr-api' : `schach-next-baseline-${port}`;
 const inspect = (...args) => execFileSync('docker', [...args, container], { encoding: 'utf8' }).trim();
 const fixture = JSON.parse(inspect('inspect', '--format', '{{json .}}'));
+if (process.env.QA_SSR_PILOT === '1' && !fixture.Config.Env.includes('WORKSPACE_PAGE_SESSIONS=true')) {
+  throw new Error('SSR fixtures must have page sessions enabled.');
+}
 const ownsFixture = pilot ? fixture.Config.Env.includes('WORKSPACE_PAGE_SESSIONS=true')
   : fixture.Config.Labels?.['schach.fixture'] === 'nextjs-bun-t00';
 if (!fixture.State.Running || !ownsFixture ||

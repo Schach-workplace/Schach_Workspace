@@ -45,7 +45,7 @@ for (const width of [1366, 390]) {
     const approval = editor.getByRole('checkbox', {
       name: 'Require independent approval before completion',
     });
-    if (await approval.isChecked()) await approval.uncheck();
+    await expect(approval).not.toBeChecked();
 
     const posted = page.waitForResponse(
       (response) =>
@@ -57,7 +57,8 @@ for (const width of [1366, 390]) {
     const { id } = await response.json();
     const read = await page.request.get(`${company}/tasks/${id}`);
     expect(read.status()).toBe(200);
-    expect((await read.json()).task).toMatchObject({
+    const { task } = await read.json();
+    expect(task).toMatchObject({
       title,
       ownerId: engineering.id,
       departmentId: 'd-eng',
@@ -65,8 +66,25 @@ for (const width of [1366, 390]) {
       dependencies: [expect.any(String)],
       recurrence: 'weekly',
       estimatedHours: 5,
+      collaboratorHours: { [sales.id]: 2 },
       requiresApproval: false,
       dueDate: deadline,
     });
+
+    const range = new URLSearchParams({ from: task.startDate || deadline, to: deadline });
+    const summary = await page.request.get(`${company}/planning/summary?${range}`);
+    expect(summary.ok()).toBe(true);
+    const { projectionBasis } = await summary.json();
+    for (const [person, hours] of [[engineering, 3], [sales, 2]] as const) {
+      const query = new URLSearchParams(range);
+      query.set('projectionBasis', projectionBasis);
+      query.set('personId', person.id);
+      query.set('category', 'scheduled');
+      query.set('limit', '100');
+      const drill = await page.request.get(`${company}/planning/tasks?${query}`);
+      expect(drill.ok()).toBe(true);
+      const { tasks } = await drill.json();
+      expect(tasks).toContainEqual(expect.objectContaining({ id, remainingHours: hours }));
+    }
   });
 }

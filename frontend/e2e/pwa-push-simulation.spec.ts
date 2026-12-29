@@ -33,6 +33,9 @@ for (const [kind, payloadTag] of [
     await page.goto('/w/c-meridian/overview');
     await expect(page.locator('.app-shell')).toBeVisible();
     await page.waitForFunction(() => navigator.serviceWorker.controller);
+    await page.waitForFunction(async () =>
+      (await navigator.serviceWorker.ready).active?.state === 'activated',
+    );
     await expect.poll(() => registrationId).toBeDefined();
 
     const worker = context.serviceWorkers().find((item) => item.url() === origin + '/sw.js');
@@ -58,39 +61,6 @@ for (const [kind, payloadTag] of [
       }
     });
     const expectedTag = Object.values(payloadTag)[0];
-    const shownAndClicked = worker!.evaluate(async (tag) => {
-      const scope = self as unknown as { registration: ServiceWorkerRegistration };
-      const deadline = Date.now() + 10_000;
-      while (Date.now() < deadline) {
-        const notification = (await scope.registration.getNotifications()).find(
-          (item) => item.tag === tag,
-        );
-        if (notification) {
-          const details = {
-            title: notification.title,
-            data: notification.data,
-            tag: notification.tag,
-          };
-          const click = new (
-            globalThis as unknown as {
-              NotificationEvent: new (type: string, init: { notification: Notification }) => Event;
-            }
-          ).NotificationEvent('notificationclick', { notification });
-          self.dispatchEvent(click);
-          return details;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-      return null;
-    }, expectedTag);
-    const target =
-      kind !== 'inbox'
-        ? page.waitForResponse(
-            (response) =>
-              new URL(response.url()).pathname ===
-              company + '/communication/notifications/' + eventId + '/target',
-          )
-        : undefined;
     await cdp.send('ServiceWorker.deliverPushMessage', {
       origin,
       registrationId: registrationId!,
@@ -101,7 +71,26 @@ for (const [kind, payloadTag] of [
         privateText: 'fixture-private-text',
       }),
     });
-    expect(await shownAndClicked).toEqual({ title, data, tag: expectedTag });
+    await expect.poll(() => page.evaluate(async (tag) => {
+      const registration = await navigator.serviceWorker.ready;
+      const notification = (await registration.getNotifications({ tag }))[0];
+      return notification ? { title: notification.title, data: notification.data, tag: notification.tag } : null;
+    }, expectedTag)).toEqual({ title, data, tag: expectedTag });
+
+    const target = kind !== 'inbox' ? page.waitForResponse(response =>
+      new URL(response.url()).pathname === company + '/communication/notifications/' + eventId + '/target',
+    ) : undefined;
+    await worker!.evaluate(async (tag) => {
+      const scope = self as unknown as { registration: ServiceWorkerRegistration };
+      const [notification] = await scope.registration.getNotifications({ tag });
+      if (!notification) throw new Error('The displayed notification is no longer available.');
+      const click = new (
+        globalThis as unknown as {
+          NotificationEvent: new (type: string, init: { notification: Notification }) => Event;
+        }
+      ).NotificationEvent('notificationclick', { notification });
+      self.dispatchEvent(click);
+    }, expectedTag);
 
     if (kind === 'inbox') {
       await expect(page).toHaveURL(/\/w\/c-schach\/inbox$/);

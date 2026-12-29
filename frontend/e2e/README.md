@@ -13,7 +13,20 @@ node frontend/node_modules/@playwright/test/cli.js test -c frontend/playwright.c
 docker stop schach-next-baseline-18110
 ```
 
-On Unix, use `export QA_BASE_URL=http://127.0.0.1:18110`. Set `QA_CHANNEL=msedge` only to use an installed Edge browser. Set `QA_CANONICAL_PATHS=1` to exercise canonical routes when they are available. Set `QA_METRIC_SAMPLES=5` to collect the optional KPI samples and screenshots. The locally launched fixture uses a loopback-only bind, new tmpfs database and fictional demo data. Run this suite only against your disposable QA target.
+On Unix, use `export QA_BASE_URL=http://127.0.0.1:18110`. Set `QA_CHANNEL=msedge` to use an installed Edge browser. Chromium is the default. Set `QA_BROWSER=firefox` or `QA_BROWSER=webkit` for targeted browser parity cases. The locally launched fixture uses a loopback-only bind, new tmpfs database and fictional demo data.
+
+## Next release checks
+
+Run the cases against a disposable deployment of the built images. The `web-next` CI job gives the complete order and starts separate fixtures for the standard website and the private Overview pilot.
+
+| Target | Flags and cases |
+|---|---|
+| Next standard website | Set `QA_CANONICAL_PATHS=1`, `QA_MFA=1` for an MFA-enabled disposable API, and `QA_UNCONFIGURED_MEDIA=1` if calling and media scanning are disabled. With an HTTPS proxy, start the API fixture with `-SecureCookies`. Run the full suite. The local Chromium-only push simulation can be enabled with `QA_BROWSER_PUSH_SIMULATION=1`. |
+| Next private Overview pilot | Start a fresh Go fixture with `-PageSessions -NativeAssociations` and its own HTTPS origin. Configure `WORKSPACE_SSR_PILOT_ORIGIN` and `WORKSPACE_INTERNAL_API_ORIGIN` on the pilot web container. Set `QA_SSR_PILOT=1`, `QA_CANONICAL_PATHS=1`, and `QA_NATIVE_CONTRACT=1`. Run `overview-ssr.spec.ts native-contract.spec.ts`. |
+| Built Vite fallback | Set `QA_VITE_ROLLBACK=1` and run `canonical-routing.spec.ts --grep 'E20 a built Vite fallback'` against Go serving the built Vite site. |
+| KPI timing | Start with freshly seeded fixtures. With Chromium, set `QA_METRIC_SAMPLES=5` and run `overview-measure.spec.ts` on each target. |
+
+For an isolated loopback Caddy fixture with a short-lived local CA, set `QA_DISPOSABLE_ORIGIN` to the exact HTTPS origin and `QA_HTTPS_INSECURE=1` only for that Playwright run. For Chromium service-worker tests also pass the leaf certificate's base64 SHA-256 public-key pin as `QA_CHROMIUM_TLS_SPKI`. Use a trusted certificate on hosted QA. Record provider delivery and device acceptance separately from the Chromium push, browser call-host and HTTP-native contract cases.
 
 The roster has 200 active primary-company members. The demo founder is in both tenants and the Meridian head is an outsider to the primary tenant. The embedded demo includes reviewed expenses and task history. The augmenting seed adds a primary and secondary sentinel, scheduled capacity rows, zero and overloaded capacity, a blocked prerequisite and a timed deadline. It derives scheduling dates from the company-local current date. Run comparisons on a fresh target seeded on the same date and before the write cases. The workload projection displays people with scheduled work, so its row count can differ from the active roster.
 

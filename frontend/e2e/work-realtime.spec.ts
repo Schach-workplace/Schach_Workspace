@@ -1,5 +1,5 @@
 ﻿import { randomUUID } from 'node:crypto';
-import { bootstrap, company, enter, expect, secondary, signIn, test } from './fixtures/workspace';
+import { bootstrap, company, destination, enter, expect, secondary, signIn, test } from './fixtures/workspace';
 
 for (const view of ['calendar', 'my-work', 'tasks']) {
   test(`E03 keeps a task draft focused through a real refresh from ${view}`, async ({ page }) => {
@@ -88,18 +88,92 @@ test('E03 retries a committed task once after its save response is lost', async 
   expect(matching).toEqual([submissions[0].id]);
 });
 
+test('E03 preserves a version-conflicted edit and clears it when task access is removed', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(150_000);
+  await signIn(request, 'founder');
+  await signIn(page.request, 'head');
+  const roster = await bootstrap(request);
+  const sales = roster.people.find(person => person.email === 'sameer@schach.demo');
+  expect(sales).toBeDefined();
+  const suffix = randomUUID();
+  const title = 'QA scoped edit ' + suffix;
+  const draft = 'QA draft ' + suffix;
+  const nextTitle = 'QA committed version ' + suffix;
+  const dueDate = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  const create = await request.post(company + '/tasks', {
+    data: { title, dueDate, ownerId: 'u-member', reviewerId: 'u-founder', departmentId: 'd-eng' },
+  });
+  expect(create.status()).toBe(200);
+  const { id } = await create.json();
+  const endpoint = company + '/tasks/' + id;
+  const path = process.env.QA_CANONICAL_PATHS === '1'
+    ? destination('tasks') + '/' + id
+    : destination('tasks') + '?task=' + id;
+  await page.goto(path);
+
+  const editor = page.getByRole('dialog');
+  const input = editor.getByPlaceholder('What needs to get done?');
+  await expect(input).toHaveValue(title);
+  await input.fill(draft);
+  const before = await request.get(endpoint);
+  expect(before.ok()).toBe(true);
+  const { task } = await before.json();
+  const published = await request.patch(endpoint, { data: { version: task.version, title: nextTitle } });
+  expect(published.ok()).toBe(true);
+  const staleSave = page.waitForResponse(response =>
+    response.url().endsWith(endpoint) && response.request().method() === 'PATCH',
+  );
+  await editor.getByRole('button', { name: 'Save changes' }).click();
+  const conflict = await staleSave;
+  expect(conflict.status()).toBe(409);
+  expect((await conflict.json()).error.code).toBe('version_conflict');
+  await expect(editor.getByRole('alert')).toContainText('This record changed since you opened it.');
+  await expect(input).toHaveValue(draft);
+
+  const loadLatest = editor.getByRole('button', { name: 'Load latest version', exact: true });
+  await expect(loadLatest).toBeVisible({ timeout: 45_000 });
+  await loadLatest.click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Load latest version' }).click();
+  await expect(input).toHaveValue(nextTitle);
+  await input.fill(draft);
+  const latest = await request.get(endpoint);
+  expect(latest.ok()).toBe(true);
+  const moved = await request.patch(endpoint, {
+    data: { version: (await latest.json()).task.version, ownerId: sales!.id, departmentId: 'd-sales' },
+  });
+  expect(moved.ok()).toBe(true);
+  const denied = await page.request.get(endpoint);
+  expect(denied.status()).toBe(404);
+  await expect(editor.getByRole('alert')).toContainText('no longer available', { timeout: 45_000 });
+  await expect(input).toHaveCount(0);
+
+  const reassigned = await request.get(endpoint);
+  expect(reassigned.ok()).toBe(true);
+  const restored = await request.patch(endpoint, {
+    data: {
+      version: (await reassigned.json()).task.version, ownerId: 'u-member', departmentId: 'd-eng',
+    },
+  });
+  expect(restored.ok()).toBe(true);
+  await expect(input).toHaveValue(nextTitle, { timeout: 45_000 });
+});
+
 test('E06 a second session sees task changes and a different tenant cannot read them', async ({
   page,
   browser,
   baseURL,
+  ignoreHTTPSErrors,
 }) => {
   test.setTimeout(120_000);
   await enter(page, 'founder', 'tasks');
   expect((await bootstrap(page.request)).people.filter((person) => person.active)).toHaveLength(
     200,
   );
-  const creator = await browser.newContext({ baseURL });
-  const otherTenant = await browser.newContext({ baseURL });
+  const creator = await browser.newContext({ baseURL, ignoreHTTPSErrors });
+  const otherTenant = await browser.newContext({ baseURL, ignoreHTTPSErrors });
   try {
     await signIn(creator.request, 'founder');
     await signIn(otherTenant.request, 'outsider');

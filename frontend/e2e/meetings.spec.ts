@@ -9,9 +9,10 @@ test('E07 recurring meeting occurrence edit and RSVP persist for the invitee', a
   page,
   browser,
   baseURL,
+  ignoreHTTPSErrors,
 }) => {
   await signIn(page.request, 'member');
-  const organizer = await browser.newContext({ baseURL });
+  const organizer = await browser.newContext({ baseURL, ignoreHTTPSErrors });
   try {
     await signIn(organizer.request, 'founder');
     expect(
@@ -68,4 +69,47 @@ test('E07 recurring meeting occurrence edit and RSVP persist for the invitee', a
   } finally {
     await organizer.close();
   }
+});
+
+test('E07 a scheduled cross-department request opens its task from Inbox', async ({ page, request }) => {
+  await signIn(page.request, 'member');
+  await signIn(request, 'founder');
+  const sales = (await bootstrap(request)).people.find(person => person.email === 'sameer@schach.demo');
+  expect(sales).toBeDefined();
+  const retryKey = randomUUID();
+  const title = 'QA handoff ' + retryKey;
+  const path = company + '/work-requests';
+  const submitted = await page.request.post(path, {
+    data: {
+      retryKey, title, departmentId: 'd-sales',
+      details: 'Confirm the customer delivery date.', neededBy: dateAfter(5),
+    },
+  });
+  expect(submitted.ok()).toBe(true);
+  const { id } = await submitted.json();
+  const read = await page.request.get(path);
+  expect(read.ok()).toBe(true);
+  const { mine } = await read.json() as { mine: { id: string; version: number }[] };
+  const saved = mine.find(item => item.id === id);
+  expect(saved).toBeDefined();
+  const scheduled = await request.post(path + '/' + id + '/schedule', {
+    data: {
+      expectedVersion: saved!.version, assigneeId: sales!.id, startDate: dateAfter(2),
+      dueDate: dateAfter(4), estimatedHours: 2, requesterReviews: true,
+    },
+  });
+  expect(scheduled.ok()).toBe(true);
+  const { taskId } = await scheduled.json();
+  expect(taskId).toBeTruthy();
+
+  await page.goto(destination('inbox'));
+  const row = page.getByRole('article').filter({ hasText: title })
+    .filter({ hasText: 'Your work request has a timeline' });
+  await expect(row).toBeVisible();
+  await row.getByRole('button', { name: /Open/ }).click();
+  await expect(page.getByRole('dialog')).toHaveAccessibleName(title);
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await expect(row).toBeVisible();
+  await expect(row.getByLabel('Unread')).toHaveCount(0);
 });

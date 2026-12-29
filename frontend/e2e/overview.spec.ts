@@ -1,4 +1,5 @@
-﻿import { bootstrap, company, enter, expect, test } from './fixtures/workspace';
+﻿import { randomUUID } from 'node:crypto';
+import { bootstrap, company, enter, expect, signIn, test } from './fixtures/workspace';
 
 test('E05 workload batches and searches the entire authorized capacity matrix', async ({
   page,
@@ -44,4 +45,47 @@ test('E05 workload batches and searches the entire authorized capacity matrix', 
   }
   expect((await rows.allTextContents()).sort()).toEqual([...expected.values()].sort());
   expect((await page.request.get(`${company}/bootstrap`)).ok()).toBeTruthy();
+});
+
+test('E15 founder metrics drill into a task updated from another session at 390 px', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(100_000);
+  const suffix = randomUUID();
+  const title = 'QA late delivery ' + suffix;
+  const updatedTitle = 'QA updated late delivery ' + suffix;
+  const dueDate = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  await signIn(request, 'founder');
+  const created = await request.post(`${company}/tasks`, {
+    data: { title, dueDate, ownerId: 'u-member', departmentId: 'd-eng', status: 'todo' },
+  });
+  expect(created.ok()).toBe(true);
+  const { id } = await created.json();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await enter(page, 'founder', 'overview');
+  const metrics = page.getByRole('region', { name: 'Founder priorities' });
+  for (const name of ['Delivery & deadlines', 'Workload & reviews', 'Blockers & changes']) {
+    const group = metrics.getByRole('region', { name });
+    await expect(group.getByRole('heading', { name })).toBeVisible();
+    await expect(group.getByRole('button')).toHaveCount(5);
+  }
+
+  await metrics.getByRole('button', { name: /Inspect late tasks/ }).click();
+  const details = metrics.getByRole('region', { name: 'Metric details' });
+  const search = details.getByRole('searchbox', { name: 'Search metric details' });
+  await search.fill(suffix);
+  await expect(details.getByRole('button', { name: new RegExp(title) })).toBeVisible();
+  const taskPath = `${company}/tasks/${id}`;
+  const read = await request.get(taskPath);
+  expect(read.ok()).toBe(true);
+  const { task } = await read.json();
+  const updated = await request.patch(taskPath, { data: { version: task.version, title: updatedTitle } });
+  expect(updated.ok()).toBe(true);
+  const row = details.getByRole('button', { name: new RegExp(updatedTitle) });
+  await expect(row).toBeVisible({ timeout: 45_000 });
+  await expect(search).toHaveValue(suffix);
+  await row.click();
+  await expect(page.getByRole('dialog')).toHaveAccessibleName(updatedTitle);
 });
