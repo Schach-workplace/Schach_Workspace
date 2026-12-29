@@ -2,7 +2,7 @@
 
 export const company = '/api/companies/c-schach';
 export const secondary = '/api/companies/c-meridian';
-const passwords = {
+export const passwords = {
   demo: 'SchachDemo!2026',
   baseline: 'FictionalQABaseline!26',
 };
