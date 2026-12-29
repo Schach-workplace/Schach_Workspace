@@ -12,7 +12,7 @@
 
 | Task | Deliverable | Depends on | Status | Commit / test evidence |
 |---|---|---|---|---|
-| T00 | Isolated fixtures, Vite baseline and E2E runner | — | In review | Two companies, 200 active members, Vite build, Help, 17 representative browser checks and KPI timings. Full baseline suite and interrupted replay remain open. |
+| T00 | Isolated fixtures, Vite baseline and E2E runner | — | In review | Two companies, 200 active members, Vite build, Help, 14/14 live API baseline cases, 5/5 task-refresh replays and KPI timings. Full unit-run result tracked below. |
 | T01 | Next.js and Bun preview with existing Vite behavior | T00 | Verified | Clean npm/Bun lockfile installs, Next and Vite production builds, Linux standalone, browser preview at 18120, 14 demo checks, and connected-bundle scans for Vite and Next. |
 | T02 | App Router URLs and legacy-link compatibility | T01 | Verified | Earlier Next suite 17/17. Integrated build 7/7 across canonical routing, PWA and task assignment. Vite link/scoping and company creation passed. Four browser cases exercised guest links and mocked OAuth callbacks. |
 | T03 | PWA installation, worker upgrade and push parity | T01, T02 | In review | 32 worker, registration, permission and revocation tests. Same-origin Vite v1 to Next v2 update and offline check. Hosted provider and installed device delivery pending. |
@@ -31,6 +31,7 @@ Use **Pending**, **In progress**, **Blocked**, **In review** or **Verified**. Ma
 | 2026-12-29 | Baseline spot check | Existing Vite Vitest suites for Root, worker registration, worker behavior, PlanningView and RoleOverview passed. T00 still needs the full baseline. | `9c6bd6e7` · 5 files, 15 passed |
 
 | 2026-12-29 | Implementation started | Isolated feature worktree on the latest branch. Baseline, Next entry and worker are assigned to subagents. | `53227560` |
+| 2026-12-29 | T00 | Vite baseline replay passed all five scenarios, and the live-API role, draft, assignment, workload, realtime and meeting suite passed 14/14. | Vite and Go checkout `53227560`, disposable loopback port 18110, Edge. |
 | 2026-12-29 | T01 | Corrected the production demo exclusion check by loading the sample password from the demo-only module. Both connected bundle scans and all 14 standalone demo checks passed locally. | GitHub Actions run [52568447157](https://github.com/Schach-workplace/Schach_Workspace/actions/runs/52568447157) reproduced the artifact failure. |
 
 ## Delivery constraints
@@ -80,9 +81,9 @@ Canonical member pages use `/w/[companyId]/…`, including `/w/[companyId]/overv
 ### T00 — Capture a trustworthy baseline
 
 - [ ] Run the existing frontend suite, build, Help check, and task-refresh replay. Record failures against the unmodified baseline before beginning migration. Follow the existing QA launcher on Linux or WSL where Bash and Go CGO are available.
-- [ ] Build a deterministic fixture with two companies and 200 active employees in the primary company. Include founder, CEO, head, member, finance, viewer, guest/outsider and a user with both companies. Use different sentinel tasks in each company. Include sales and engineering owners, an employee on the final capacity page, zero-capacity and overloaded cases, blocked/dependent tasks, timed and all-day deadlines, review history and a private expense.
-- [ ] Add `frontend/playwright.config.ts`, a common fixture under `frontend/e2e/fixtures/`, and specs grouped by auth/routing, work/realtime, PWA, Overview and deployment. Use `QA_BASE_URL` for an owned disposable target, result-scoped fixtures, and separate browser contexts for roles. Assert API outcomes and visible results. Keep browser mocks separate from the real-API suite.
-- [ ] Capture Vite screenshots at desktop and 390px. Record browser version, seed, image/revision, throttle settings and p50/p95 cold/warm time to usable KPI values, initial API request count and network bytes. Use the same fixture and settings in T06. Run E01, E03, E04, E05, E06 and E07 as baseline cases.
+- [x] Build a deterministic fixture with two companies and 200 active employees in the primary company. Include founder, CEO, head, member, finance, viewer, guest/outsider and a user with both companies. Use different sentinel tasks in each company. Include sales and engineering owners, an employee on the final capacity page, zero-capacity and overloaded cases, blocked/dependent tasks, timed and all-day deadlines, review history and a private expense.
+- [x] Add `frontend/playwright.config.ts`, a common fixture under `frontend/e2e/fixtures/`, and specs grouped by auth/routing, work/realtime, PWA, Overview and deployment. Use `QA_BASE_URL` for an owned disposable target, result-scoped fixtures, and separate browser contexts for roles. Assert API outcomes and visible results. Keep browser mocks separate from the real-API suite.
+- [x] Capture Vite screenshots at desktop and 390px. Record browser version, seed, image/revision, throttle settings and p50/p95 cold/warm time to usable KPI values, initial API request count and network bytes. Use the same fixture and settings in T06. Run E01, E03, E04, E05, E06 and E07 as baseline cases.
 - [ ] Record commands, environment and evidence in this ledger before beginning T01.
 
 Current baseline commands from repo root
