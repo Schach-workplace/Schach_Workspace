@@ -20,7 +20,7 @@
 | T05 | Go session support for authenticated SSR | T03, T04 | Verified | Focused Go session/auth tests passed on SQLite and PostgreSQL. Private HTML denied after logout, for an outsider and with ambiguous cookies. |
 | T06 | Compact, permission-scoped Overview SSR pilot | T04, T05 | In review | Four-role parity and streamed summary proved on local fixture. Pilot remains opt-in while hosted privacy, performance and rollout evidence are pending. |
 | T07 | End-to-end qualification and rollback rehearsal | T04, T06 | Blocked | Local rollback/outage and worker upgrade exercised. Hosted HTTPS/provider/device setup is required for remaining release checks. |
-| T08 | Bun production-runtime qualification | T04, T07 | In review | Bun 1.3.14 and Node both passed 9 runtime cases on the seeded fixture. Keep Node default until hosted qualification. |
+| T08 | Bun production-runtime qualification | T04, T07 | In review | Node and Bun 1.3.14 both passed nine browser cases and stopped cleanly in Linux amd64. Node remains the deployment default based on the measured local startup and memory results. |
 
 Use **Pending**, **In progress**, **Blocked**, **In review** or **Verified**. Mark a subtask only after verifying its result. Add dated entries with commit, deployed web/API revisions, environment, case IDs, pass/fail/blocked counts and artifact or CI links. For a blocker record what is missing and who can resolve it. Record mock, live API and provider/device results separately.
 
@@ -157,7 +157,7 @@ The QA launcher defaults to `127.0.0.1:9080`, creates a new database and refuses
 
 ### T08 — Qualify Bun as the production JS runtime
 
-- [ ] Build and run the same locked Next web app under Bun in the target Linux image. Use `bun --bun` where the CLI would otherwise invoke Node or explicitly run the standalone entry with Bun. Verify the actual runtime, install scripts, native dependencies and architecture.
+- [x] Build and run the same locked Next web app under Bun in the target Linux image. Use `bun --bun` where the CLI would otherwise invoke Node or explicitly run the standalone entry with Bun. Verify the actual runtime, install scripts, native dependencies and architecture.
 - [ ] Compare startup time, memory, cold/warm latency, private SSR, streamed responses, static assets, worker delivery and clean shutdown with the Node image. Run C07, C11, E11–E13 and E16–E20.
 - [ ] Switch the deployed runtime only after equivalent compatibility. Record the Bun version, image digest, results and switchback image.
 
@@ -247,6 +247,17 @@ These are illustrative Edge samples on the seeded 200-person environments at 40 
 Both Linux runtimes passed nine browser cases on the same seeded Go fixture, including scoped SSR, role calculation parity and offline behavior. The compact API and session suites passed five Go tests per database engine. Browser timing does not count internal Next-to-Go requests. The pilot did not establish production latency or load.
 
 The focused original UI suite passed 11 tests. A fallback navigation regression after company creation reproduced on the migrated tree and passed after the fix. The earlier full migrated run also reported a CallRecording failure, which passed 18/18 on independent reruns in both checkouts. Full-suite confirmation belongs to the final CI revision.
+
+### Linux runtime comparison
+
+Both runtimes served byte-identical standalone server code and the same build ID on Linux amd64. Nine local browser cases per runtime covered private SSR, role calculations, static assets and offline behavior. The table records one cold container start per runtime on the same host.
+
+| Runtime | Image ID | Ready | Cold home | Process RSS | SIGTERM to exit |
+|---|---|---:|---:|---:|---:|
+| Node 24.24.0 | `cc98d25a7ab9` | 7.41 s | 220 ms | 109 MiB | 1.29 s |
+| Bun 1.3.14 | `3e9ac1e7dfff` | 10.82 s | 726 ms | 143 MiB | 2.48 s |
+
+Both processes exited within the ten-second grace period with no forced termination or OOM. Keep Node as the default and retain the Bun image for opt-in qualification. Hosted push, call and upload checks are still required before choosing a production runtime.
 
 ## Completion checklist
 
