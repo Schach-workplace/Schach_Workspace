@@ -32,6 +32,7 @@ export type TaskCreateDraft = {
   // Only in the in-memory draft. Project defaults never overwrite explicit choices.
   beforeProject?: Assignment;
   manual?: Partial<Assignment>;
+  ownerDepartmentFilter?: string;
   // The template that filled the form, and the people it could not decide.
   template?: { id: string; name: string };
   undecided?: ("owner" | "reviewer")[];
@@ -48,7 +49,8 @@ export function projectAssignment(draft: TaskCreateDraft, work: WorkData, projec
     : project.taskOwnerPolicy === "project_owner" ? project.ownerId : work.me.id;
   const owner = work.people.find((p) => p.active && p.id === suggested && ownsScope(work, p.id));
   const assigned = manual?.ownerId ?? owner?.id ?? prior.ownerId;
-  const assignedOwner = work.people.find((p) => p.id === assigned);
+  const assignedOwner = work.taskAssignments?.owners.find((p) => p.id === assigned) ??
+    work.people.find((p) => p.id === assigned);
   const reviewer = work.people.find((p) => p.active && p.id === project.defaultReviewerId &&
     p.role !== "viewer" && p.id !== assigned);
   return {
@@ -62,7 +64,19 @@ export function projectAssignment(draft: TaskCreateDraft, work: WorkData, projec
   };
 }
 
-export function taskOwnerDefaults(person: Person, work: WorkData) {
+export function taskOwnerDefaults(
+  person: Pick<Person, "id" | "departmentId"> & Partial<Pick<Person, "managerId">>,
+  work: WorkData,
+) {
+  const eligible = work.taskAssignments?.owners.find(({ id }) => id === person.id);
+  if (eligible) {
+    return {
+      ownerId: eligible.id,
+      departmentId: eligible.departmentId,
+      reviewerId: eligible.reviewerId,
+      requiresApproval: !!eligible.reviewerId,
+    };
+  }
   const suggested = person.managerId || work.departments?.find((d) => d.id === person.departmentId)?.headId;
   const reviewer = work.people.find(
     (p) => p.id === suggested && p.active && p.role !== "viewer" && p.id !== person.id,

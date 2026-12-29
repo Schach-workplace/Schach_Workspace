@@ -1,4 +1,4 @@
-# E2E-TASK-01 (M4-T01.7), now: a task with the three fields that must be filled. Then a member, whose owner is fixed.
+# E2E-TASK-01 (M4-T01.7): create a task with the required fields and check member assignment across departments.
 # Start it with scripts/mobile-e2e/run.ps1. Put the test data back after the run: it makes one task.
 # Needs QA_FOUNDER_EMAIL (founder@schach.demo), QA_MEMBER_EMAIL (member@schach.demo) and one QA_PASSWORD.
 # Maestro reads ${...} only up to the next brace, and a dollar sign inside breaks it. Use neither inside.
@@ -76,7 +76,7 @@ tags: [tasks, now, android]
     direction: DOWN
     timeout: 60000
 
-# A member creates tasks only for themselves
+# A member can choose an owner in Sales.
 - runFlow:
     file: ../subflows/sign-in.yaml
     env:
@@ -90,8 +90,22 @@ tags: [tasks, now, android]
 - tapOn:
     id: task-list-new
 - extendedWaitUntil:
-    visible: 'You can create tasks for yourself.*'
+    visible: 'Accountable owner, .*Meera Iyer.*'
     timeout: 15000
-- assertVisible: 'Meera Iyer.*'
-- assertNotVisible: 'Accountable owner, .*'
+- tapOn: 'Accountable owner, .*'
+- tapOn: 'Find a person'
+- inputText: 'Neha Kapoor'
+- tapOn: 'Neha Kapoor.*'
+- assertVisible: 'Accountable owner, .*Neha Kapoor.*'
+- scrollUntilVisible:
+    element: 'Department, project and links.*'
+    direction: DOWN
+    timeout: 20000
+- tapOn: 'Department, project and links.*'
+- scrollUntilVisible:
+    element:
+      id: task-row-department
+    direction: DOWN
+    timeout: 20000
+- assertVisible: 'Department, Sales.*'
 - takeScreenshot: NewTask-member

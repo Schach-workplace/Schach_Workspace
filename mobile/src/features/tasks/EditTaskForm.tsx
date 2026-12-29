@@ -49,7 +49,7 @@ import {
   type TaskGroupId,
 } from "./taskFormGroups";
 import { ErrorLine, FormGroup, FormRow, LockedField, LockedRow } from "./TaskFormParts";
-import { allowedCollaborators, allowedDepartments, allowedOwners, allowedReviewers, asChoices, needsDepartment } from "./taskPeople";
+import { allowedCollaborators, asChoices, assignmentName, needsDepartment, taskDepartments, taskOwners, taskReviewers } from "./taskPeople";
 import { canRepeat, REPEAT_NEEDS_ALL_DAY } from "./taskRepeat";
 import { twiceLabel, zoneChoices, zoneName } from "./timeZones";
 
@@ -116,6 +116,7 @@ export function EditTaskForm({
 }: EditTaskFormProps) {
   const { large } = useTextSize();
   const [sheet, setSheet] = useState<RowField | "progress" | "zone" | null>(null);
+  const [departmentFilter, setDepartmentFilter] = useState("");
   const [criterion, setCriterion] = useState(""); // a check that is written but not added
   const [openCheck, setOpenCheck] = useState(""); // why that check could not be added on closing
   const [wantsTime, setWantsTime] = useState(false); // tapped while the task repeats
@@ -147,7 +148,8 @@ export function EditTaskForm({
     () => work.tasks.filter(({ id }) => id !== base.id).map(({ id, code, title }) => ({ id, label: title, detail: code })),
     [work.tasks, base.id],
   );
-  const ownerName = nameOf(values.ownerId) ?? "Somebody who is not in the list";
+  const ownerName = nameOf(values.ownerId) ?? assignmentName(work, values.ownerId) ?? "Somebody who is not in the list";
+  const owners = taskOwners(work, values.ownerId, departmentFilter);
   const reviewer = values.reviewerId ? (nameOf(values.reviewerId) ?? words.reviewer) : "";
 
   const row = (field: RowField) => {
@@ -246,9 +248,17 @@ export function EditTaskForm({
           <PersonPicker
             label="Accountable owner"
             required
-            people={asChoices(work, allowedOwners(work, values.ownerId))}
-            value={[values.ownerId]}
-            onChange={([ownerId = values.ownerId]) => onChange({ ownerId })}
+            people={asChoices(work, owners)}
+            value={values.ownerId ? [values.ownerId] : []}
+            onChange={([ownerId]) => {
+              const owner = owners.find(({ id }) => id === ownerId);
+              if (!owner || owner.id === values.ownerId) return;
+              onChange({
+                ownerId,
+                ...(work.taskAssignments ? { departmentId: owner.departmentId } : {}),
+                ...(!locks.reviewerId && values.reviewerId === ownerId ? { reviewerId: "" } : {}),
+              });
+            }}
             error={errors.ownerId}
           />
         )}
@@ -436,11 +446,20 @@ export function EditTaskForm({
       <TaskChoiceSheet
         open={sheet === "department"}
         title="Department"
-        none={needsDepartment(work) ? undefined : "No department"}
+        none={work.taskAssignments ? "All departments" : needsDepartment(work) ? undefined : "No department"}
         search="Find a department"
-        choices={allowedDepartments(work, values.departmentId).map(({ id, name }) => ({ id, label: name }))}
+        choices={taskDepartments(work, values.departmentId).map(({ id, name }) => ({ id, label: name }))}
         value={values.departmentId ? [values.departmentId] : []}
-        onChange={([departmentId = ""]) => onChange({ departmentId })}
+        onChange={([departmentId = ""]) => {
+          if (!work.taskAssignments) {
+            onChange({ departmentId });
+            return;
+          }
+          setDepartmentFilter(departmentId);
+          const matching = taskOwners(work, values.ownerId, departmentId)
+            .some(({ id, departmentId: ownerDepartment }) => id === values.ownerId && ownerDepartment === departmentId);
+          onChange({ departmentId, ...(matching ? {} : { ownerId: "" }) });
+        }}
         onClose={close}
       />
       <TaskChoiceSheet
@@ -508,7 +527,7 @@ export function EditTaskForm({
       />
       <Sheet open={sheet === "reviewer"} title="Reviewer" onClose={close}>
         <PersonList
-          people={asChoices(work, allowedReviewers(work, values.ownerId))}
+          people={asChoices(work, taskReviewers(work, values.ownerId, values.reviewerId))}
           value={values.reviewerId ? [values.reviewerId] : []}
           none="No reviewer"
           onChange={([reviewerId = ""]) => {

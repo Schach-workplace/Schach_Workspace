@@ -9,7 +9,7 @@
   },
   "create-a-task": {
     "web": ["frontend/src/pages/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx"],
-    "app": ["mobile/src/features/tasks/TaskListScreen.tsx", "mobile/src/features/tasks/NewTaskScreen.tsx", "mobile/src/features/tasks/TaskForm.tsx", "mobile/src/features/tasks/NewTaskRows.tsx"]
+    "app": ["mobile/src/features/tasks/TaskListScreen.tsx", "mobile/src/features/tasks/NewTaskScreen.tsx", "mobile/src/features/tasks/TaskForm.tsx", "mobile/src/features/tasks/NewTaskRows.tsx", "mobile/src/features/tasks/taskFormGroups.ts"]
   },
   "use-a-task-template": {
     "web": ["frontend/src/pages/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx", "frontend/src/components/TaskTemplates.tsx"],

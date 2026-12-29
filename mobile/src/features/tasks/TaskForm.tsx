@@ -18,7 +18,7 @@ import { NewTaskRows, type OnPlace, type TaskErrors } from "./NewTaskRows";
 import { TaskChoiceSheet } from "./TaskChoiceSheet";
 import { detailWords, filledLine, type TaskGroupId } from "./taskFormGroups";
 import { ErrorLine, TemplateRow } from "./TaskFormParts";
-import { allowedOwners, asChoices, onlyOwnTasks } from "./taskPeople";
+import { asChoices, onlyOwnTasks, taskOwners } from "./taskPeople";
 import { canRepeat, REPEAT_NEEDS_ALL_DAY } from "./taskRepeat";
 import { twiceLabel, zoneChoices, zoneName } from "./timeZones";
 import type { CreateTask } from "./useCreateTask";
@@ -54,7 +54,7 @@ export function TaskForm({ form, work, errors, open, onToggle, onTemplate, onPla
   const [zones, setZones] = useState(false);
   const [wantsTime, setWantsTime] = useState(false); // tapped while the task repeats
 
-  const owners = allowedOwners(work, draft.ownerId);
+  const owners = taskOwners(work, draft.ownerId, draft.ownerDepartmentFilter);
   const [owner] = asChoices(work, owners);
   const timed = draft.deadlineMode === "timed";
   const timezone = draft.timezone || zone;
@@ -82,7 +82,7 @@ export function TaskForm({ form, work, errors, open, onToggle, onTemplate, onPla
       </View>
 
       <View ref={(view) => onPlace("owner", view)} collapsable={false}>
-        {onlyOwnTasks(work, owners) && draft.ownerId === work.me.id ? (
+        {!work.taskAssignments && onlyOwnTasks(work, owners) && draft.ownerId === work.me.id ? (
           <FieldFrame loose label="Accountable owner" required help="You can create tasks for yourself.">
             <View style={styles.fixed}>
               <icons.person size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} />
@@ -97,6 +97,9 @@ export function TaskForm({ form, work, errors, open, onToggle, onTemplate, onPla
             people={asChoices(work, owners)}
             value={draft.ownerId ? [draft.ownerId] : []}
             onChange={([id]) => form.chooseOwner(id)}
+            intro={draft.ownerDepartmentFilter
+              ? "Showing people in the selected department. Choose All departments to see everyone."
+              : undefined}
             error={errors.owner}
           />
         )}

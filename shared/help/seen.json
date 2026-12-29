@@ -89,7 +89,7 @@
   },
   "change-a-deadline": {
     "web": "46185e2c3b276935",
-    "app": "095332f12ff24023"
+    "app": "db18c0d6fb8e6096"
   },
   "change-a-goal": {
     "web": "4688b7a0569e9b4f",
@@ -137,7 +137,7 @@
   },
   "change-the-owner-of-a-task": {
     "web": "46185e2c3b276935",
-    "app": "81214c1a9b171f2c"
+    "app": "b45e59e27471d52d"
   },
   "change-the-status-of-a-task": {
     "web": "fc73ef31b065d22e",
@@ -189,7 +189,7 @@
   },
   "create-a-task": {
     "web": "a38e3df19f54ecf1",
-    "app": "cf005e0d0044015f"
+    "app": "da8b0963c5eecb67"
   },
   "export-a-chat": {
     "web": "cb3b602635f959e5",
@@ -346,7 +346,7 @@
   },
   "link-tasks": {
     "web": "18bf96c12f16bd9d",
-    "app": "18b857d4475e51f7"
+    "app": "6d6831d33623e49d"
   },
   "log-time-on-a-task": {
     "web": "ecced100995b9d9c",
@@ -496,7 +496,7 @@
   },
   "repeat-a-task": {
     "web": "a38e3df19f54ecf1",
-    "app": "765b01e21191a45c"
+    "app": "17d2673c6d9e7e8a"
   },
   "reset-forgotten-password": {
     "web": "ac33fa637b5eec5b",
@@ -709,7 +709,7 @@
   },
   "work-with-a-checklist": {
     "web": "e4e034722955c984",
-    "app": "33a93ac26d2752ee"
+    "app": "8679af4f5dfc1530"
   },
   "work-without-internet": {
     "web": "2147590573917f27",

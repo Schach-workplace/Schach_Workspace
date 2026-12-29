@@ -27,7 +27,7 @@ import {
   type TaskGroupId,
 } from "./taskFormGroups";
 import { ErrorLine, FormGroup, FormRow } from "./TaskFormParts";
-import { allowedCollaborators, allowedDepartments, allowedReviewers, asChoices, needsDepartment } from "./taskPeople";
+import { allowedCollaborators, asChoices, needsDepartment, taskDepartments, taskReviewers } from "./taskPeople";
 import type { CreateTask } from "./useCreateTask";
 
 export type TaskErrors = Partial<Record<TaskField, string>>;
@@ -162,11 +162,11 @@ export function NewTaskRows({ form, work, errors, open, onToggle, onPlace }: New
       <TaskChoiceSheet
         open={sheet === "department"}
         title="Department"
-        none={needsDepartment(work) ? undefined : "No department"}
+        none={work.taskAssignments ? "All departments" : needsDepartment(work) ? undefined : "No department"}
         search="Find a department"
-        choices={allowedDepartments(work, draft.departmentId).map(({ id, name }) => ({ id, label: name }))}
+        choices={taskDepartments(work, draft.departmentId).map(({ id, name }) => ({ id, label: name }))}
         value={draft.departmentId ? [draft.departmentId] : []}
-        onChange={([departmentId = ""]) => assign({ departmentId })}
+        onChange={([departmentId = ""]) => form.chooseDepartment(departmentId)}
         onClose={close}
       />
       <TaskChoiceSheet
@@ -234,7 +234,7 @@ export function NewTaskRows({ form, work, errors, open, onToggle, onPlace }: New
       />
       <Sheet open={sheet === "reviewer"} title="Reviewer" onClose={close}>
         <PersonList
-          people={asChoices(work, allowedReviewers(work, draft.ownerId))}
+          people={asChoices(work, taskReviewers(work, draft.ownerId, draft.reviewerId))}
           value={draft.reviewerId ? [draft.reviewerId] : []}
           none="No reviewer"
           onChange={([reviewerId = ""]) => {

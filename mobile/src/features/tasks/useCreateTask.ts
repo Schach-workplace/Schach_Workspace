@@ -30,7 +30,7 @@ import type { AppMessage } from "../shell/messages";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { WorkData } from "../shell/workspaceTypes";
 import { sentenceOf, statusOf } from "./taskErrors";
-import { allowedOwners } from "./taskPeople";
+import { taskDepartments, taskOwners } from "./taskPeople";
 
 /** The name of this form among the kept forms. */
 export const TASK_FORM = "task/new";
@@ -112,11 +112,12 @@ export function useCreateTask({ work, project, prefilled, onPrefilled, onProject
 
   /** The department and the reviewer follow the owner, unless the person chose them. */
   function chooseOwner(id: string) {
-    const person = allowedOwners(work, draft.ownerId).find((one) => one.id === id);
+    const person = taskOwners(work, draft.ownerId, draft.ownerDepartmentFilter).find((one) => one.id === id);
     if (locked || !person || person.id === draft.ownerId) return;
     setDraft((old) => {
       const defaults = taskOwnerDefaults(person, work);
       const manual = { ...old.manual, ownerId: id };
+      if (work.taskAssignments) manual.departmentId = defaults.departmentId;
       const next = {
         ...old,
         ...defaults,
@@ -130,6 +131,33 @@ export function useCreateTask({ work, project, prefilled, onPrefilled, onProject
     });
     // The form was opened again with its kept words, so the rules of its project are not here yet
     if (draft.projectId && found?.id !== draft.projectId) void loadProject(draft.projectId, false);
+  }
+
+  function chooseDepartment(id: string) {
+    if (!work.taskAssignments) {
+      assign({ departmentId: id });
+      return;
+    }
+    if (locked || (id && !taskDepartments(work, draft.departmentId).some((department) => department.id === id))) return;
+    setDraft((old) => {
+      const owner = taskOwners(work, old.ownerId).find((one) => one.id === old.ownerId);
+      const clearsOwner = owner?.departmentId !== id;
+      const manual = { ...old.manual };
+      if (id) manual.departmentId = id;
+      else delete manual.departmentId;
+      if (clearsOwner || id) manual.ownerId = clearsOwner ? "" : old.ownerId;
+      return {
+        ...old,
+        ownerDepartmentFilter: id,
+        departmentId: id,
+        ...(clearsOwner ? {
+          ownerId: "",
+          reviewerId: manual.reviewerId ?? "",
+          requiresApproval: manual.requiresApproval ?? !!found?.defaultRequiresApproval,
+        } : {}),
+        manual,
+      };
+    });
   }
 
   async function loadProject(id: string, prefill: boolean) {
@@ -236,6 +264,7 @@ export function useCreateTask({ work, project, prefilled, onPrefilled, onProject
     update,
     assign,
     chooseOwner,
+    chooseDepartment,
     chooseProject,
     /** For a template: the whole form at once. */
     fill: (next: (old: TaskCreateDraft) => TaskCreateDraft) => {

@@ -64,14 +64,15 @@ export type DetailValues = Pick<
 
 /** The words of every row; "" for a field that is not filled. */
 export function detailWords(draft: DetailValues, work: WorkData): Record<DetailField, string> {
-  const personName = (id: string) => work.people.find((person) => person.id === id)?.name ?? "";
+  const personName = (id: string) => work.people.find((person) => person.id === id)?.name ??
+    work.taskAssignments?.owners.find((person) => person.id === id)?.name ?? "";
   const taskTitle = (id: string) => work.tasks.find((task) => task.id === id)?.title ?? "A task that is not in the list";
   const hours = taskEffort(draft.estimatedHours);
   return {
     outcome: draft.description.trim(),
     checklist: draft.checklist.length ? counted(draft.checklist.length, "check", "checks") : "",
     tags: taskTags(draft.tags).join(", "),
-    department: work.departments?.find(({ id }) => id === draft.departmentId)?.name ?? "",
+    department: (work.taskAssignments?.departments ?? work.departments)?.find(({ id }) => id === draft.departmentId)?.name ?? "",
     project: draft.projectId
       ? (work.projects?.find(({ id }) => id === draft.projectId)?.name ?? "The chosen project")
       : "",

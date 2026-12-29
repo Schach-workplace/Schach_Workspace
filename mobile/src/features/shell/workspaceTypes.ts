@@ -181,6 +181,10 @@ export interface WorkDepartment {
   version?: number;
 }
 export interface WorkData {
+  taskAssignments?: {
+    owners: (Pick<Person, "id" | "name" | "departmentId"> & { reviewerId: string })[];
+    departments: Pick<WorkDepartment, "id" | "name">[];
+  };
   peopleBulkImportEnabled?: boolean;
   financeScope?: "none" | "personal" | "department" | "company";
   /** Changes when the rights of this person can have changed. serverBasis changes with every person of the company. */

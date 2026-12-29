@@ -199,6 +199,58 @@ describe("creating", () => {
     expect(posts()).toHaveLength(1);
   });
 
+  it("assigns across departments as a member and filters owners when a department is selected", async () => {
+    env.w = workspace("member");
+    env.w.work.taskAssignments = {
+      departments: [
+        ...env.w.work.departments,
+        { id: "sales", name: "Sales" },
+        { id: "empty", name: "Planning" },
+      ],
+      owners: [
+        { id: "me", name: "Rohan Mehta", departmentId: "d1", reviewerId: "aditi" },
+        { id: "ananya", name: "Ananya Nair", departmentId: "d1", reviewerId: "aditi" },
+        { id: "new-sales", name: "Sales Specialist", departmentId: "sales", reviewerId: "sales-head" },
+        { id: "sales-head", name: "Sales Manager", departmentId: "sales", reviewerId: "" },
+      ],
+    };
+    await show();
+    await press("Accountable owner");
+    await press("Sales Specialist");
+    await press("Department, project and links");
+    expect(find("Department, Sales")).toBeTruthy();
+
+    await press("Department, Sales");
+    await press("Site operations");
+    expect(find("Accountable owner, required, nothing chosen")).toBeTruthy();
+    await press("Accountable owner");
+    expect(find("Ananya Nair")).toBeTruthy();
+    expect(find("Sales Specialist")).toBeUndefined();
+    await press("Close");
+
+    await press("Department, Site operations");
+    await press("Planning");
+    await press("Accountable owner");
+    expect(host.textContent).toContain("There is nobody to choose yet.");
+    await press("Close");
+
+    await press("Department, Planning");
+    await press("Sales");
+    await press("Accountable owner");
+    expect(find("Ananya Nair")).toBeUndefined();
+    await press("Sales Specialist");
+    await press("Department, Sales");
+    await press("All departments");
+    await press("Accountable owner");
+    expect(find("Ananya Nair")).toBeTruthy();
+    await press("Sales Specialist");
+    await fillIn();
+    await press("Create task");
+    expect(posts()[0]).toMatchObject({
+      ownerId: "new-sales", departmentId: "sales", reviewerId: "sales-head", requiresApproval: true,
+    });
+  });
+
   it("chooses another owner, whose department and reviewer follow", async () => {
     await show();
     await press("Accountable owner");

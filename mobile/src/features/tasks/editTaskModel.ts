@@ -206,6 +206,7 @@ export function editProblems(
   // The shared rules decide; their sentences name bytes, so the form has its own
   if (taskTitleError(values.title))
     check("title", values.title.trim() ? "Use at most 240 characters." : "Give the task a title.");
+  if (!values.ownerId) check("ownerId", "Choose an owner.");
   check("description", taskFieldsError({ description: values.description }) && "Make this text shorter.");
   const moved = deadlineChanged(values, task, zone);
   if (moved) {

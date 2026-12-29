@@ -4,7 +4,7 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { keptForms } from "../shell/keepForm";
-import type { WorkTask } from "../shell/workspaceTypes";
+import type { WorkData, WorkTask } from "../shell/workspaceTypes";
 import { EditTaskScreen } from "./EditTaskScreen";
 import type { ActCallbacks } from "./useTaskDetail";
 
@@ -83,7 +83,7 @@ const save = vi.fn(async (_task: WorkTask, _change: unknown, on: ActCallbacks = 
   return { kind: "saved" };
 });
 
-const show = async (now: WorkTask | null = task(), role = "founder", more = {}) => {
+const show = async (now: WorkTask | null = task(), role = "founder", more = {}, assignmentOptions?: WorkData["taskAssignments"]) => {
   const me = person("me", "Rohan Mehta", { role });
   env.w = {
     company: "c", foreground: true, session: { user: { id: "me" } }, refresh: vi.fn(),
@@ -91,6 +91,7 @@ const show = async (now: WorkTask | null = task(), role = "founder", more = {}) 
       me, company: { id: "c", timezone: "Asia/Kolkata" },
       people: [me, person("dev", "Dev Kulkarni"), person("priya", "Priya Menon")],
       departments: [{ id: "d1", name: "Finance" }], projects: [], tasks: [],
+      taskAssignments: assignmentOptions,
     },
   };
   env.detail = { task: now, people: [], loading: false, failure: null, busy: false, load: vi.fn(), act: save, ...more };
@@ -153,6 +154,26 @@ it("starts with the values of the task and sends only what changed", async () =>
   expect(env.say).toHaveBeenCalledWith(expect.objectContaining({ kind: "done", title: "Changes saved" }));
   expect(env.router.back).toHaveBeenCalledOnce();
   expect(keptForms.unsaved).toBe(false);
+});
+
+it("changes the owner and department together after filtering the owner list", async () => {
+  await show(task(), "founder", {}, {
+    departments: [{ id: "d1", name: "Finance" }, { id: "sales", name: "Sales" }],
+    owners: [
+      { id: "dev", name: "Dev Kulkarni", departmentId: "d1", reviewerId: "" },
+      { id: "new-sales", name: "Sales Specialist", departmentId: "sales", reviewerId: "" },
+    ],
+  });
+  await press("Department, project and links");
+  await press("Department, Finance");
+  await press("Sales");
+  await press("Save changes");
+  expect(save).not.toHaveBeenCalled();
+  await press("Accountable owner");
+  expect(find("Dev Kulkarni")).toBeUndefined();
+  await press("Sales Specialist");
+  await press("Save changes");
+  expect(save.mock.calls[0][1]).toEqual({ ownerId: "new-sales", departmentId: "sales" });
 });
 
 it("asks for the reason only when the deadline changes", async () => {

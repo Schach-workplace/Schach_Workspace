@@ -21,6 +21,7 @@ Pictures: `NewTask*.jpg`. Three fields must be filled; the rest is folded so the
 - **On the same screen**: Start from a template; deadline type All day or Specific time (then time and time zone are required, India IST is the default); priority Critical, High, Medium, Low (Medium is the default).
 - **The work**: Outcome and context, Checklist, Tags.
 - **Department, project and links**: Department, Project, Parent task, Dependencies.
+- **Owner and department**: Choose an eligible owner from the same company. Their department fills in. Choosing a department first filters the owners and clears a selection from another department. Choose All departments to see the full list again.
 - **Plan and effort**: Status (To do or Backlog), Start date, Estimated effort, Recurrence (does not repeat, daily, weekly, monthly).
 - **Review and people**: Reviewer, Independent approval, Collaborators.
 

@@ -14,7 +14,7 @@ export function allowedOwners(work: WorkData, chosen = ""): Person[] {
 }
 
 /** Somebody without people of their own: the owner is always that person. */
-export function onlyOwnTasks(work: WorkData, owners: readonly Person[]): boolean {
+export function onlyOwnTasks(work: WorkData, owners: readonly Pick<Person, "id">[]): boolean {
   return owners.length === 1 && owners[0].id === work.me.id;
 }
 
@@ -36,6 +36,29 @@ export function allowedDepartments(work: WorkData, chosen = "") {
 /** A head creates tasks only in the own department, so there it cannot be left out. */
 export const needsDepartment = (work: WorkData) => work.me.role === "head" && !!work.me.departmentId;
 
+type TaskOwner = Pick<Person, "id" | "name" | "departmentId"> & Partial<Pick<Person, "title" | "managerId">>;
+
+export function taskOwners(work: WorkData, chosen: string, department = ""): TaskOwner[] {
+  const owners = work.taskAssignments?.owners ??
+    allowedOwners(work, chosen).filter(({ role }) => role !== "viewer");
+  return department ? owners.filter((person) => person.departmentId === department) : owners;
+}
+
+export function taskDepartments(work: WorkData, chosen: string) {
+  return work.taskAssignments?.departments ?? allowedDepartments(work, chosen);
+}
+
+export function assignmentName(work: WorkData, id: string) {
+  return work.people.find((person) => person.id === id)?.name ??
+    work.taskAssignments?.owners.find((person) => person.id === id)?.name;
+}
+
+export function taskReviewers(work: WorkData, ownerId: string, reviewerId: string): TaskOwner[] {
+  const reviewers = allowedReviewers(work, ownerId);
+  const assigned = work.taskAssignments?.owners.find(({ id }) => id === reviewerId && id !== ownerId);
+  return assigned && !reviewers.some(({ id }) => id === assigned.id) ? [...reviewers, assigned] : reviewers;
+}
+
 /** Who may change a template that is for this person and department: the rule for creating a task there. */
 export function mayManageTemplate(work: WorkData, ownerId: string, departmentId: string): boolean {
   const { me } = work;
@@ -46,11 +69,11 @@ export function mayManageTemplate(work: WorkData, ownerId: string, departmentId:
 }
 
 /** People for the shared list: the own name comes first and says "(you)", the detail tells two equal names apart. */
-export function asChoices(work: WorkData, people: readonly Person[]): PickPerson[] {
+export function asChoices(work: WorkData, people: readonly TaskOwner[]): PickPerson[] {
   const own = people.filter(({ id }) => id === work.me.id);
   return [...own, ...people.filter(({ id }) => id !== work.me.id)].map(({ id, name, title, departmentId }) => ({
     id,
     name: id === work.me.id ? `${name} (you)` : name,
-    detail: title || work.departments?.find((department) => department.id === departmentId)?.name,
+    detail: title || (work.taskAssignments?.departments ?? work.departments)?.find((department) => department.id === departmentId)?.name,
   }));
 }

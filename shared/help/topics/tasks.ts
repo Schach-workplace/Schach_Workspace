@@ -97,6 +97,7 @@ export const tasksHelp: readonly HelpArticle[] = [
       steps: [
         "Press **Tasks** below and then **New task**.",
         "Write the **Task title** and choose the **Accountable owner**.",
+        "To see owners from one department, open **Department, project and links** and choose a **Department** first.",
         "Choose the **Deadline** and the **Priority**.",
         "Under **More details** you can add the checklist, the project, the reviewer and more.",
         "Press **Create task**.",
@@ -105,12 +106,12 @@ export const tasksHelp: readonly HelpArticle[] = [
     tips: [
       "A task has one owner. Other people can help as collaborators.",
       "A deadline without a time means the end of that day.",
-      "In the app, the owner list follows your role and reporting line. Use the website to assign a task across departments.",
+      "On the website and in the app, you can assign a task to an eligible person in any department in your company.",
     ],
     problems: [
       {
         problem: "I cannot find a person in the list of owners.",
-        answer: "On the website, check the department filter. The owner needs an active account in this company and permission to work on tasks.",
+        answer: "Check the department filter. The owner needs an active account in this company and permission to work on tasks.",
       },
       {
         problem: "The internet broke while I created the task.",
@@ -629,14 +630,15 @@ export const tasksHelp: readonly HelpArticle[] = [
       open: "/(tabs)/work",
       steps: [
         "Press **Tasks** below, open the task and press **Edit**.",
-        "Choose the new person in **Accountable owner**.",
+        "Choose the new person in **Accountable owner**. Their department fills in automatically.",
+        "To see only owners in one department, open **Department, project and links** and choose a **Department** first.",
         "Open **Review and people** and check the **Reviewer**.",
         "Press **Save changes**.",
       ],
     },
     tips: [
       "Do you only need help? Add the person under Collaborators. The owner stays responsible.",
-      "The app limits the owner list to people you can assign under your role. The website shows eligible owners in your company when you have permission to change the task owner.",
+      "When you can change the task owner, choose an eligible person in your company.",
     ],
     problems: [
       { problem: "The owner is locked.", answer: "Only your manager can change it. Ask your manager, or write a comment on the task." },
