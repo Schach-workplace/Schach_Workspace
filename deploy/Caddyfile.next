@@ -6,6 +6,19 @@ http://:80 {
 	}
 
 	# Keep these public files available even if the Next process fails.
+	@pinnedRecovery {
+		path /sw.js /manifest.json /offline.html /icons/apple-touch-icon.png /icons/icon-192.png /icons/icon-512.png
+		file {
+			root /srv/workspace-assets/recovery
+		}
+	}
+	handle @pinnedRecovery {
+		root * /srv/workspace-assets/recovery
+		header Cache-Control no-cache
+		header X-Content-Type-Options nosniff
+		file_server
+	}
+
 	@publicRecovery {
 		path /sw.js /manifest.json /offline.html /icons/icon-192.png /icons/icon-512.png
 		file {
@@ -20,7 +33,7 @@ http://:80 {
 	}
 
 	@retainedAsset {
-		path /_next/static/*
+		path /_next/static/* /assets/*
 		file {
 			root /srv/workspace-assets
 		}
@@ -37,7 +50,7 @@ http://:80 {
 		reverse_proxy {$WORKSPACE_NEXT_UPSTREAM:web:3000}
 	}
 
-	# Existing Vite tabs can still request assets while Next serves pages.
+	# A current Vite asset may not have been archived yet.
 	handle /assets/* {
 		reverse_proxy {$WORKSPACE_GO_UPSTREAM:app:8080}
 	}

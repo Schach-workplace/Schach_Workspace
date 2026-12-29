@@ -180,12 +180,15 @@ jobs:
           docker network create schach-ci-next
           docker network connect schach-ci-next schach-next-baseline-18110
           docker build --target runtime -f frontend/Dockerfile --build-arg WORKSPACE_WEB_REVISION="$GITHUB_SHA" -t schach-ci-next-web .
-          docker run -d --name schach-ci-next-web --network schach-ci-next schach-ci-next-web
+          docker volume create schach-ci-next-static
+          docker run -d --name schach-ci-next-web --network schach-ci-next \
+            -v schach-ci-next-static:/app/retained-assets schach-ci-next-web
           docker run -d --name schach-ci-next-gateway --network schach-ci-next -p 127.0.0.1:18120:80 \
             -e WORKSPACE_GO_UPSTREAM=schach-next-baseline-18110:8080 \
             -e WORKSPACE_NEXT_UPSTREAM=schach-ci-next-web:3000 \
             -e WORKSPACE_PAGE_UPSTREAM=schach-ci-next-web:3000 \
-            -v "$PWD/deploy/Caddyfile.next:/etc/caddy/Caddyfile:ro" caddy:2-alpine
+            -v "$PWD/deploy/Caddyfile.next:/etc/caddy/Caddyfile:ro" \
+            -v schach-ci-next-static:/srv/workspace-assets:ro caddy:2-alpine
           for attempt in {1..30}; do
             if bash scripts/smoke-next-web.sh http://127.0.0.1:18120 "$GITHUB_SHA"; then
               QA_BASE_URL=http://127.0.0.1:18110 node frontend/e2e/fixtures/seed-baseline.mjs
@@ -202,13 +205,29 @@ jobs:
           QA_CANONICAL_PATHS: "1"
         run: |
           bunx playwright install --with-deps chromium
-          bunx playwright test deployment.spec.ts auth-routing.spec.ts canonical-routing.spec.ts pwa.spec.ts
+          bunx playwright test deployment.spec.ts auth-routing.spec.ts canonical-routing.spec.ts pwa.spec.ts accessibility.spec.ts
+          bunx playwright test work-realtime.spec.ts --grep "E03 retries a committed task"
       - name: Verify canonical bookmark in the built Vite fallback
         working-directory: frontend
         env:
           QA_BASE_URL: http://127.0.0.1:18110
           QA_VITE_ROLLBACK: "1"
         run: bunx playwright test canonical-routing.spec.ts --grep "E20 a built Vite fallback"
+      - name: Verify recovery files without Next
+        run: |
+          docker stop schach-ci-next-web
+          fixture=$(mktemp -d)
+          docker cp schach-ci-next-web:/app/frontend/public "$fixture/expected"
+          for asset in sw.js manifest.json offline.html icons/apple-touch-icon.png icons/icon-192.png icons/icon-512.png; do
+            curl -fsS --max-time 10 "http://127.0.0.1:18120/$asset" -o "$fixture/recovered"
+            cmp "$fixture/expected/$asset" "$fixture/recovered"
+          done
+          if curl -fs --max-time 10 http://127.0.0.1:18120/healthz -o /dev/null; then
+            echo "Next health still responds after the preview container stopped." >&2
+            exit 1
+          fi
+          health=$(curl -fsS --max-time 10 http://127.0.0.1:18120/api/health)
+          grep -q '"ok":true' <<< "$health"
       - name: Preview logs on failure
         if: failure()
         run: |

@@ -24,7 +24,7 @@
 #   BACKUP_DIR     where backups and deploy.log go          (default /backups)
 #   HEALTH_URL     local health check  (default http://127.0.0.1:8080/api/health)
 #   HEALTH_WAIT    seconds to wait for health                (default 120)
-#   NEXT_WEB_ORIGIN optional Next proxy origin for matching web/API release checks
+#   NEXT_WEB_ORIGIN optional Next proxy origin enabling asset retention and matching release checks
 #   COMPOSE_FILES  compose files, space separated  (default compose.yaml
 #                  compose.production.yaml, plus deploy/compose.livekit.yaml
 #                  when deploy/livekit.yaml exists)
@@ -79,6 +79,29 @@ compose_args=()
 for f in $COMPOSE_ENV_FILES; do compose_args+=(--env-file "$f"); done
 for f in $COMPOSE_FILES; do compose_args+=(-f "$f"); done
 dc() { docker compose "${compose_args[@]}" "$@"; }
+
+retain_vite_assets() {
+  local previous archive status=0
+  previous=$(dc ps --all --quiet app) || return 1
+  [ -n "$previous" ] || return 0
+  if [[ "$previous" == *$'\n'* ]]; then
+    echo "More than one previous app container was found." >&2
+    return 1
+  fi
+  archive=$(mktemp) || return 1
+  # Finish the source read before handing it to the replacement image. Then
+  # unpack in the volume and link only complete, previously unseen files.
+  docker cp "$previous:/app/web/assets" - >"$archive" &&
+    dc run --rm --no-deps -T --entrypoint sh web -ceu '
+      retained=/app/retained-assets
+      stage=$(mktemp -d "$retained/.vite.XXXXXX")
+      trap '\''rm -rf -- "$stage"'\'' EXIT
+      tar -xf - -C "$stage"
+      cp -a -l -n "$stage/assets" "$retained/"
+    ' <"$archive" || status=$?
+  rm -f -- "$archive"
+  return "$status"
+}
 
 say() { printf '\n== %s\n' "$*"; }
 fail() {
@@ -208,6 +231,15 @@ if ! dc build; then
   rm -f -- "$incomplete"
   log "build failed for ${NEW:0:7}; code put back to ${OLD:0:7}"
   fail "Build failed. The code is back at ${OLD:0:7} and the running version was not touched."
+fi
+if [ -n "${NEXT_WEB_ORIGIN:-}" ]; then
+  say "Preparing Vite assets and recovery files"
+  if ! retain_vite_assets || ! dc run --rm --no-deps -T web true; then
+    git reset --keep "$OLD"
+    rm -f -- "$incomplete"
+    log "web asset preparation failed for ${NEW:0:7}; code put back to ${OLD:0:7}"
+    fail "Could not prepare the web assets. The code is back at ${OLD:0:7} and existing services were not replaced."
+  fi
 fi
 
 # 6. Start, migrate, health-check ---------------------------------------------

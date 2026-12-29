@@ -35,15 +35,12 @@ services:
     depends_on:
       app:
         condition: service_healthy
-      web:
-        condition: service_healthy
     environment:
       WORKSPACE_PAGE_UPSTREAM: ${WORKSPACE_PAGE_UPSTREAM:-web:3000}
     ports:
       - "127.0.0.1:${WORKSPACE_NEXT_PROXY_PORT:-18120}:80"
     volumes:
       - ./deploy/Caddyfile.next:/etc/caddy/Caddyfile:ro
-      - ./frontend/public:/srv/workspace-public:ro
       - next_static_assets:/srv/workspace-assets:ro
     restart: unless-stopped
 volumes:
