@@ -154,6 +154,9 @@ func (s *Server) readWorkspace(w http.ResponseWriter, r *http.Request, lean bool
 	if e = db.Where("company_id = ?", a.Company.ID).Order("name").Find(&ds).Error; e != nil {
 		return e
 	}
+	if lean && a.Member.Role != "viewer" {
+		d.TaskAssignments = a.taskAssignments(ds)
+	}
 	for _, v := range ds {
 		if full || departmentIDs[v.ID] || v.ID == a.Member.DepartmentID {
 			d.Departments = append(d.Departments, v)
@@ -214,4 +217,30 @@ func (s *Server) readWorkspace(w http.ResponseWriter, r *http.Request, lean bool
 		d.FinanceEvents = []FinanceEvent{}
 	}
 	return respond(w, 200, d)
+}
+
+func (a *access) taskAssignments(departments []Department) *taskAssignmentOptions {
+	options := &taskAssignmentOptions{Owners: []taskOwnerOption{}, Departments: []taskDepartmentOption{}}
+	heads := make(map[string]string)
+	for _, d := range departments {
+		options.Departments = append(options.Departments, taskDepartmentOption{ID: d.ID, Name: d.Name})
+		heads[d.ID] = d.HeadID
+	}
+	for id, m := range a.Members {
+		if !a.canAssignTask(id, m.DepartmentID) {
+			continue
+		}
+		reviewer := ""
+		for _, candidate := range []string{m.ManagerID, heads[m.DepartmentID]} {
+			if candidate != id && a.activeUser(candidate) && a.Members[candidate].Role != "viewer" {
+				reviewer = candidate
+				break
+			}
+		}
+		options.Owners = append(options.Owners, taskOwnerOption{
+			ID: id, Name: a.Users[id].Name, DepartmentID: m.DepartmentID, ReviewerID: reviewer,
+		})
+	}
+	sort.Slice(options.Owners, func(i, j int) bool { return options.Owners[i].Name < options.Owners[j].Name })
+	return options
 }

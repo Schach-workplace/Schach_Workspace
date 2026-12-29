@@ -8,6 +8,10 @@ import (
 )
 
 func prepareTaskPatch(tx *gorm.DB, a *access, old Task, version int64, f map[string]json.RawMessage, graph map[string]Task) (Task, error) {
+	return prepareTaskPatchWithOwner(tx, a, old, version, f, graph, a.canCreate)
+}
+
+func prepareTaskPatchWithOwner(tx *gorm.DB, a *access, old Task, version int64, f map[string]json.RawMessage, graph map[string]Task, allowed func(string, string) bool) (Task, error) {
 	t := old
 	var e error
 	if a.Member.Role == "viewer" {
@@ -42,7 +46,7 @@ func prepareTaskPatch(tx *gorm.DB, a *access, old Task, version int64, f map[str
 	if !a.canStructure(old) && structuralChanged(old, t) {
 		return t, denied()
 	}
-	if (old.OwnerID != t.OwnerID || old.DepartmentID != t.DepartmentID) && !a.canCreate(t.OwnerID, t.DepartmentID) {
+	if (old.OwnerID != t.OwnerID || old.DepartmentID != t.DepartmentID) && !allowed(t.OwnerID, t.DepartmentID) {
 		return t, denied()
 	}
 	if e := validateDeadline(&t); e != nil {

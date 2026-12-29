@@ -144,6 +144,10 @@ func authorizeTaskResults(tx *gorm.DB, a *access, result BusinessResult) error {
 // This callback creates neither identifiers nor workflow side effects. Creation
 // validation runs only for a first execution, allowing changed canonical tasks.
 func authorizeTaskCreation(tx *gorm.DB, a *access, f map[string]json.RawMessage) error {
+	return authorizeTaskWithOwner(tx, a, f, a.canCreate)
+}
+
+func authorizeTaskWithOwner(tx *gorm.DB, a *access, f map[string]json.RawMessage, allowed func(string, string) bool) error {
 	if a.Member.Role == "viewer" {
 		return denied()
 	}
@@ -159,7 +163,7 @@ func authorizeTaskCreation(tx *gorm.DB, a *access, f map[string]json.RawMessage)
 	if e := validateTask(tx, a, &t); e != nil {
 		return e
 	}
-	if !a.activeUser(t.OwnerID) || !a.canCreate(t.OwnerID, t.DepartmentID) {
+	if !a.activeUser(t.OwnerID) || !allowed(t.OwnerID, t.DepartmentID) {
 		return denied()
 	}
 	if t.ReviewerID != "" && (!a.activeUser(t.ReviewerID) || a.Members[t.ReviewerID].Role == "viewer" || t.ReviewerID == t.OwnerID) {

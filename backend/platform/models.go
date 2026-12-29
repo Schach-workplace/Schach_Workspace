@@ -237,7 +237,29 @@ type Session struct {
 	Companies              []Company `json:"companies"`
 	PasswordChangeRequired bool      `json:"passwordChangeRequired,omitempty"`
 }
+
+// Keep assignment options separate from the permission-scoped people and
+// department records. Task creators do not need emails or personnel details.
+type taskAssignmentOptions struct {
+	Owners      []taskOwnerOption      `json:"owners"`
+	Departments []taskDepartmentOption `json:"departments"`
+}
+
+type taskOwnerOption struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	DepartmentID string `json:"departmentId"`
+	ReviewerID   string `json:"reviewerId"`
+}
+
+type taskDepartmentOption struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type WorkspaceData struct {
+	TaskAssignments *taskAssignmentOptions `json:"taskAssignments,omitempty"`
+
 	ReadBasis          string            `json:"readBasis"`
 	Company            Company           `json:"company"`
 	Me                 Person            `json:"me"`

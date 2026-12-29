@@ -144,6 +144,50 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     );
   });
 
+  it('lets a member select an owner first or narrow the list by department', async () => {
+    await mount(true, 'tasks');
+    fireEvent.click(screen.getByRole('button', { name: 'New task' }));
+    const drawer = await screen.findByRole('dialog');
+    const dialog = within(drawer);
+    const owner = dialog.getByLabelText('Accountable owner') as HTMLSelectElement;
+    const department = dialog.getByLabelText('Department') as HTMLSelectElement;
+    const reviewer = dialog.getByLabelText('Reviewer') as HTMLSelectElement;
+    chooseOption(owner, 'u-sameer');
+    expect(department.value).toBe('d-sales');
+    expect(reviewer.value).toBe('u-neha');
+    chooseOption(department, 'd-eng');
+    expect(owner.value).toBe('');
+    expect(reviewer.value).toBe('');
+    const list = openSelect(owner);
+    const choices = within(list)
+      .getAllByRole('option')
+      .map((o) => o.dataset.choiceValue);
+    expect(choices).toContain('u-member');
+    expect(choices).not.toContain('u-sameer');
+    closeSelect(list);
+    chooseOption(department, 'd-sales');
+    chooseOption(owner, 'u-sameer');
+    expect(owner.value).toBe('u-sameer');
+    chooseOption(department, '');
+    chooseOption(owner, 'u-member');
+    expect(department.value).toBe('d-eng');
+    expect(reviewer.value).toBe('u-head');
+    chooseOption(owner, 'u-sameer');
+    const title = 'Coordinate a delivery across departments';
+    changeField(dialog.getByLabelText('Task title'), { target: { value: title } });
+    const { todayInTimezone, addDays } = await import('./data/metrics');
+    changeField(dialog.getByLabelText('Deadline'), {
+      target: { value: addDays(todayInTimezone('Asia/Kolkata'), 7) },
+    });
+    fireEvent.click(dialog.getByRole('button', { name: 'Create task' }));
+    await waitFor(() => expect(drawer.isConnected).toBe(false));
+    expect((await current()).tasks.find((t) => t.title === title)).toMatchObject({
+      ownerId: 'u-sameer',
+      departmentId: 'd-sales',
+      reviewerId: 'u-neha',
+    });
+  });
+
   it('creates a task with selected-owner defaults and persists checklist progress', async () => {
     await mount(false, 'tasks');
     fireEvent.click(screen.getByRole('button', { name: 'New task' }));

@@ -387,6 +387,20 @@ function scopedDemoWorkspace(w: WorkspaceData, me: Person): WorkspaceData {
     ]),
     ...financial,
     me,
+    taskAssignments: {
+      departments: w.departments.map(({ id, name }) => ({ id, name })),
+      owners: w.people
+        .filter((p) => p.active && p.role !== 'viewer')
+        .map(({ id, name, departmentId, managerId }) => {
+          const head = w.departments.find((d) => d.id === departmentId)?.headId;
+          const reviewerId = [managerId, head].find(
+            (candidate) =>
+              candidate !== id &&
+              w.people.some((p) => p.id === candidate && p.active && p.role !== 'viewer'),
+          );
+          return { id, name, departmentId, reviewerId: reviewerId || '' };
+        }),
+    },
     people,
     projects,
     goals,
@@ -444,10 +458,12 @@ function validateTask(w: WorkspaceData, me: Person, t: Task, previous?: Task) {
   if (!['none', 'daily', 'weekly', 'monthly'].includes(t.recurrence))
     fail('Choose a supported repeat interval.');
   const owner = person(w, t.ownerId);
-  if (!canAssign(w, me, owner)) fail('You can assign work only within your reporting scope.');
+  const assigning =
+    !previous || previous.ownerId !== t.ownerId || previous.departmentId !== t.departmentId;
+  if (assigning && owner.role === 'viewer') fail('Choose an owner who can work on tasks.');
   if (t.departmentId && !w.departments.some((d) => d.id === t.departmentId))
     fail('Choose a department in this company.');
-  if (!leadership(me) && t.departmentId !== owner.departmentId)
+  if (assigning && t.departmentId !== owner.departmentId)
     fail('The task must belong to its owner’s department.');
   if (t.projectId && !w.projects.some((p) => p.id === t.projectId))
     fail('Choose a project in this company.');

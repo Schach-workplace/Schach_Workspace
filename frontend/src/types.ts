@@ -198,6 +198,10 @@ export interface Session {
   passwordChangeRequired?: boolean;
 }
 export interface WorkspaceData {
+  taskAssignments?: {
+    owners: (Pick<Person, 'id' | 'name' | 'departmentId'> & { reviewerId: string })[];
+    departments: Pick<Department, 'id' | 'name'>[];
+  };
   peopleBulkImportEnabled?: boolean;
   readBasis?: string;
   company: Company;

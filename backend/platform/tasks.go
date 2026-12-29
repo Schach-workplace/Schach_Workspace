@@ -347,7 +347,10 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) error {
 			if e := s.intelligencePublicationAccess(tx, a, basis, "", nil); e != nil {
 				return e
 			}
-			return authorizeTaskCreation(tx, a, f)
+			if basis != nil {
+				return authorizeTaskCreation(tx, a, f)
+			}
+			return authorizeTaskWithOwner(tx, a, f, a.canAssignTask)
 		}
 		apply := func() (BusinessResult, error) {
 			t, e := makeTask(a, f)
@@ -436,7 +439,7 @@ func (s *Server) patchTask(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
-		next, e := prepareTaskPatch(tx, a, old, version, f, nil)
+		next, e := prepareTaskPatchWithOwner(tx, a, old, version, f, nil, a.canAssignTask)
 		if e != nil {
 			return e
 		}

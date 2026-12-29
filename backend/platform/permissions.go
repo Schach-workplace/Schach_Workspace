@@ -157,6 +157,13 @@ func (a *access) canCreate(owner, department string) bool {
 	}
 	return false
 }
+
+// Direct task assignment does not grant reporting, project or directory access.
+func (a *access) canAssignTask(owner, department string) bool {
+	return a.Member.Role != "viewer" && a.activeUser(owner) &&
+		a.Members[owner].Role != "viewer" && a.Members[owner].DepartmentID == department
+}
+
 func (a *access) activeUser(id string) bool {
 	m, ok := a.Members[id]
 	return ok && m.Active && a.Users[id].ID != "" && !a.Users[id].Suspended

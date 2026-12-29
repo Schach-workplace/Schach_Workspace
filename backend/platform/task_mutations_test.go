@@ -8,6 +8,73 @@ import (
 	"testing"
 )
 
+func TestTaskPickerAcrossDepartments(t *testing.T) {
+	s, db := testServer(t)
+	founder := login(t, s, "founder@example.com")
+	cid := firstCompany(t, s, founder)
+	base := "/api/companies/" + cid
+	sales := financeOK(t, s, "POST", base+"/departments", map[string]any{"name": "Sales"}, founder)["id"].(string)
+	tech := financeOK(t, s, "POST", base+"/departments", map[string]any{"name": "Tech"}, founder)["id"].(string)
+	addPersonInDepartment(t, s, founder, cid, "creator@example.com", "member", tech)
+	owner := addPersonInDepartment(t, s, founder, cid, "sales@example.com", "member", sales)
+	viewer := addPerson(t, s, founder, cid, "reader@example.com", "viewer")
+	inactive := addPerson(t, s, founder, cid, "inactive-picker@example.com", "member")
+	if err := db.Model(&Membership{}).Where("company_id = ? AND user_id = ?", cid, inactive).Update("active", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	other := financeOK(t, s, "POST", "/api/companies", map[string]any{"name": "Other company", "slug": "other-picker", "timezone": "UTC", "color": "#F97316", "industry": "Operations"}, founder)["id"].(string)
+	foreign := addPerson(t, s, founder, other, "outside-picker@example.com", "member")
+	member := login(t, s, "creator@example.com")
+	bootstrap := financeOK(t, s, "GET", base+"/bootstrap", nil, member)
+	for _, item := range bootstrap["people"].([]any) {
+		if item.(map[string]any)["id"] == owner {
+			t.Fatal("assignment exposed the full Sales profile")
+		}
+	}
+	options := bootstrap["taskAssignments"].(map[string]any)
+	found := false
+	for _, item := range options["owners"].([]any) {
+		p := item.(map[string]any)
+		if p["email"] != nil || p["id"] == viewer || p["id"] == inactive || p["id"] == foreign {
+			t.Fatal("unexpected assignment option", p)
+		}
+		if p["id"] == owner && p["departmentId"] == sales {
+			found = true
+		}
+	}
+	if !found || len(options["departments"].([]any)) < 2 {
+		t.Fatal("missing cross-department assignment options")
+	}
+	body := taskBody(owner)
+	body["departmentId"] = tech
+	if st, _, _ := req(t, s, "POST", base+"/tasks", body, member); st != 403 {
+		t.Fatalf("accepted mismatched department: %d", st)
+	}
+	body["departmentId"] = sales
+	id := createTask(t, s, member, cid, body)
+	got := taskState(t, s, login(t, s, "sales@example.com"), cid, id)
+	if got["ownerId"] != owner || got["departmentId"] != sales {
+		t.Fatal("assignment was not saved")
+	}
+	self := createTask(t, s, founder, cid, taskBody(me(t, s, founder)))
+	patch := map[string]any{"version": 1, "ownerId": owner, "departmentId": sales}
+	financeOK(t, s, "PATCH", base+"/tasks/"+self, patch, founder)
+	if st, _, _ := req(t, s, "GET", base+"/tasks/"+self, nil, member); st != 404 {
+		t.Fatalf("picker granted unrelated task visibility: %d", st)
+	}
+	if st, _, _ := req(t, s, "POST", base+"/tasks", body, login(t, s, "reader@example.com")); st != 403 {
+		t.Fatalf("viewer created a task: %d", st)
+	}
+	if st, _, _ := req(t, s, "POST", base+"/tasks", taskBody(viewer), member); st != 403 {
+		t.Fatalf("assigned to read-only viewer: %d", st)
+	}
+	for _, id := range []string{inactive, foreign} {
+		if st, _, _ := req(t, s, "POST", base+"/tasks", taskBody(id), member); st != 422 {
+			t.Fatalf("accepted unavailable owner: %d", st)
+		}
+	}
+}
+
 func TestAssignedTaskDefinition(t *testing.T) {
 	s, _ := testServer(t)
 	founder := login(t, s, "founder@example.com")

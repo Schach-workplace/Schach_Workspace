@@ -73,11 +73,9 @@ import { useRecordDraft, useUserDraftState, type RecordDraftMemory } from './use
 import type { CreateTaskInput, Task, Person } from '../types';
 import {
   Avatar,
-  canAdmin,
   canEditTask,
   canManage,
   canStructureTask,
-  ownsScope,
   dateLabel,
   ErrorMessage,
   Field,
@@ -312,6 +310,21 @@ function TaskDrawerBody({
     ...(!task ? business.attempt?.payload : {}),
     ...((memory.patch as Partial<Draft>) ?? {}),
   }));
+  // An inferred department describes the owner. Only a manual choice narrows the list.
+  const [ownerFilter, setOwnerFilter] = useUserDraftState(memory, 'ownerFilter', '');
+  const departments = data.taskAssignments?.departments ?? data.departments;
+  const owners =
+    data.taskAssignments?.owners ??
+    data.people
+      .filter((p) => p.active && p.role !== 'viewer')
+      .map((p) => ({
+        ...p,
+        reviewerId:
+          p.managerId || data.departments.find((d) => d.id === p.departmentId)?.headId || '',
+      }));
+  const ownerOptions = owners.filter((p) => !ownerFilter || p.departmentId === ownerFilter);
+  const reviewers = data.people.filter((p) => p.active && p.role !== 'viewer');
+  const assignedReviewer = owners.find((p) => p.id === draft.reviewerId);
   const [wallTime, setWallTime] = useUserDraftState(
     memory,
     'wallTime',
@@ -340,7 +353,15 @@ function TaskDrawerBody({
       memory.baseVersion ??= version;
       memory.dirty = true;
     } else
-      for (const key of ['patch', 'baseVersion', 'dirty', 'tagText', 'wallTime', 'foldChoice'])
+      for (const key of [
+        'patch',
+        'baseVersion',
+        'dirty',
+        'tagText',
+        'wallTime',
+        'foldChoice',
+        'ownerFilter',
+      ])
         delete memory[key];
     setDirtyState(next);
   };
@@ -411,12 +432,38 @@ function TaskDrawerBody({
       setFetchedTagText(task.tags.join(', '));
     }
   }, [task, dirty]); // Retain unsaved edits when a newer version arrives.
-  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
+  const updateDraft = (patch: Partial<Draft>) => {
     if (!task && business.attempt) return;
-    memory.patch = { ...((memory.patch as Partial<Draft>) ?? {}), [key]: value };
-    setDraft((d) => ({ ...d, [key]: value }));
+    memory.patch = { ...((memory.patch as Partial<Draft>) ?? {}), ...patch };
+    setDraft((d) => ({ ...d, ...patch }));
     setDirty(true);
   };
+  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => updateDraft({ [key]: value });
+  function changeOwner(id: string) {
+    const owner = ownerOptions.find((p) => p.id === id);
+    if (!owner) return;
+    const patch: Partial<Draft> = { ownerId: id, departmentId: owner.departmentId };
+    if (!task) {
+      patch.reviewerId = owner.reviewerId !== id ? owner.reviewerId : '';
+      patch.requiresApproval = !!patch.reviewerId;
+    } else if (draft.reviewerId === id) {
+      patch.reviewerId = '';
+    }
+    updateDraft(patch);
+  }
+  function changeDepartment(departmentId: string) {
+    setOwnerFilter(departmentId);
+    const owner = owners.find((p) => p.id === draft.ownerId);
+    if (owner && owner.departmentId === departmentId) {
+      updateDraft({ departmentId });
+      return;
+    }
+    updateDraft({
+      departmentId,
+      ownerId: '',
+      ...(!task ? { reviewerId: '', requiresApproval: false } : {}),
+    });
+  }
   function addChecklistItem() {
     if (!canAdd) return;
     set('checklist', [
@@ -444,6 +491,10 @@ function TaskDrawerBody({
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!canSave || store.saving || submitting.current) return;
+    if (!draft.ownerId) {
+      setError('Choose an accountable owner before saving.');
+      return;
+    }
     if (pendingError && (task || !business.attempt)) {
       setShowPendingError(true);
       checkInput.current?.focus();
@@ -703,6 +754,7 @@ function TaskDrawerBody({
                 )
                   return;
                 setDraft(makeDraft(task));
+                setOwnerFilter('');
                 setVersion(task.version);
                 setFetchedTagText(task.tags.join(', '));
                 setDirty(false);
@@ -940,39 +992,27 @@ function TaskDrawerBody({
                   </span>
                 )}
                 <div className="form-grid">
-                  <Field label="Accountable owner" required>
+                  <Field
+                    label="Accountable owner"
+                    required
+                    hint={
+                      ownerFilter && !ownerOptions.length
+                        ? 'No eligible owners in this department.'
+                        : undefined
+                    }
+                  >
                     <WorkspaceSelect
                       required
                       disabled={!structural}
                       value={draft.ownerId}
-                      onValueChange={(selectedValue) => {
-                        const person = data.people.find((p) => p.id === selectedValue);
-                        set('ownerId', selectedValue);
-                        if (!task && person) {
-                          const reviewer =
-                            person.managerId ||
-                            data.departments.find((d) => d.id === person.departmentId)?.headId ||
-                            '';
-                          setDraft((d) => ({
-                            ...d,
-                            ownerId: person.id,
-                            departmentId: person.departmentId,
-                            reviewerId: reviewer !== person.id ? reviewer : '',
-                            requiresApproval: !!reviewer && reviewer !== person.id,
-                          }));
-                        }
-                      }}
+                      onValueChange={changeOwner}
                     >
                       <SelectOption value="">Choose a person</SelectOption>
-                      {data.people
-                        .filter(
-                          (p) => p.active && (ownsScope(data, p.id) || p.id === draft.ownerId),
-                        )
-                        .map((p) => (
-                          <SelectOption key={p.id} value={p.id}>
-                            {p.name}
-                          </SelectOption>
-                        ))}
+                      {ownerOptions.map((p) => (
+                        <SelectOption key={p.id} value={p.id}>
+                          {p.name}
+                        </SelectOption>
+                      ))}
                     </WorkspaceSelect>
                   </Field>
                   <Field label="Status">
@@ -1000,21 +1040,14 @@ function TaskDrawerBody({
                     <WorkspaceSelect
                       disabled={!structural}
                       value={draft.departmentId}
-                      onValueChange={(selectedValue) => set('departmentId', selectedValue)}
+                      onValueChange={changeDepartment}
                     >
-                      <SelectOption value="">No department</SelectOption>
-                      {data.departments
-                        .filter(
-                          (d) =>
-                            canAdmin(data) ||
-                            d.id === data.me.departmentId ||
-                            d.id === draft.departmentId,
-                        )
-                        .map((d) => (
-                          <SelectOption key={d.id} value={d.id}>
-                            {d.name}
-                          </SelectOption>
-                        ))}
+                      <SelectOption value="">All departments</SelectOption>
+                      {departments.map((d) => (
+                        <SelectOption key={d.id} value={d.id}>
+                          {d.name}
+                        </SelectOption>
+                      ))}
                     </WorkspaceSelect>
                   </Field>
                   <Field label="Project">
@@ -1206,8 +1239,13 @@ function TaskDrawerBody({
                       }}
                     >
                       <SelectOption value="">No reviewer</SelectOption>
-                      {data.people
-                        .filter((p) => p.active && p.role !== 'viewer' && p.id !== draft.ownerId)
+                      {assignedReviewer && !reviewers.some((p) => p.id === assignedReviewer.id) && (
+                        <SelectOption value={assignedReviewer.id}>
+                          {assignedReviewer.name}
+                        </SelectOption>
+                      )}
+                      {reviewers
+                        .filter((p) => p.id !== draft.ownerId)
                         .map((p) => (
                           <SelectOption key={p.id} value={p.id}>
                             {p.name}
