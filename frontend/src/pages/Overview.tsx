@@ -1,3 +1,6 @@
+import RoleOverview from '../components/RoleOverview';
+import { supportedRole } from '../../../shared/planning/overview';
+import { originalDeadlineMet } from '../data/deadlines';
 import AcceptedWorkChart from '../components/AcceptedWorkChart';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -80,24 +83,19 @@ export default function Overview({
   const { data: workspace } = useWorkspace();
   const data = workspace!;
   const date = today(data.company.timezone);
-  const overdue = data.tasks.filter((t) => isOverdue(t, date));
-  const blocked = data.tasks.filter((t) => t.status === 'blocked');
-  const review = data.tasks.filter((t) => t.status === 'in_review');
-  const soon = data.tasks.filter(
-    (t) => isOpen(t) && !!t.dueDate && t.dueDate >= date && t.dueDate <= addDays(date, 7),
+  const rolePanel = supportedRole(data.me.role) && data.me.role !== 'member';
+  const scoped = data.me.role === 'head' ? data.tasks.filter(t=>t.departmentId===data.me.departmentId) : data.tasks;
+  const overdue = scoped.filter((t) => isOverdue(t, date));
+  const blocked = scoped.filter((t) => t.status === 'blocked');
+  const review = scoped.filter((t) => t.status === 'in_review');
+  const soon = scoped.filter(
+    (t) => isOpen(t) && !isOverdue(t,date) && !!t.dueDate && t.dueDate >= date && t.dueDate <= addDays(date, 6),
   );
-  const completed = data.tasks.filter(
-    (t) => t.status === 'done' && t.completedAt && t.originalDueDate,
+  const completed = scoped.filter(
+    (t) => t.status === 'done' && t.completedAt && t.originalDueDate && Number.isFinite(Date.parse(t.completedAt)) &&
+      todayOf(t.completedAt,data.company.timezone)>=addDays(date,-29) && todayOf(t.completedAt,data.company.timezone)<=date,
   );
-  const ontime = completed.filter(
-    (t) =>
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone: data.company.timezone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(new Date(t.completedAt)) <= t.originalDueDate,
-  );
+  const ontime = completed.filter(t=>originalDeadlineMet(t,data.company.timezone));
   const [focus, setFocus] = useState('overdue');
   const focusRows =
     focus === 'overdue'
@@ -110,7 +108,7 @@ export default function Overview({
   const days = Array.from({ length: 7 }, (_, i) => addDays(date, i - 6));
   const completedDays = days.map(
     (day) =>
-      data.tasks.filter(
+      scoped.filter(
         (t) =>
           t.status === 'done' &&
           t.completedAt &&
@@ -118,14 +116,14 @@ export default function Overview({
       ).length,
   );
   const totalAccepted = completedDays.reduce((a, b) => a + b, 0);
-  const attentionCount = data.tasks.filter(
+  const attentionCount = scoped.filter(
     (t) => isOverdue(t, date) || ['blocked', 'in_review'].includes(t.status),
   ).length;
-  const activeProjects = data.projects.filter((p) => p.status === 'active');
+  const activeProjects = data.projects.filter(p=>data.me.role!=='head'||p.departmentId===data.me.departmentId).filter((p) => p.status === 'active');
   const cards = [
     {
       title: 'Open commitments',
-      value: data.tasks.filter(isOpen).length,
+      value: scoped.filter(isOpen).length,
       icon: Layers3,
       className: 'neutral',
       detail: `Across ${activeProjects.length} active projects`,
@@ -146,7 +144,7 @@ export default function Overview({
       value: review.length,
       icon: ShieldCheck,
       className: 'purple',
-      detail: review.length ? 'Ready for a decision' : 'No pending decisions',
+      detail: review.length ? 'Across visible review queues' : 'No pending decisions',
       action: () => onNavigate('tasks', { status: 'in_review' }),
     },
     {
@@ -154,7 +152,7 @@ export default function Overview({
       value: completed.length ? `${percent(ontime.length, completed.length)}%` : '—',
       icon: CheckCheck,
       className: 'green',
-      detail: `${ontime.length} of ${completed.length} accepted · original deadline`,
+      detail: `${ontime.length} of ${completed.length} accepted · last 30 days`,
       action: () => onNavigate('reports'),
     },
   ];
@@ -217,7 +215,8 @@ export default function Overview({
           </div>
         </Card>
       )}
-      <div className="metric-grid">
+      {rolePanel && <RoleOverview key={JSON.stringify([data.company.id,data.me.id,data.me.role,data.readBasis])} data={data} onTask={onTask} onNavigate={onNavigate}/>}
+      <div className={rolePanel?'sig-legacy':'metric-grid'}>
         {cards.map((c) => (
           <Button className={`metric-card metric-${c.className}`} key={c.title} onClick={c.action}>
             <div className="metric-card-label">
@@ -375,8 +374,8 @@ export default function Overview({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.departments.map((d) => {
-                  const tasks = data.tasks.filter(
+                {data.departments.filter(d=>data.me.role!=='head'||d.id===data.me.departmentId).map((d) => {
+                  const tasks = scoped.filter(
                     (t) => t.departmentId === d.id && t.status !== 'cancelled',
                   );
                   const done = tasks.filter((t) => t.status === 'done').length;
@@ -446,7 +445,7 @@ export default function Overview({
           />
           <div className="project-health-list">
             {activeProjects.slice(0, 4).map((p) => {
-              const tasks = data.tasks.filter(
+              const tasks = scoped.filter(
                 (t) => t.projectId === p.id && t.status !== 'cancelled',
               );
               const risk = tasks.filter((t) => t.status === 'blocked' || isOverdue(t, date)).length;

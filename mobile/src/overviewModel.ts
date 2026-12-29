@@ -13,6 +13,8 @@ export interface OverviewTask {
   dueDate: string;
   dueAt: string;
   originalDueDate?: string;
+  originalDeadlineMode?: string;
+  originalDueAt?: string;
   completedAt?: string;
 }
 export interface OverviewSource {
@@ -71,7 +73,9 @@ export function overview(data: OverviewSource, now = new Date()) {
     (t) => t.status === "done" && t.completedAt && t.originalDueDate,
   );
   const ontime = completed.filter(
-    (t) => companyDate(new Date(t.completedAt!), zone) <= t.originalDueDate!,
+    (t) => t.originalDeadlineMode === "timed"
+      ? !!t.originalDueAt && Date.parse(t.completedAt!) <= Date.parse(t.originalDueAt)
+      : companyDate(new Date(t.completedAt!), zone) <= t.originalDueDate!,
   );
   const days = Array.from({ length: 7 }, (_, i) => shiftDate(date, i - 6));
   const pulse = days.map((day) => ({

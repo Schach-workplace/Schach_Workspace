@@ -1,7 +1,9 @@
 // M11-T27.3: one week of work for each person, against the own weekly hours of that person (D-HOME-04, D-WORK-03).
 // The filter icon opens WorkloadFiltersSheet, a row opens the tasks of this person: WorkloadPersonSheet (D-WORK-01).
 import { router } from "expo-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { capacityBands, capacityIndex, capacityOptions, PEOPLE_PER_PAGE, type CapacityBand } from "../../../../shared/planning/workloadPeople";
+import { SearchField } from "../../ui/SearchField";
 // eslint-disable-next-line no-restricted-imports -- the row of a person: hours beside the name, one bar under both. No part of src/ui is like it
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Avatar } from "../../ui/Avatar";
@@ -42,7 +44,8 @@ function weekWords(from: string, thisWeek: string): { title: string; inText: str
 }
 
 function WorkloadPage() {
-  const { company } = useWorkspace();
+  const { large } = useTextSize();
+  const { company, work: directory } = useWorkspace();
   const work = useWorkload(1);
   const { zone, from, to, thisWeek, setFrom, view, denied, error, loading, reload, owner, department } = work;
   const [pulled, setPulled] = useState(false);
@@ -55,8 +58,20 @@ function WorkloadPage() {
 
   const { title, inText } = weekWords(from, thisWeek);
   const week = view?.weeks[0];
-  const rows = workloadRows(week?.people ?? []);
-  const steps = useRowsInSteps(rows);
+  const [query, setQuery] = useState("");
+  const [band, setBand] = useState<CapacityBand>("all");
+  const reset = () => {
+    setQuery("");
+    setBand("all");
+  };
+  const index = useMemo(
+    () => capacityIndex(view?.weeks ?? [], directory?.people ?? [], directory?.departments ?? []),
+    [view, directory],
+  );
+  const rows = useMemo(() => {
+    const ids = new Set(index.matches(query, band).map(p => p.id));
+    return workloadRows((week?.people ?? []).filter(p => ids.has(p.id)));
+  }, [index, query, band, week]);
   const tooMuch = tooMuchText(rows, inText);
   const missing = view ? missingText(view.coverage) : "";
   const person = week?.people.find(({ id }) => id === chosen.id);
@@ -125,7 +140,7 @@ function WorkloadPage() {
               onPress={() => work.choose({ departmentId: "" })}
             />
           ) : null}
-          <TextButton label="Clear" spokenLabel="Clear all filters" onPress={work.clearFilters} />
+          <TextButton label="Clear" spokenLabel="Clear all filters" onPress={() => { reset(); work.clearFilters(); }} />
         </View>
       ) : null}
 
@@ -146,6 +161,20 @@ function WorkloadPage() {
         <Loading label="Loading the workload" />
       ) : (
         <>
+          {index.total > 0 && (
+            <View style={styles.search}>
+              <SearchField label="Search workload" placeholder={large ? "Find a person" : "Name, employee ID or department"} value={query} onChange={setQuery} />
+              <View style={styles.bands}>
+                {capacityOptions.map(option => (
+                  <FilterChip key={option} label={capacityBands[option]} choice="one" on={band === option}
+                    onPress={() => setBand(option)} />
+                ))}
+                {!!(query || band !== "all") && (
+                  <TextButton label="Clear" spokenLabel="Clear list filters" onPress={reset} />
+                )}
+              </View>
+            </View>
+          )}
           {rows.length ? (
             <>
               {tooMuch ? (
@@ -153,24 +182,18 @@ function WorkloadPage() {
                   <Notice kind="red" icon={icons.failed} text={tooMuch} />
                 </View>
               ) : null}
-              <View style={!tooMuch && from === thisWeek && styles.listAlone}>
-                {steps.rows.map((row, index) => (
-                  <PersonRow
-                    key={row.id}
-                    row={row}
-                    first={index === 0}
-                    onPress={() => setChosen({ id: row.id, open: true })}
-                  />
-                ))}
-              </View>
-              <LoadMore more={steps.more} load={steps.showMore} testID="workload-more" />
+              <PeopleList
+                key={JSON.stringify([from, owner?.id, department?.id, query, band])}
+                rows={rows}
+                onOpen={id => setChosen({ id, open: true })}
+              />
             </>
           ) : (
             <ScreenState
               icon={icons.workload}
-              title={`Nobody has work ${inText}`}
+              title={index.total ? "No people match these filters" : `Nobody has work ${inText}`}
               detail={
-                owner || department
+                index.total ? "Clear the search or choose another workload." : owner || department
                   ? "The filters may hide people. Clear them to see everybody."
                   : "Open tasks with a date in the week show here."
               }
@@ -192,7 +215,7 @@ function WorkloadPage() {
           </View>
           <View style={styles.notes}>
             <Text style={styles.note}>
-              {"A task over two weeks counts in both weeks. People without open tasks are not in this list."}
+              {"Each week shows your share of the hours planned for that week. Progress reduces the hours left."}
             </Text>
             <Text style={styles.note}>
               {`Numbers from ${instantDay(view.generatedAt, view.timezone, now)}, ${clockWords(Date.parse(view.generatedAt), view.timezone)}`}
@@ -205,7 +228,7 @@ function WorkloadPage() {
         filters={{ ownerId: owner?.id ?? "", departmentId: department?.id ?? "" }}
         owners={work.owners}
         departments={work.departments}
-        onShow={work.choose}
+        onShow={next => { reset(); work.choose(next); }}
         onClose={() => setFiltering(false)}
       />
       {row && person ? (
@@ -225,6 +248,19 @@ function WorkloadPage() {
         />
       ) : null}
     </PageFrame>
+  );
+}
+
+function PeopleList({ rows, onOpen }: { rows: WorkloadRow[]; onOpen: (id: string) => void }) {
+  const steps = useRowsInSteps(rows, PEOPLE_PER_PAGE);
+  return (
+    <>
+      <Text style={styles.count}>{rows.length === 1 ? "1 person" : `Showing ${steps.rows.length} of ${rows.length} people`}</Text>
+      {steps.rows.map((row, index) => (
+        <PersonRow key={row.id} row={row} first={index === 0} onPress={() => onOpen(row.id)} />
+      ))}
+      <LoadMore more={steps.more} load={steps.showMore} testID="workload-more" />
+    </>
   );
 }
 
@@ -295,7 +331,9 @@ const styles = StyleSheet.create({
     gap: space.sm,
   },
   around: { padding: space.lg },
-  listAlone: { paddingTop: space.lg },
+  search: { paddingHorizontal: space.lg, paddingTop: space.md, gap: space.md },
+  bands: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, alignItems: "center" },
+  count: { ...text.meta, color: color.sub, paddingHorizontal: space.lg, paddingVertical: space.sm },
   row: {
     paddingVertical: space.md,
     paddingHorizontal: space.lg,

@@ -4,6 +4,7 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ScrollEndProvider, useScrollEnd } from "../../ui/loadMore";
 import { WorkloadScreen } from "./WorkloadScreen";
 
 const env = vi.hoisted(() => ({
@@ -29,9 +30,11 @@ vi.mock("../../execution", () => ({
   },
 }));
 vi.mock("../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
+let scrollEnd: ReturnType<typeof useScrollEnd>;
 vi.mock("../shell/PageFrame", () => ({
-  PageFrame: ({ title, subtitle, actions = [], onRefresh, children }: any) =>
-    createElement(
+  PageFrame: ({ title, subtitle, actions = [], onRefresh, children }: any) => {
+    scrollEnd = useScrollEnd();
+    return createElement(
       "main",
       {},
       createElement("p", { "data-testid": "bar" }, `${title}: ${subtitle}`),
@@ -39,8 +42,9 @@ vi.mock("../shell/PageFrame", () => ({
         createElement("button", { key: one.label, "aria-label": one.label, onClick: one.onPress }),
       ),
       createElement("button", { "aria-label": "Pull to refresh", onClick: onRefresh }),
-      children,
-    ),
+      createElement(ScrollEndProvider, { value: scrollEnd }, children),
+    );
+  },
 }));
 vi.mock("../../ui/icons", () => {
   const made: Record<string, unknown> = {};
@@ -160,7 +164,7 @@ describe("one week", () => {
     // Never colour alone
     expect(find(ANANYA)?.querySelector('[data-icon="failed"]')).not.toBeNull();
     expect(host.textContent).toContain("No working hours saved");
-    expect(host.textContent).toContain("People without open tasks are not in this list.");
+    expect(host.textContent).toContain("Progress reduces the hours left.");
     expect(host.textContent).toContain("Numbers from 24 Dec, 5:30 pm");
   });
 
@@ -348,4 +352,37 @@ describe("states", () => {
     expect(bar()).toBe("Workload: This week");
     noTryAgain();
   });
+});
+
+it("searches all 200 people before paging, combines filters, and resets after clearing", async () => {
+  env.read = answer(Array.from({ length: 200 }, (_, i) => person(String(i), "Person " + (i + 1), i === 199 ? 1 : 44, 40)));
+  env.w.work.people = [{ id: "199", employeeId: "EMP200", name: "Person 200", active: true, departmentId: "d" }];
+  env.w.work.departments = [{ id: "d", name: "Sales" }];
+  await show();
+  expect(rows()).toHaveLength(25);
+  await act(async () => {
+    scrollEnd.laidOut({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 800 } } } as Parameters<typeof scrollEnd.laidOut>[0]);
+    scrollEnd.resized(390, 3000);
+    scrollEnd.scrolled({ nativeEvent: { contentOffset: { x: 0, y: 1650 } } } as Parameters<typeof scrollEnd.scrolled>[0]);
+  });
+  expect(rows()).toHaveLength(50);
+  await act(async () => scrollEnd.resized(390, 5100));
+  await act(async () => byId("workload-more")[0].click());
+  expect(rows()).toHaveLength(75);
+  const input = find("Search workload") as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "sales emp200");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0]).toContain("Person 200");
+  await press("Over 100%");
+  expect(rows()).toHaveLength(0);
+  expect(host.textContent).toContain("No people match");
+  await press("Clear list filters");
+  expect(rows()).toHaveLength(25);
+  await press("Under 85%");
+  expect(rows()).toHaveLength(1);
+  await press(rows()[0]!);
+  expect(env.taskPaths.at(-1)).toContain("personId=199");
 });

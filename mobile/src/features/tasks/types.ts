@@ -29,6 +29,8 @@ export type TaskChange = Partial<
     | "status"
     | "priority"
     | "progress"
+    | "estimateProvided"
+    | "collaboratorHours"
     | "estimatedHours"
     | "blockerReason"
     | "ownerId"

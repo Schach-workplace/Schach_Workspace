@@ -31,8 +31,17 @@ func prepareTaskPatchWithOwner(tx *gorm.DB, a *access, old Task, version int64, 
 	t.Checklist = slices.Clone(old.Checklist)
 	t.Dependencies = slices.Clone(old.Dependencies)
 	t.Collaborators = slices.Clone(old.Collaborators)
+	t.CollaboratorHours = nil
 	if e = applyFields(f, &t); e != nil {
 		return t, e
+	}
+	if _, supplied := f["collaboratorHours"]; !supplied && len(old.CollaboratorHours) > 0 {
+		t.CollaboratorHours = map[string]float64{}
+		for id, hours := range old.CollaboratorHours {
+			if id != t.OwnerID && slices.Contains(t.Collaborators, id) {
+				t.CollaboratorHours[id] = hours
+			}
+		}
 	}
 	if old.Status == "done" && t.Status == "done" {
 		return t, invalid("Reopen accepted work before editing task fields. Comments and time can still be added; reopen before adding evidence.")

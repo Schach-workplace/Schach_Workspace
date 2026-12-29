@@ -2,7 +2,7 @@
 // sent. Only changed fields go to the server: the server leaves out dependencies that this person cannot see, so
 // sending an unchanged list would delete them.
 import { canEditTaskDefinition } from "../../../../shared/taskDefinition";
-import { taskEffort, taskFieldsError, taskTitleError } from "../../../../shared/taskValidation";
+import { effortSplit, hourInputs, taskEffort, taskFieldsError, taskTitleError } from "../../../../shared/taskValidation";
 import { canStructureTask, type CollaborationData } from "../../taskCollaboration";
 import { DeadlineChoiceError, deadlineLocalTime, workDeadline } from "../../workDates";
 import type { WorkTask } from "../shell/workspaceTypes";
@@ -14,6 +14,7 @@ export interface EditTaskValues {
   description: string;
   startDate: string;
   priority: string;
+  allocations?: Record<string, string>;
   effort: string;
   /** Only without a checklist: with one, the server counts. */
   progress: string;
@@ -53,7 +54,8 @@ export function editStart(task: WorkTask, zone: string): EditTaskValues {
     description: task.description ?? "",
     startDate: task.startDate ?? "",
     priority: task.priority || "medium",
-    effort: numberText(task.estimatedHours),
+    effort: task.estimateProvided && !task.estimatedHours ? "0" : numberText(task.estimatedHours),
+    allocations: hourInputs(task.collaboratorHours),
     progress: String(task.progress ?? 0),
     tags: [...(task.tags ?? [])],
     checklist: (task.checklist ?? []).map((item) => ({ ...item })),
@@ -227,6 +229,8 @@ export function editProblems(
   if (values.startDate && values.dueDate && values.startDate > values.dueDate)
     check("startDate", "The start date cannot be after the deadline.");
   check("effort", taskFieldsError({ estimatedHours: taskEffort(values.effort) }) && "Write a number from 0 to 100,000.");
+  const split = effortSplit(values.effort, values.ownerId, values.collaborators, values.allocations);
+  if (split.error) check("effort", split.error);
   check("tags", taskFieldsError({ tags: values.tags }) && "Use at most 30 short tags.");
   check(
     "checklist",
@@ -263,6 +267,9 @@ export function editChange(
   put("description", "description", values.description, start.description);
   put("startDate", "startDate", values.startDate, start.startDate);
   put("priority", "priority", values.priority, start.priority);
+  const shares = effortSplit(values.effort, values.ownerId, values.collaborators, values.allocations);
+  put("effort", "collaboratorHours", shares.collaboratorHours, task.collaboratorHours ?? {});
+  put("effort", "estimateProvided", !!values.effort.trim(), !!start.effort.trim());
   put("effort", "estimatedHours", taskEffort(values.effort), task.estimatedHours ?? 0);
   if (!values.checklist.length) put("progress", "progress", taskEffort(values.progress), task.progress ?? 0);
   put("tags", "tags", values.tags, start.tags);

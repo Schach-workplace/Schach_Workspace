@@ -199,7 +199,10 @@ describe("Department, project and links", () => {
     await press("Dependencies, No dependencies");
     expect(sheet()?.textContent).toContain("This task cannot be finished until these are finished.");
     await press("Release drawings, SCH-1");
+    await type("Find a task", "SCH-2");
+    expect(find("Release drawings, SCH-1")).toBeUndefined();
     await press("Close queries, SCH-2");
+    await type("Find a task", "");
     await press("Release drawings, SCH-1");
     await press("Done");
     expect(form.draft).toMatchObject({ departmentId: "site", projectId: "p1", ownerId: "aditi", parentId: "t1", dependencies: ["t2"] });
@@ -232,6 +235,7 @@ describe("Plan and effort", () => {
     expect(sheet()?.textContent).toContain("When this task is done, the next one is made.");
     await press("Monthly, Next deadline: Sun 28 Feb 2027");
     expect(form.draft.recurrence).toBe("monthly");
+    expect(host.textContent).toContain("Next deadlines: Sun 28 Feb 2027 \u00b7 Sun 28 Mar 2027 \u00b7 Wed 28 Apr 2027");
     expect(sheet()).toBeNull();
   });
 
@@ -281,10 +285,14 @@ describe("Review and people", () => {
   it("chooses helpers", async () => {
     await press("Collaborators, Nobody");
     expect(sheet()?.textContent).toContain("They can see and help. The owner stays responsible.");
+    await type("Find a person", "dev");
     await press("Dev Kulkarni");
+    await type("Find a person", "jos");
     await press("Joseph Mathew");
     await press("Done");
     expect(form.draft.collaborators).toEqual(["dev", "look"]);
     expect(find("Collaborators, 2 people")).toBeTruthy();
+    await press("Remove collaborator Dev Kulkarni");
+    expect(form.draft.collaborators).toEqual(["look"]);
   });
 });

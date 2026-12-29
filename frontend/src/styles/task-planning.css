@@ -1,0 +1,169 @@
+/* Assignment and schedule controls share the drawer's field sizing. */
+.task-planning {
+  container-type: inline-size;
+  min-width: 0;
+}
+.task-planning section {
+  padding: 20px 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.task-planning h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+.task-planning h3 > svg,
+.task-planning p,
+.task-link-row small {
+  color: var(--muted);
+}
+.task-planning .field,
+.task-planning p {
+  margin: 0;
+}
+.task-planning p,
+.task-link-row small {
+  font-size: 13px;
+  line-height: 1.45;
+}
+.task-planning p[role='status'] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--foreground);
+}
+.task-planning svg {
+  flex-shrink: 0;
+}
+.task-link-row,
+.task-helpers button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  font-size: 14px;
+}
+.task-link-row > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task-link-row small {
+  display: block;
+  margin-top: 3px;
+}
+.task-link-row button,
+.task-weekdays button {
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  min-width: 36px;
+}
+.task-helpers,
+.task-weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.task-helpers button {
+  max-width: 100%;
+  min-height: 42px;
+  background: var(--subtle);
+}
+.task-helpers button span {
+  overflow-wrap: anywhere;
+}
+.task-weekdays button {
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  width: 44px;
+  height: 44px;
+  font-size: 13px;
+}
+.task-planning .task-repeat-switch {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  min-width: 48px;
+  border: 0;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--muted);
+}
+.task-repeat-switch span {
+  background: white;
+  height: 20px;
+  width: 20px;
+  border-radius: 50%;
+}
+.task-planning .task-repeat-switch[aria-checked='true'],
+.task-weekdays button[aria-pressed='true'] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+.task-planning .task-repeat-switch[aria-checked='true'] {
+  justify-content: flex-end;
+}
+.task-planning button:enabled {
+  cursor: pointer;
+}
+.task-planning button:disabled {
+  opacity: 0.6;
+}
+.task-planning button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.task-sheet .task-save > span {
+  margin-inline-end: auto;
+}
+@container (max-width: 26rem) {
+  .task-link-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .task-link-row button {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .task-link-row > span {
+    justify-self: start;
+  }
+  .task-planning .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .task-planning .task-weekdays {
+    gap: 3px;
+  }
+  .task-weekdays button {
+    flex: 1;
+    min-width: 34px;
+    width: auto;
+    border-radius: 22px;
+  }
+}
+@media (pointer: coarse) {
+  .task-link-row button,
+  .task-helpers button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .task-planning .task-repeat-switch {
+    min-height: 44px;
+    min-width: 64px;
+    padding: 7px;
+  }
+  .task-repeat-switch span {
+    width: 30px;
+    height: 30px;
+  }
+}

@@ -126,6 +126,8 @@ export interface WorkTask {
   priority?: string;
   progress?: number;
   estimatedHours?: number;
+  estimateProvided?: boolean;
+  collaboratorHours?: Record<string, number>;
   actualHours?: number;
   recurrence?: string;
   blockerReason?: string;
@@ -182,6 +184,7 @@ export interface WorkDepartment {
 }
 export interface WorkData {
   taskAssignments?: {
+    collaborators?: Pick<Person, "id" | "name" | "departmentId">[];
     owners: (Pick<Person, "id" | "name" | "departmentId"> & { reviewerId: string })[];
     departments: Pick<WorkDepartment, "id" | "name">[];
   };

@@ -63,9 +63,9 @@ it("counts every filled field and shows its value", () => {
   ]);
 });
 
-it("does not count 0 hours, and shows a wrong number", () => {
+it("distinguishes zero from blank, and shows a wrong number", () => {
   const words = (estimatedHours: string) => detailWords({ ...emptyTaskDraft(work), estimatedHours }, work).effort;
-  expect([words("0"), words("x2")]).toEqual(["", "x2"]);
+  expect([words(""), words("0"), words("x2")]).toEqual(["", "0 hours", "x2"]);
 });
 
 it("knows the group of an error", () => {

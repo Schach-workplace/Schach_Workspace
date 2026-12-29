@@ -91,10 +91,26 @@ it("sends every field that the server knows", () => {
   const draft = ready({ template: { id: "t", name: "Pour" }, undecided: [], criterion: "" });
   const payload = taskCreatePayload(draft, taskCreateDeadline(draft, "Asia/Kolkata").value);
   expect(Object.keys(payload).sort()).toEqual([
-    "checklist", "collaborators", "deadlineMode", "departmentId", "dependencies", "description", "dueAt", "dueDate",
-    "dueTimezone", "estimatedHours", "ownerId", "parentId", "priority", "projectId", "recurrence", "requiresApproval",
+    "checklist", "collaboratorHours", "collaborators", "deadlineMode", "departmentId", "dependencies", "description", "dueAt", "dueDate",
+    "dueTimezone", "estimateProvided", "estimatedHours", "ownerId", "parentId", "priority", "projectId", "recurrence", "requiresApproval",
     "reviewerId", "startDate", "status", "tags", "title",
   ]);
+});
+
+it("splits total hours only among current collaborators and distinguishes an unknown estimate from zero", () => {
+  const draft = ready({
+    ownerId: "me",
+    collaborators: ["me", "sam", "lee"],
+    estimatedHours: "6",
+    allocations: { me: "6", sam: "2,5", removed: "8" },
+  });
+  expect(taskCreatePayload(draft, null)).toMatchObject({
+    estimatedHours: 6, estimateProvided: true, collaboratorHours: { sam: 2.5 },
+  });
+  expect(fieldsOf({ ...draft, estimatedHours: "2" })).toContain("effort");
+  expect(fieldsOf({ ...draft, allocations: { lee: "-1" } })).toContain("effort");
+  expect(taskCreatePayload(ready({ estimatedHours: "" }), null).estimateProvided).toBe(false);
+  expect(taskCreatePayload(ready({ estimatedHours: "0" }), null).estimateProvided).toBe(true);
 });
 
 it("starts without a start date, a time and an effort", () => {

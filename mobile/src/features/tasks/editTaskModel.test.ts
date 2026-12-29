@@ -36,6 +36,11 @@ describe("what is sent", () => {
   it("is only the changed field", () => {
     expect(change({ title: "  New title " })).toEqual({ title: "New title" });
     expect(change({ effort: "2,5" })).toEqual({ estimatedHours: 2.5 });
+    expect(change({ effort: "" })).toEqual({ estimatedHours: 0, estimateProvided: false });
+    expect(change({ effort: "0" })).toEqual({ estimatedHours: 0 });
+    expect(change({ collaborators: ["helper"], allocations: { helper: "2,5" } })).toEqual({
+      collaborators: ["helper"], collaboratorHours: { helper: 2.5 },
+    });
     expect(change({ dependencies: ["seen", "b"] })).toEqual({ dependencies: ["seen", "b"] });
   });
   it("holds people, links and the progress as the server knows them", () => {

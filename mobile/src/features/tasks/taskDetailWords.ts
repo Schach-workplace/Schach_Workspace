@@ -81,10 +81,10 @@ export function firstDeadline(task: WorkTask, zone: string, now: Date): string {
 }
 
 /** "6 hours, 4 hours logged" */
-export function effortText(estimated = 0, logged = 0): string {
+export function effortText(estimated = 0, logged = 0, provided = false): string {
   // Sums of 0.1 and 0.2 must not show as 0.30000000000000004
   const hours = Math.round(logged * 100) / 100;
-  return [estimated ? hoursText(estimated) : "", hours ? `${hoursText(hours)} logged` : ""].filter(Boolean).join(", ");
+  return [estimated || provided ? hoursText(estimated) : "", hours ? `${hoursText(hours)} logged` : ""].filter(Boolean).join(", ");
 }
 
 export interface StillOpen {

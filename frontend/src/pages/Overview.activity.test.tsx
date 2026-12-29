@@ -49,6 +49,7 @@ const workspace: WorkspaceData = {
 };
 vi.mock('../store', () => ({ useWorkspace: () => ({ data: workspace, mode: 'api' }) }));
 vi.mock('../components/AttentionInbox', () => ({ default: () => null }));
+vi.mock('../data/execution', () => ({useExecutionRead: () => ({ready:false,loading:false,retry:vi.fn()})}));
 afterEach(cleanup);
 
 it('routes latest activity rows by their actual target and leaves untargeted rows inert', () => {

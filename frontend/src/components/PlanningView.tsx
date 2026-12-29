@@ -14,7 +14,8 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import IntelligenceLauncher from './IntelligenceLauncher';
-import { useRef, useState, type ReactNode } from 'react';
+import { capacityBands, capacityIndex, capacityOptions, PEOPLE_PER_PAGE, type CapacityBand } from '../../../shared/planning/workloadPeople';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUpRight,
   ChevronDown,
@@ -57,6 +58,7 @@ const CATEGORY_LABEL: Record<PlanningDrill['category'], string> = {
   scheduled: 'Scheduled work',
   undated: 'Undated work',
   invalid: 'Work with invalid planning inputs',
+  missing_estimate: 'Tasks without an estimate',
   zero_estimate: 'Work with a zero estimate recorded',
 };
 
@@ -134,7 +136,7 @@ export default function PlanningView({
   const gaps = cov
     ? cov.undated +
       cov.invalidInterval +
-      cov.recordedZeroEstimate +
+      (cov.missingEstimate ?? 0) +
       cov.missingOwner +
       cov.invalidNumeric
     : 0;
@@ -142,7 +144,7 @@ export default function PlanningView({
   const drillTitle = drill ? describeDrill(drill, data.people) : '';
   const detail = view && cov && (
     <>
-      <CapacityMatrix weeks={view.weeks} onInspect={inspect} />
+      <CapacityMatrix key={qs} directory={data.people} departments={data.departments} weeks={view.weeks} onInspect={inspect} />
       <div className="planning-lower">
         <Card as="section" className="panel planning-coverage" ref={coverageRef}>
           <div className="section-header">
@@ -160,8 +162,9 @@ export default function PlanningView({
           />
           <CoverageRow label="Invalid effort inputs" count={cov.invalidNumeric} />
           <CoverageRow
-            label="Zero estimates recorded"
-            hint="Possibly unestimated"
+            label="Missing estimates" hint="Add hours to plan this work" count={cov.missingEstimate ?? 0} drill="missing_estimate" onInspect={inspect} />
+          <CoverageRow label="Zero estimates recorded"
+            hint="Explicitly set to zero"
             count={cov.recordedZeroEstimate}
             drill="zero_estimate"
             onInspect={inspect}
@@ -289,9 +292,9 @@ export default function PlanningView({
                   icon={<Layers size={16} />}
                 />
                 <Metric
-                  label="Weekly exposure"
+                  label="Planned in range"
                   value={hours(cov.weeklyExposureHours)}
-                  note="Counted once per overlapping week"
+                  note="Hours allocated to the selected dates"
                   icon={<Gauge size={16} />}
                 />
                 <Metric
@@ -319,7 +322,7 @@ export default function PlanningView({
                     Coverage gaps <ScanSearch size={16} aria-hidden />
                   </span>
                   <span className="metric-value">{gaps}</span>
-                  <p>Undated, invalid, zero-estimate or unowned</p>
+                  <p>Undated, invalid, unestimated or unowned</p>
                 </Button>
               </div>
               {compact ? (
@@ -349,9 +352,9 @@ export default function PlanningView({
                     <p>{view.methodDescription}</p>
                     <ul>
                       <li>
-                        Unique selected effort counts each visible task&apos;s remaining estimate
-                        once. Weekly exposure counts the full remaining estimate once in every week
-                        its interval overlaps, so it can be larger.
+                        Remaining effort is the estimate reduced by task progress. Logged time is tracked separately.
+                        Workload spreads each person's share across remaining weekdays. The owner gets
+                        any unassigned hours. Weekend-only work counts on its deadline.
                       </li>
                       <li>
                         Partial selected weeks are measured against the whole recorded weekly
@@ -575,15 +578,41 @@ function CoverageRow({
 
 function CapacityMatrix({
   weeks,
+  directory,
+  departments,
   onInspect,
 }: {
   weeks: PlanningWeek[];
+  directory: Parameters<typeof capacityIndex>[1];
+  departments: Parameters<typeof capacityIndex>[2];
   onInspect: (d: PlanningDrill) => void;
 }) {
-  const people: { id: string; name: string }[] = [];
-  for (const week of weeks)
-    for (const p of week.people)
-      if (!people.some((x) => x.id === p.id)) people.push({ id: p.id, name: p.name });
+  const [search, setSearch] = useState('');
+  const [band, setBand] = useState<CapacityBand>('all');
+  const [limit, setLimit] = useState(PEOPLE_PER_PAGE);
+  const scroll = useRef<HTMLDivElement>(null);
+  const index = useMemo(() => capacityIndex(weeks, directory, departments), [weeks, directory, departments]);
+  const matches = index.matches(search, band);
+  const people = matches.slice(0, limit);
+  const more = people.length < matches.length;
+  const showMore = () => setLimit(n => n + PEOPLE_PER_PAGE);
+  function resetRows() {
+    setLimit(PEOPLE_PER_PAGE);
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }
+  useEffect(() => {
+    const box = scroll.current;
+    if (!more || !box || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) {
+        observer.disconnect();
+        setLimit(n => n + PEOPLE_PER_PAGE);
+      }
+    }, { root: box, rootMargin: '0px 0px 200px 0px' });
+    const last = box.querySelector('tbody tr:last-child');
+    if (last) observer.observe(last);
+    return () => observer.disconnect();
+  }, [more, limit, search, band]);
   const anyPartial = weeks.some((w) => w.partial);
   return (
     <Card as="section" className="panel planning-capacity">
@@ -606,10 +635,26 @@ function CapacityMatrix({
           </li>
         </ul>
       </div>
+      {index.total > 0 && (
+        <div className="capacity-tools">
+          <Input type="search" aria-label="Search workload" placeholder="Search name, employee ID or department"
+            value={search} onChange={e => { setSearch(e.target.value); resetRows(); }} />
+          <WorkspaceSelect aria-label="Weekly utilization" value={band}
+            onValueChange={value => { setBand(value as CapacityBand); resetRows(); }}>
+            {capacityOptions.map(option => (
+              <SelectOption key={option} value={option}>{capacityBands[option]}</SelectOption>
+            ))}
+          </WorkspaceSelect>
+          <span role="status">{matches.length === 1 ? '1 person' : `Showing ${people.length} of ${matches.length} people`}</span>
+          {(search || band !== 'all') && (
+            <Button type="button" onClick={() => { setSearch(''); setBand('all'); resetRows(); }}>Clear list filters</Button>
+          )}
+        </div>
+      )}
       {weeks.length === 0 ? (
         <p className="planning-empty">No weeks in the selected range.</p>
       ) : (
-        <div className="table-scroll planning-matrix-scroll">
+        <div ref={scroll} className="table-scroll planning-matrix-scroll">
           <Table className="planning-matrix">
             <TableHeader>
               <TableRow>
@@ -651,7 +696,7 @@ function CapacityMatrix({
               {people.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={weeks.length + 1} className="planning-empty">
-                    No scheduled authorized work in this range.
+                    {index.total ? 'No people match these filters.' : 'No scheduled authorized work in this range.'}
                   </TableCell>
                 </TableRow>
               )}
@@ -660,8 +705,8 @@ function CapacityMatrix({
                   <TableHead scope="row" className="planning-person-col">
                     {person.name}
                   </TableHead>
-                  {weeks.map((week) => {
-                    const p = week.people.find((x) => x.id === person.id);
+                  {weeks.map((week, column) => {
+                    const p = index.cells[column].get(person.id);
                     return (
                       <TableCell key={week.from}>
                         {p ? (
@@ -683,6 +728,11 @@ function CapacityMatrix({
               ))}
             </TableBody>
           </Table>
+        </div>
+      )}
+      {more && (
+        <div className="capacity-more">
+          <Button type="button" onClick={showMore}>Show {Math.min(PEOPLE_PER_PAGE, matches.length - people.length)} more</Button>
         </div>
       )}
       {anyPartial && (

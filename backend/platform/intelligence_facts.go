@@ -112,7 +112,7 @@ func buildIntelligenceFacts(manifest SourceManifest) (DeterministicFacts, error)
 			add(b, "coverage", prefix+"Coverage is current state of authorized selected tasks, not historical observations. Missing valid deadlines are excluded from their respective punctuality denominators. Zero denominators have unavailable rates; absent data never implies 100%. Current accepted-task counts do not reconstruct deleted or earlier acceptance episodes.", "coverage")
 		case PlanningView:
 			add(b, "method", v.MethodDescription+" Method: "+v.Method+". Company timezone: "+v.Timezone+".", "limitation")
-			add(b, "coverage", fmt.Sprintf("Visible tasks %d; unique remaining effort %s hours; weekly overlapping exposure %s hours; undated %d; invalid intervals %d; zero estimates %d. Missing or zero recorded capacity does not imply available time.", v.Coverage.VisibleTasks, number(v.Coverage.UniqueSelectedRemainingHours), number(v.Coverage.WeeklyExposureHours), v.Coverage.Undated, v.Coverage.InvalidInterval, v.Coverage.RecordedZeroEstimate), "coverage")
+			add(b, "coverage", fmt.Sprintf("Visible tasks %d; unique remaining effort %s hours; planned in selected dates %s hours; undated %d; invalid intervals %d; zero estimates %d. Missing or zero recorded capacity does not imply available time.", v.Coverage.VisibleTasks, number(v.Coverage.UniqueSelectedRemainingHours), number(v.Coverage.WeeklyExposureHours), v.Coverage.Undated, v.Coverage.InvalidInterval, v.Coverage.RecordedZeroEstimate), "coverage")
 			for i, w := range v.Weeks {
 				u := "unavailable"
 				if w.Utilization != nil {

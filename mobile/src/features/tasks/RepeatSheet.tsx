@@ -1,3 +1,4 @@
+import { repeatDates } from "../../../../shared/taskRecurrence";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { TaskCreateDraft } from "../../taskCreateModel";
@@ -21,6 +22,7 @@ export function RepeatSheet({ open, recurrence, deadlineMode, dueDate, onChange,
   // Tapped while the deadline has a time: it counts only after "Change to all day"
   const [wanted, setWanted] = useState("");
   const timed = deadlineMode === "timed";
+  const upcoming = repeatDates(dueDate, recurrence);
   const close = () => {
     setWanted("");
     onClose();
@@ -28,6 +30,11 @@ export function RepeatSheet({ open, recurrence, deadlineMode, dueDate, onChange,
   return (
     <Sheet open={open} title="Recurrence" onClose={close}>
       <Text style={styles.intro}>When this task is done, the next one is made.</Text>
+      {upcoming.length ? (
+        <Text accessibilityLiveRegion="polite" style={styles.intro}>
+          Next deadlines: {upcoming.map((date) => dayLabel(date)).join(" \u00b7 ")}
+        </Text>
+      ) : null}
       {timed ? (
         <View style={styles.notice}>
           <Notice

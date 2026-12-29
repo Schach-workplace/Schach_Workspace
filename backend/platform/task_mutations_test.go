@@ -45,6 +45,31 @@ func TestTaskPickerAcrossDepartments(t *testing.T) {
 	if !found || len(options["departments"].([]any)) < 2 {
 		t.Fatal("missing cross-department assignment options")
 	}
+	helpers := map[string]bool{}
+	for _, item := range options["collaborators"].([]any) {
+		p := item.(map[string]any)
+		id := p["id"].(string)
+		if len(p) != 3 || p["name"] == "" || helpers[id] || id == inactive || id == foreign {
+			t.Fatal("unexpected collaborator option", p)
+		}
+		helpers[id] = true
+	}
+	if !helpers[owner] || !helpers[viewer] {
+		t.Fatal("expected active members from other departments, including read-only collaborators")
+	}
+	ownWork := taskBody(me(t, s, member))
+	ownWork["departmentId"] = tech
+	ownWork["collaborators"] = []string{owner}
+	linked := createTask(t, s, member, cid, ownWork)
+	if saved := taskState(t, s, login(t, s, "sales@example.com"), cid, linked); !reflect.DeepEqual(saved["collaborators"], []any{owner}) {
+		t.Fatal("cross-department collaborator could not read their task")
+	}
+	for _, invalidID := range []string{inactive, foreign} {
+		ownWork["collaborators"] = []string{invalidID}
+		if status, _, _ := req(t, s, "POST", base+"/tasks", ownWork, member); status < 400 || status >= 500 {
+			t.Fatalf("unexpected result for invalid collaborator: %d", status)
+		}
+	}
 	body := taskBody(owner)
 	body["departmentId"] = tech
 	if st, _, _ := req(t, s, "POST", base+"/tasks", body, member); st != 403 {

@@ -46,7 +46,7 @@ export function reportHTML(result: ReportQuestionResult, pageNumber: number) {
     fact("Unique remaining hours", workload.coverage.uniqueSelectedRemainingHours);
     for (const week of workload.weeks) {
       heading("Week of " + formatWorkDate(week.from));
-      fact("Hours of weekly exposure", week.remainingHours);
+      fact("Hours planned this week", week.remainingHours);
       for (const person of week.people) fact(person.name, [
         person.remainingHours + " remaining hours",
         person.capacityState === "recorded_positive" && person.recordedCapacity + " capacity hours",

@@ -220,14 +220,21 @@ func (s *Server) readWorkspace(w http.ResponseWriter, r *http.Request, lean bool
 }
 
 func (a *access) taskAssignments(departments []Department) *taskAssignmentOptions {
-	options := &taskAssignmentOptions{Owners: []taskOwnerOption{}, Departments: []taskDepartmentOption{}}
+	options := &taskAssignmentOptions{Owners: []taskOwnerOption{}, Collaborators: []taskCollaboratorOption{}, Departments: []taskDepartmentOption{}}
 	heads := make(map[string]string)
 	for _, d := range departments {
 		options.Departments = append(options.Departments, taskDepartmentOption{ID: d.ID, Name: d.Name})
 		heads[d.ID] = d.HeadID
 	}
 	for id, m := range a.Members {
-		if m.Role == "viewer" || !a.activeUser(id) {
+		if !a.activeUser(id) {
+			continue
+		}
+		// Read-only members can follow a task as collaborators, but cannot own one.
+		options.Collaborators = append(options.Collaborators, taskCollaboratorOption{
+			ID: id, Name: a.Users[id].Name, DepartmentID: m.DepartmentID,
+		})
+		if m.Role == "viewer" {
 			continue
 		}
 		reviewer := ""
@@ -242,5 +249,6 @@ func (a *access) taskAssignments(departments []Department) *taskAssignmentOption
 		})
 	}
 	sort.Slice(options.Owners, func(i, j int) bool { return options.Owners[i].Name < options.Owners[j].Name })
+	sort.Slice(options.Collaborators, func(i, j int) bool { return options.Collaborators[i].Name < options.Collaborators[j].Name })
 	return options
 }

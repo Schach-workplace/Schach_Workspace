@@ -23,7 +23,7 @@ func planningFixture(t *testing.T) (*Server, *access) {
 	}
 	return s, a
 }
-func TestPlanningOverlapMethod(t *testing.T) {
+func TestPlanningAllocationMethod(t *testing.T) {
 	s, a := planningFixture(t)
 	m := a.Members[a.User.ID]
 	m.CapacityHours = 40
@@ -33,15 +33,15 @@ func TestPlanningOverlapMethod(t *testing.T) {
 	if e := s.db.Create(&x).Error; e != nil {
 		t.Fatal(e)
 	}
-	v, e := loadPlanning(s.db, a, PlanningFilters{From: "2026-10-05", To: "2026-10-25"}, time.Now())
+	v, e := loadPlanning(s.db, a, PlanningFilters{From: "2026-10-05", To: "2026-10-25"}, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC))
 	if e != nil {
 		t.Fatal(e)
 	}
-	if v.Coverage.UniqueSelectedRemainingHours != 8 || v.Coverage.WeeklyExposureHours != 24 || len(v.Weeks) != 3 {
+	if v.Coverage.UniqueSelectedRemainingHours != 8 || v.Coverage.WeeklyExposureHours != 8 || len(v.Weeks) != 3 {
 		t.Fatalf("%#v", v)
 	}
-	for _, w := range v.Weeks {
-		if w.RemainingHours != 8 {
+	for i, w := range v.Weeks {
+		if w.RemainingHours != []float64{2.7, 2.6, 2.7}[i] {
 			t.Fatal(w)
 		}
 	}
@@ -84,7 +84,7 @@ func TestPlanningZeroAndCoverage(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if v.Coverage.RecordedZeroEstimate != 1 || len(v.Weeks[0].People) != 1 || v.Weeks[0].People[0].Utilization != nil || v.Weeks[0].People[0].CapacityState != "recorded_zero" {
+	if v.Coverage.MissingEstimate != 1 || len(v.Weeks[0].People) != 1 || v.Weeks[0].People[0].Utilization != nil || v.Weeks[0].People[0].CapacityState != "recorded_zero" {
 		t.Fatalf("%#v", v)
 	}
 }
@@ -219,5 +219,35 @@ func TestPlanningWarningUnroundedThresholds(t *testing.T) {
 				t.Fatal(tc, found)
 			}
 		})
+	}
+}
+
+func TestPlanningCollaboratorAllocation(t *testing.T) {
+	s, a := planningFixture(t)
+	c := login(t, s, "founder@example.com")
+	helper := addPerson(t, s, c, a.Company.ID, "hours@example.com", "member")
+	user := a.User.ID
+	x := Task{ID: newID("task"), Code: newID("code"), CompanyID: a.Company.ID, OwnerID: user, CreatedBy: user, Title: "Shared effort", Status: "todo", Priority: "medium", Recurrence: "none", EstimatedHours: 20, Progress: 25, StartDate: "2026-09-30", DueDate: "2026-10-16", Version: 1, Collaborators: []string{helper}, CollaboratorHours: map[string]float64{helper: 8}}
+	normalizeTask(&x)
+	if err := s.db.Create(&x).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		person, from, to string
+		want             float64
+	}{
+		{"", "2026-10-05", "2026-10-18", 15},
+		{user, "2026-10-05", "2026-10-11", 4.5},
+		{helper, "2026-10-12", "2026-10-18", 3},
+		{helper, "2026-10-12", "2026-10-13", 1.2},
+	} {
+		v, e := loadPlanning(s.db, a, PlanningFilters{From: tc.from, To: tc.to, OwnerID: tc.person}, now)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if v.Coverage.WeeklyExposureHours != tc.want {
+			t.Fatalf("%+v got %+v", tc, v.Coverage)
+		}
 	}
 }

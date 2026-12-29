@@ -137,6 +137,8 @@ export interface Task {
   originalDueDate: string;
   progress: number;
   estimatedHours: number;
+  estimateProvided?: boolean;
+  collaboratorHours?: Record<string, number>;
   actualHours: number;
   tags: string[];
   checklist: ChecklistItem[];
@@ -199,6 +201,7 @@ export interface Session {
 }
 export interface WorkspaceData {
   taskAssignments?: {
+    collaborators?: Pick<Person, 'id' | 'name' | 'departmentId'>[];
     owners: (Pick<Person, 'id' | 'name' | 'departmentId'> & { reviewerId: string })[];
     departments: Pick<Department, 'id' | 'name'>[];
   };
@@ -311,6 +314,8 @@ export interface CreateTaskInput {
 
   startDate: string;
   estimatedHours: number;
+  estimateProvided?: boolean;
+  collaboratorHours?: Record<string, number>;
   tags: string[];
   checklist: ChecklistItem[];
   dependencies: string[];

@@ -10,11 +10,11 @@ vi.mock('../data/planning', () => ({
     data: path.includes('summary')
       ? {
           methodDescription:
-            'Full remaining estimate once per overlapping week; whole recorded capacity.',
+            'Remaining hours across weekdays; whole recorded capacity.',
           projectionBasis: 'basis',
           coverage: {
             uniqueSelectedRemainingHours: 8,
-            weeklyExposureHours: 24,
+            weeklyExposureHours: 4,
             undated: 1,
             invalidInterval: 0,
             recordedZeroEstimate: 1,
@@ -51,7 +51,7 @@ it('discloses unique effort, exposure, whole-capacity partial weeks and recorded
   render(<WorkloadPage onTask={() => {}} />);
   const metric = (label: string) => screen.getByText(label).closest('.metric-card')?.textContent;
   expect(metric('Unique selected effort')).toContain('8 h');
-  expect(metric('Weekly exposure')).toContain('24 h');
+  expect(metric('Planned in range')).toContain('4 h');
   expect(
     screen.getByText(/Partial selected weeks use the whole recorded weekly capacity/),
   ).toBeTruthy();

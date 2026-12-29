@@ -81,7 +81,7 @@ export function detailWords(draft: DetailValues, work: WorkData): Record<DetailF
     status: taskStatus(draft.status).label,
     startDate: draft.startDate ? dayLabel(draft.startDate) : "",
     // A number that cannot be right stays visible, so that it can be corrected
-    effort: Number.isNaN(hours) ? draft.estimatedHours : hours ? counted(hours, "hour", "hours") : "",
+    effort: Number.isNaN(hours) ? draft.estimatedHours : draft.estimatedHours.trim() ? counted(hours, "hour", "hours") : "",
     recurrence: draft.recurrence === "none" ? "" : (repeat.find(({ id }) => id === draft.recurrence)?.label ?? ""),
     reviewer: draft.reviewerId ? personName(draft.reviewerId) || "Somebody who is not in the list" : "",
     approval: draft.requiresApproval ? "approval needed" : "",

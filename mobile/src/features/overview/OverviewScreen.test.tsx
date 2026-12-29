@@ -12,6 +12,7 @@ const env = vi.hoisted(() => ({
   push: vi.fn(),
   refresh: vi.fn(),
 }));
+vi.mock("../../execution", () => ({ useExecutionRead: () => ({ ready: false, loading: false }) }));
 vi.mock("expo-router", () => ({
   router: { push: env.push },
   useIsFocused: () => true,

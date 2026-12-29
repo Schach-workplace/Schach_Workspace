@@ -70,10 +70,10 @@ export function tooMuchText(rows: readonly Pick<WorkloadRow, "name" | "tooMuch">
 }
 
 /** "3 tasks have no date and 2 have no hours, so the real work is more." Empty: nothing is missing. */
-export function missingText({ undated, recordedZeroEstimate }: PlanningView["coverage"]): string {
+export function missingText({ undated, missingEstimate, recordedZeroEstimate }: PlanningView["coverage"]): string {
   const parts = [
     { count: undated, what: "no date" },
-    { count: recordedZeroEstimate, what: "no hours" },
+    { count: missingEstimate ?? recordedZeroEstimate, what: "no hours" },
   ]
     .filter(({ count }) => count > 0)
     .map(({ count, what }, at) => {
