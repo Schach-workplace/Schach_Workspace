@@ -1,3 +1,4 @@
+import { RolePriorities } from "./RolePriorities";
 // No drawing: follows KPIs
 // M3-T03 (D-HOME-03): the work of the whole company on one page. It only reads what the app has loaded already.
 import { router, useIsFocused } from "expo-router";
@@ -105,6 +106,7 @@ function OverviewPage() {
     const { view, attention } = data;
     return (
       <>
+        {live && <RolePriorities work={live} now={now} openTask={openTask}/>}
         <Numbers view={view} />
 
         <SectionTitle

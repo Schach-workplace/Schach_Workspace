@@ -724,6 +724,7 @@ func (s *Server) routes() {
 	s.route("PATCH /api/companies/{cid}/projects/{id}", s.saveProject)
 	s.route("GET /api/companies/{cid}/planning/warnings", s.planningWarnings)
 	s.route("GET /api/companies/{cid}/planning/schedule-seed", s.planningScheduleSeed)
+	s.route("GET /api/companies/{cid}/planning/overview", s.planningOverview)
 	s.route("GET /api/companies/{cid}/planning/summary", s.planningSummary)
 	s.route("GET /api/companies/{cid}/planning/calendar", s.planningCalendar)
 	s.route("GET /api/companies/{cid}/planning/tasks", s.planningTasks)

@@ -549,7 +549,7 @@ export const peopleHelp: readonly HelpArticle[] = [
       open: "overview",
       steps: [
         "Open **Overview** in the menu on the left.",
-        "Look at the numbers at the top, for example **Overdue** work and work that waits for a review.",
+        "Select **Overdue tasks** to find late work. Select All reviews to see work awaiting review.",
         "Go to **Needs your attention** and press a task to open it.",
         "Look at **Project health** and **Department overview** to see where help is needed.",
       ],

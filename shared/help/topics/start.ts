@@ -299,6 +299,7 @@ export const startHelp: readonly HelpArticle[] = [
       open: "overview",
       steps: [
         "Open **Overview** in the menu on the left.",
+        "Select a priority or a row under Delivery, Workload or Blockers. Search the details and open a task to see what it needs. Select the same number again to close the list.",
         "Press a number at the top, for example **Overdue tasks**, to see these tasks.",
         "Go to **Needs your attention** and choose **Overdue**, **Blocked**, **To review** or **Due soon**.",
         "Press a task to open it, or **View all** for the whole list.",
@@ -310,12 +311,14 @@ export const startHelp: readonly HelpArticle[] = [
       open: "/overview",
       steps: [
         "Open **More**, then **Overview**.",
+        "Tap a priority for its supporting records. Tap Back to return and More for additional measures. Members see their own priorities on Home.",
         "The four numbers at the top show **Open tasks**, **Late tasks**, **To review** and **Finished on time**.",
         "Under **Needs attention** press a task to open it. Press **See all** for the whole list.",
         "Below you find the finished work of the last 7 days, **Departments**, **Projects** and **Latest activity**.",
       ],
     },
     tips: [
+      "Original commitments include open late work. The other on-time measure counts only finished tasks. Both use the original deadline, including a specific time when set.",
       "Finished on time counts with the first deadline of a task, also when the date was moved later.",
       "The website also shows the budget here, when you may see the money of the company or of your department.",
     ],

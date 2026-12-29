@@ -32,6 +32,7 @@ vi.mock("../../client", () => ({
   NativeApiError: class extends Error {},
 }));
 vi.mock("../shell/lastCompany", () => ({ phoneValues: { get: async () => null, set: async () => {} } }));
+vi.mock("../../execution", () => ({ useExecutionRead: () => ({ ready: false, loading: false }) }));
 vi.mock("expo-router", () => ({ router: { push: env.push }, useIsFocused: () => true }));
 vi.mock("react-native-svg", () => {
   const part = ({ children }: { children?: ReactNode }) => createElement("i", {}, children);
@@ -142,7 +143,7 @@ const NUMBER = "1 of 2 tasks finished this month, 1 to 23 December. See all KPIs
 describe("what each role sees", () => {
   it.each([
     ["founder", ["Needs you now", "Your day", "Late work", "Your team this week"], ["New task", "Expense", "Meeting", "Projects"]],
-    ["member", ["Needs you now", "Your day", "My tasks"], ["New task", "Expense", "Meeting", "Projects"]],
+    ["member", ["My priorities", "Needs you now", "Your day", "My tasks"], ["New task", "Expense", "Meeting", "Projects"]],
     ["finance", ["Needs you now", "Your day"], ["Finance, 1 submitted", "Expense", "Meeting", "Projects"]],
     ["viewer", ["Your day", "Late work", "Your team this week"], ["Projects", "Calendar"]],
   ])("%s", async (role, parts, shortcuts) => {

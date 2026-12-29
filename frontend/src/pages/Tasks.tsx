@@ -176,6 +176,7 @@ export function TaskTable({
   );
 }
 
+import RoleOverview from '../components/RoleOverview';
 export default function TasksPage({
   filters,
   setFilters,
@@ -250,7 +251,10 @@ export default function TasksPage({
   const own = source.filter((t) => t.ownerId === data.me.id);
   return (
     <div className="page-content">
-      {mine && (
+      {mine && data.me.role === 'member' && (
+        <RoleOverview key={scope} data={data} onTask={onTask} onNavigate={view=>{window.location.hash=view}}/>
+      )}
+      {mine && data.me.role !== 'member' && (
         <div className="my-work-summary">
           <div>
             <span className="eyebrow">YOUR FOCUS</span>

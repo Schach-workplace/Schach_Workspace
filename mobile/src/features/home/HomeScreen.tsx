@@ -1,5 +1,6 @@
 // M3-T01 and M3-T02: Home. Fresh data, or the saved copy of the phone until the access is checked. What a
 // person sees follows the role (homeParts.ts); the server still decides what is in every list.
+import { RolePriorities } from "../overview/RolePriorities";
 import { router, useIsFocused } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text } from "react-native";
@@ -104,6 +105,7 @@ export function HomeScreen() {
           onOpenKpis={() => router.push({ pathname: overviewAvailable(me.role) ? "/kpis" : "/goals", params })}
         />
         {me.role === "viewer" ? <Text style={styles.readOnly}>You can read, but not change.</Text> : null}
+        {me.role==="member" && source.live && w.work && <RolePriorities work={w.work} now={now} openTask={openTask}/>}
         <HomeShortcuts
           shortcuts={homeShortcuts(me.role)}
           claims={source.claims}
