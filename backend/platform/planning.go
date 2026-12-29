@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"time"
 )
@@ -22,6 +23,7 @@ type PlanningCoverage struct {
 	WeeklyExposureHours          float64 `json:"weeklyExposureHours"`
 	Undated                      int     `json:"undated"`
 	InvalidInterval              int     `json:"invalidInterval"`
+	MissingEstimate              int     `json:"missingEstimate"`
 	RecordedZeroEstimate         int     `json:"recordedZeroEstimate"`
 	MissingOwner                 int     `json:"missingOwner"`
 	InvalidNumeric               int     `json:"invalidNumeric"`
@@ -74,6 +76,8 @@ type planningRow struct {
 	start, end, state string
 	remaining         float64
 	validNumeric      bool
+	planStart         string
+	shares            map[string]float64
 }
 type PlanningTask struct {
 	ID             string          `json:"id"`
@@ -119,6 +123,59 @@ func planningInterval(t Task, zone string) (string, string, string) {
 	}
 	return start, end, "scheduled"
 }
+
+// Shares are parts of the original estimate. Progress reduces every share equally.
+func taskShares(t Task) map[string]float64 {
+	shares := map[string]float64{}
+	left := t.EstimatedHours
+	for id, h := range t.CollaboratorHours {
+		if id != t.OwnerID && h > 0 && slices.Contains(t.Collaborators, id) {
+			shares[id] = h * (1 - t.Progress/100)
+			left -= h
+		}
+	}
+	if left > 1e-9 || len(shares) == 0 {
+		shares[t.OwnerID] = max(0, left) * (1 - t.Progress/100)
+	}
+	return shares
+}
+
+// Count weekdays in [start,end) without walking long task intervals.
+func weekdays(start, end time.Time) int {
+	days := int(end.Sub(start).Hours() / 24)
+	count := days / 7 * 5
+	for i := 0; i < days%7; i++ {
+		if (int(start.Weekday())+6+i)%7 < 5 {
+			count++
+		}
+	}
+	return count
+}
+
+func (r planningRow) portion(hours float64, from, to string) (float64, bool) {
+	if from > to || to < r.planStart || from > r.end {
+		return 0, false
+	}
+	start, _ := time.Parse(time.DateOnly, r.planStart)
+	last, _ := time.Parse(time.DateOnly, r.end)
+	total := weekdays(start, last.AddDate(0, 0, 1))
+	if total == 0 {
+		return hours, r.end >= from && r.end <= to
+	}
+	first, _ := time.Parse(time.DateOnly, max(from, r.planStart))
+	through, _ := time.Parse(time.DateOnly, min(to, r.end))
+	before := weekdays(start, first)
+	after := weekdays(start, through.AddDate(0, 0, 1))
+	// Round cumulative amounts so adjacent weeks sum to the original hours.
+	cumulative := func(days int) float64 {
+		if days == total {
+			return hours
+		}
+		return min(hours, roundPlanning(hours*float64(days)/float64(total)))
+	}
+	return cumulative(after) - cumulative(before), after > before
+}
+
 func roundPlanning(v float64) float64 { return math.Round(v*10) / 10 }
 
 // Basis uses only projection/schedule inputs. Invalid numerics have stable markers;
@@ -138,14 +195,14 @@ func planningNumberBasis(v float64) any {
 func planningTaskBasis(tasks []Task) []any {
 	out := []any{}
 	for _, t := range tasks {
-		out = append(out, []any{t.ID, t.Version, t.Title, t.Status, t.OwnerID, t.DepartmentID, t.ProjectID, t.ParentID, t.Dependencies, t.StartDate, t.DueDate, t.DeadlineMode, t.DueAt, t.DueTimezone, planningNumberBasis(t.EstimatedHours), planningNumberBasis(t.Progress)})
+		out = append(out, []any{t.ID, t.Version, t.Title, t.Status, t.OwnerID, t.DepartmentID, t.ProjectID, t.ParentID, t.Dependencies, t.StartDate, t.DueDate, t.DeadlineMode, t.DueAt, t.DueTimezone, planningNumberBasis(t.EstimatedHours), planningNumberBasis(t.Progress), t.EstimateProvided, t.CollaboratorHours})
 	}
 	return out
 }
 func loadPlanning(tx *gorm.DB, a *access, f PlanningFilters, now time.Time) (PlanningView, error) {
-	v := PlanningView{Method: "visible_remaining_overlap_v1", MethodDescription: "Authorized work in this view. Full remaining estimate is counted once per overlapping week against the whole recorded weekly capacity, including partial weeks. Unique effort differs from weekly exposure; recorded zero is possibly unestimated. Capacity is not attendance or free time.", Timezone: a.Company.Timezone, GeneratedAt: now.UTC().Format(time.RFC3339Nano), ReadBasis: accessBasis(a), Filters: f, Weeks: []PlanningWeek{}}
+	v := PlanningView{Method: "visible_remaining_allocation_v2", MethodDescription: "Remaining hours use task progress. Hours are spread across remaining weekdays in company time. Weekend-only tasks count on their deadline. Overdue work stays on its due date. Capacity is weekly.", Timezone: a.Company.Timezone, GeneratedAt: now.UTC().Format(time.RFC3339Nano), ReadBasis: accessBasis(a), Filters: f, Weeks: []PlanningWeek{}}
 	if !planningDate(f.From) || !planningDate(f.To) || f.From > f.To {
-		return v, invalid("Choose valid company dates from 1900–2200.")
+		return v, invalid("Choose valid company dates from 1900â€“2200.")
 	}
 	from, _ := time.Parse("2006-01-02", f.From)
 	to, _ := time.Parse("2006-01-02", f.To)
@@ -159,7 +216,11 @@ func loadPlanning(tx *gorm.DB, a *access, f PlanningFilters, now time.Time) (Pla
 	}
 	q := taskReadQuery(tx, a).Where("status NOT IN ?", []string{"done", "cancelled"})
 	if f.OwnerID != "" {
-		q = q.Where("owner_id=?", f.OwnerID)
+		if tx.Dialector.Name() == "postgres" {
+			q = q.Where("owner_id=? OR jsonb_exists(collaborator_hours, ?)", f.OwnerID, f.OwnerID)
+		} else {
+			q = q.Where("owner_id=? OR EXISTS (SELECT 1 FROM json_each(tasks.collaborator_hours) WHERE key=?)", f.OwnerID, f.OwnerID)
+		}
 	}
 	if f.DepartmentID != "" {
 		q = q.Where("department_id=?", f.DepartmentID)
@@ -202,13 +263,20 @@ func loadPlanning(tx *gorm.DB, a *access, f PlanningFilters, now time.Time) (Pla
 		sources = append(sources, rows...)
 	}
 	v.sources = sources
-	normalized := []any{a.Company.Timezone, f, planningTaskBasis(tasks), planningTaskBasis(sources)}
+	loc, err := time.LoadLocation(v.Timezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	today := now.In(loc).Format(time.DateOnly)
+	normalized := []any{v.Method, today, a.Company.Timezone, f, planningTaskBasis(tasks), planningTaskBasis(sources)}
 	members := []Membership{}
 	seen := map[string]bool{}
 	for _, t := range tasks {
-		if m, ok := a.Members[t.OwnerID]; ok && m.Active && !seen[t.OwnerID] {
-			members = append(members, m)
-			seen[t.OwnerID] = true
+		for id := range taskShares(t) {
+			if m, ok := a.Members[id]; ok && m.Active && !seen[id] {
+				members = append(members, m)
+				seen[id] = true
+			}
 		}
 	}
 	sort.Slice(members, func(i, j int) bool { return members[i].UserID < members[j].UserID })
@@ -230,9 +298,19 @@ func loadPlanning(tx *gorm.DB, a *access, f PlanningFilters, now time.Time) (Pla
 		if state == "scheduled" && (end < f.From || start > f.To) {
 			continue
 		}
-		r := planningRow{task: t, start: start, end: end, state: state, validNumeric: finite(t.EstimatedHours) && t.EstimatedHours >= 0 && t.EstimatedHours <= 100000 && finite(t.Progress) && t.Progress >= 0 && t.Progress <= 100}
+		r := planningRow{shares: taskShares(t), planStart: min(end, max(start, today)), task: t, start: start, end: end, state: state, validNumeric: finite(t.EstimatedHours) && t.EstimatedHours >= 0 && t.EstimatedHours <= 100000 && finite(t.Progress) && t.Progress >= 0 && t.Progress <= 100}
+		if f.OwnerID != "" {
+			share, found := r.shares[f.OwnerID]
+			if !found {
+				continue
+			}
+			r.shares = map[string]float64{f.OwnerID: share}
+		}
 		if r.validNumeric {
 			r.remaining = t.EstimatedHours * (1 - t.Progress/100)
+			if f.OwnerID != "" {
+				r.remaining = r.shares[f.OwnerID]
+			}
 		} else {
 			v.Coverage.InvalidNumeric++
 		}
@@ -244,7 +322,9 @@ func loadPlanning(tx *gorm.DB, a *access, f PlanningFilters, now time.Time) (Pla
 		if state == "invalid" {
 			v.Coverage.InvalidInterval++
 		}
-		if t.EstimatedHours == 0 {
+		if t.EstimatedHours == 0 && !t.EstimateProvided {
+			v.Coverage.MissingEstimate++
+		} else if t.EstimatedHours == 0 {
 			v.Coverage.RecordedZeroEstimate++
 		}
 		m, ok := a.Members[t.OwnerID]
@@ -272,10 +352,15 @@ func loadPlanning(tx *gorm.DB, a *access, f PlanningFilters, now time.Time) (Pla
 			if r.state != "scheduled" || !r.validNumeric || r.end < w.SelectedFrom || r.start > w.SelectedTo {
 				continue
 			}
-			w.RemainingHours += r.remaining
-			m, ok := a.Members[r.task.OwnerID]
-			if ok && m.Active && a.Users[r.task.OwnerID].ID != "" {
-				effort[r.task.OwnerID] += r.remaining
+			for id, share := range r.shares {
+				hours, scheduled := r.portion(share, w.SelectedFrom, w.SelectedTo)
+				if !scheduled {
+					continue
+				}
+				w.RemainingHours += hours
+				if m, ok := a.Members[id]; ok && m.Active && a.Users[id].ID != "" {
+					effort[id] += hours
+				}
 			}
 		}
 		for id, h := range effort {
@@ -375,7 +460,7 @@ func (s *Server) planningTasks(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		category := r.URL.Query().Get("category")
-		if !in(category, "scheduled", "undated", "invalid", "zero_estimate") {
+		if !in(category, "scheduled", "undated", "invalid", "zero_estimate", "missing_estimate") {
 			return invalid("Choose a planning drill category.")
 		}
 		week := r.URL.Query().Get("week")
@@ -388,14 +473,33 @@ func (s *Server) planningTasks(w http.ResponseWriter, r *http.Request) error {
 			end = d.AddDate(0, 0, 6).Format("2006-01-02")
 		}
 		for _, row := range v.rows {
-			if row.task.ID <= c.ID || r.URL.Query().Get("personId") != "" && row.task.OwnerID != r.URL.Query().Get("personId") {
+			if row.task.ID <= c.ID {
 				continue
 			}
-			if category == "zero_estimate" && row.task.EstimatedHours != 0 || category != "zero_estimate" && row.state != category {
+			person := r.URL.Query().Get("personId")
+			if person != "" {
+				share, ok := row.shares[person]
+				if !ok {
+					continue
+				}
+				row.remaining = share
+			}
+			if category == "zero_estimate" || category == "missing_estimate" {
+				if row.task.EstimatedHours != 0 || row.task.EstimateProvided != (category == "zero_estimate") {
+					continue
+				}
+			} else if row.state != category {
 				continue
 			}
 			if week != "" && (row.state != "scheduled" || row.end < week || row.start > end) {
 				continue
+			}
+			if week != "" {
+				hours, ok := row.portion(row.remaining, max(week, v.Filters.From), min(end, v.Filters.To))
+				if !ok {
+					continue
+				}
+				row.remaining = hours
 			}
 			if len(rows) == limit {
 				more = true

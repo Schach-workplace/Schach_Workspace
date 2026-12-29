@@ -34,6 +34,28 @@ export function canAddChecklistItem(text: string, count: number) {
   return count < 100 && !!text.trim() && encodedLength(text.trim()) <= 500;
 }
 
+export type HourInputs = Record<string, string>;
+
+export function effortSplit(total: string | number, owner: string, collaborators: string[], inputs: HourInputs = {}) {
+  const hours = taskEffort(total);
+  const ids = collaborators.filter(id => id !== owner);
+  const entries = ids.map(id => [id, taskEffort(inputs[id] ?? "")] as const);
+  const assigned = entries.reduce((sum, [, value]) => sum + value, 0);
+  const error = entries.some(([, value]) => !Number.isFinite(value) || value < 0)
+    ? "Enter valid hours for each collaborator."
+    : assigned > hours + 1e-9 ? "Collaborator hours exceed the estimated effort." : "";
+  return {
+    ids,
+    error,
+    ownerHours: Math.max(0, Math.round((hours - assigned) * 1e6) / 1e6),
+    collaboratorHours: Object.fromEntries(entries.filter(([, value]) => value > 0)),
+  };
+}
+
+export function hourInputs(hours?: Record<string, number>): HourInputs {
+  return Object.fromEntries(Object.entries(hours ?? {}).map(([id, value]) => [id, String(value)]));
+}
+
 export function taskFieldsError(fields: {
   description?: string;
   estimatedHours?: number;

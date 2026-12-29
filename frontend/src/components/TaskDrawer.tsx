@@ -20,6 +20,8 @@ import {
   canAddChecklistItem,
   outcomeHint,
   pendingChecklistError,
+  effortSplit,
+  hourInputs,
   taskEffort,
   taskFieldsError,
   taskTags,
@@ -92,6 +94,7 @@ import {
 
 type Draft = Omit<CreateTaskInput, 'estimatedHours'> & {
   estimatedHours: number | string;
+  allocations?: Record<string, string>;
   progress: number;
   blockerReason: string;
   deadlineChangeReason: string;
@@ -269,7 +272,8 @@ function TaskDrawerBody({
           dueAt: t.dueAt ?? '',
           dueTimezone: t.dueTimezone ?? '',
           startDate: t.startDate,
-          estimatedHours: t.estimatedHours,
+          estimatedHours: t.estimatedHours || t.estimateProvided ? t.estimatedHours : '',
+          allocations: hourInputs(t.collaboratorHours),
           tags: [...t.tags],
           checklist: t.checklist.map((c) => ({ ...c })),
           dependencies: [...t.dependencies],
@@ -295,7 +299,7 @@ function TaskDrawerBody({
           dueAt: '',
           dueTimezone: '',
           startDate: today(data.company.timezone),
-          estimatedHours: 0,
+          estimatedHours: '',
           tags: [],
           checklist: [],
           dependencies: [],
@@ -511,8 +515,13 @@ function TaskDrawerBody({
         dueAt = candidates.length === 1 ? candidates[0] : foldChoice;
       }
       const checklist = draft.checklist.map((item) => ({ ...item, text: item.text.trim() }));
+      const { allocations, ...fields } = draft;
+      const split = effortSplit(draft.estimatedHours, draft.ownerId, draft.collaborators, allocations);
+      if (split.error) throw new Error(split.error);
       const cleaned = {
-        ...draft,
+        ...fields,
+        collaboratorHours: split.collaboratorHours,
+        estimateProvided: String(draft.estimatedHours).trim() !== '',
         title: draft.title.trim(),
         estimatedHours: taskEffort(draft.estimatedHours),
         ...(lockedDefinition
@@ -1257,7 +1266,7 @@ function TaskDrawerBody({
                         ))}
                     </WorkspaceSelect>
                   </Field>
-                  <Field label="Estimated effort" hint="Leave blank to save 0 hours.">
+                  <Field label="Estimated effort" hint="Leave blank if unknown. Enter 0 for no work.">
                     <div className="input-suffix">
                       <Input
                         inputMode="decimal"
@@ -1585,7 +1594,7 @@ function TaskDrawerBody({
               <Clock3 size={17} />
               <h3>Time recorded</h3>
               <span>
-                {task.actualHours}h / {task.estimatedHours}h estimated
+                {task.actualHours}h logged / {task.estimatedHours || task.estimateProvided ? task.estimatedHours + 'h estimated' : 'No estimate'}
               </span>
             </div>
             <p className="field-help">

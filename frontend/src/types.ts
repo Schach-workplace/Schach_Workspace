@@ -137,6 +137,8 @@ export interface Task {
   originalDueDate: string;
   progress: number;
   estimatedHours: number;
+  estimateProvided?: boolean;
+  collaboratorHours?: Record<string, number>;
   actualHours: number;
   tags: string[];
   checklist: ChecklistItem[];
@@ -312,6 +314,8 @@ export interface CreateTaskInput {
 
   startDate: string;
   estimatedHours: number;
+  estimateProvided?: boolean;
+  collaboratorHours?: Record<string, number>;
   tags: string[];
   checklist: ChecklistItem[];
   dependencies: string[];

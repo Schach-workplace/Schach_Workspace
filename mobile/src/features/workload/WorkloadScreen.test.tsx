@@ -160,7 +160,7 @@ describe("one week", () => {
     // Never colour alone
     expect(find(ANANYA)?.querySelector('[data-icon="failed"]')).not.toBeNull();
     expect(host.textContent).toContain("No working hours saved");
-    expect(host.textContent).toContain("People without open tasks are not in this list.");
+    expect(host.textContent).toContain("Progress reduces the hours left.");
     expect(host.textContent).toContain("Numbers from 24 Dec, 5:30 pm");
   });
 

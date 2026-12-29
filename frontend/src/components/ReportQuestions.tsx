@@ -294,7 +294,7 @@ function ReportQuestionSummary({ result }: { result: ReportQuestionResult }) {
         {result.workload.weeks.map((week) => (
           <section key={week.from}>
             <h4>Week of {week.from}</h4>
-            <p>{week.remainingHours} hours of weekly exposure</p>
+            <p>{week.remainingHours} hours planned this week</p>
             {week.people.length > 0 && (
               <div className="table-scroll">
                 <Table className="data-table" aria-label={`Workload for week of ${week.from}`}>

@@ -154,7 +154,7 @@ func TestReportQuestionProjectWorkloadAndPeriod(t *testing.T) {
 	phaseTwoReport(t, f, f.member, "project_status", map[string]any{"projectId": "project_hidden"}, 404)
 	filters := map[string]any{"from": "2026-12-07", "to": "2026-12-13"}
 	work := phaseTwoReport(t, f, f.member, "work_summary", filters, 200)
-	if work["workload"].(map[string]any)["method"] != "visible_remaining_overlap_v1" {
+	if work["workload"].(map[string]any)["method"] != "visible_remaining_allocation_v2" {
 		t.Fatalf("expected the existing workload metric: %+v", work)
 	}
 	phaseTwoReport(t, f, f.viewer, "work_summary", filters, 403)

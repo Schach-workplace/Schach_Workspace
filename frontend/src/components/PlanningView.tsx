@@ -57,6 +57,7 @@ const CATEGORY_LABEL: Record<PlanningDrill['category'], string> = {
   scheduled: 'Scheduled work',
   undated: 'Undated work',
   invalid: 'Work with invalid planning inputs',
+  missing_estimate: 'Tasks without an estimate',
   zero_estimate: 'Work with a zero estimate recorded',
 };
 
@@ -134,7 +135,7 @@ export default function PlanningView({
   const gaps = cov
     ? cov.undated +
       cov.invalidInterval +
-      cov.recordedZeroEstimate +
+      (cov.missingEstimate ?? 0) +
       cov.missingOwner +
       cov.invalidNumeric
     : 0;
@@ -160,8 +161,9 @@ export default function PlanningView({
           />
           <CoverageRow label="Invalid effort inputs" count={cov.invalidNumeric} />
           <CoverageRow
-            label="Zero estimates recorded"
-            hint="Possibly unestimated"
+            label="Missing estimates" hint="Add hours to plan this work" count={cov.missingEstimate ?? 0} drill="missing_estimate" onInspect={inspect} />
+          <CoverageRow label="Zero estimates recorded"
+            hint="Explicitly set to zero"
             count={cov.recordedZeroEstimate}
             drill="zero_estimate"
             onInspect={inspect}
@@ -289,9 +291,9 @@ export default function PlanningView({
                   icon={<Layers size={16} />}
                 />
                 <Metric
-                  label="Weekly exposure"
+                  label="Planned in range"
                   value={hours(cov.weeklyExposureHours)}
-                  note="Counted once per overlapping week"
+                  note="Hours allocated to the selected dates"
                   icon={<Gauge size={16} />}
                 />
                 <Metric
@@ -319,7 +321,7 @@ export default function PlanningView({
                     Coverage gaps <ScanSearch size={16} aria-hidden />
                   </span>
                   <span className="metric-value">{gaps}</span>
-                  <p>Undated, invalid, zero-estimate or unowned</p>
+                  <p>Undated, invalid, unestimated or unowned</p>
                 </Button>
               </div>
               {compact ? (
@@ -349,9 +351,9 @@ export default function PlanningView({
                     <p>{view.methodDescription}</p>
                     <ul>
                       <li>
-                        Unique selected effort counts each visible task&apos;s remaining estimate
-                        once. Weekly exposure counts the full remaining estimate once in every week
-                        its interval overlaps, so it can be larger.
+                        Remaining effort is the estimate reduced by task progress. Logged time is tracked separately.
+                        Workload spreads each person's share across remaining weekdays. The owner gets
+                        any unassigned hours. Weekend-only work counts on its deadline.
                       </li>
                       <li>
                         Partial selected weeks are measured against the whole recorded weekly

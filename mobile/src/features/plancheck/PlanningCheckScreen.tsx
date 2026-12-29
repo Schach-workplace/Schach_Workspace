@@ -65,7 +65,7 @@ function PlanningCheckPage({ project }: { project?: string }) {
   const behind: { count: number; about: string; category: PlanningDrill["category"] }[] = view
     ? [
         { count: view.coverage.undated, about: "without a date", category: "undated" },
-        { count: view.coverage.recordedZeroEstimate, about: "without hours", category: "zero_estimate" },
+        { count: view.coverage.missingEstimate ?? view.coverage.recordedZeroEstimate, about: "without hours", category: view.coverage.missingEstimate === undefined ? "zero_estimate" : "missing_estimate" },
         { count: view.coverage.invalidInterval, about: "with wrong dates", category: "invalid" },
       ]
     : [];
@@ -124,7 +124,7 @@ function PlanningCheckPage({ project }: { project?: string }) {
               facts={[
                 { icon: icons.effort, label: "Hours left", value: `${hoursOf(view.coverage.uniqueSelectedRemainingHours)} h` },
                 { icon: icons.date, label: "Without a date", value: String(view.coverage.undated) },
-                { icon: icons.time, label: "Without hours", value: String(view.coverage.recordedZeroEstimate) },
+                { icon: icons.time, label: "Without hours", value: String(view.coverage.missingEstimate ?? view.coverage.recordedZeroEstimate) },
                 { icon: icons.person, label: "Without an owner", value: String(view.coverage.missingOwner) },
                 { icon: icons.missing, label: "Wrong dates", value: String(view.coverage.invalidInterval) },
               ]}

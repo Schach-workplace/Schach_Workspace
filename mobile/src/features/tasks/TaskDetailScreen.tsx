@@ -221,7 +221,7 @@ export function TaskDetailScreen({ task, detail, onReview }: TaskDetailScreenPro
     {
       icon: icons.effort,
       label: "Estimated effort",
-      value: effortText(task.estimatedHours, task.actualHours) || "None",
+      value: effortText(task.estimatedHours, task.actualHours, task.estimateProvided) || "No estimate",
       action: {
         label: "Time",
         spokenLabel: "Show the logged time",

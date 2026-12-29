@@ -1,5 +1,5 @@
 import type { Person, WorkData } from "./features/shell/workspaceTypes";
-import { pendingChecklistError, taskEffort, taskFieldsError, taskTags, taskTitleError } from "../../shared/taskValidation";
+import { pendingChecklistError, effortSplit, taskEffort, taskFieldsError, taskTags, taskTitleError } from "../../shared/taskValidation";
 import type { ProjectDetail, TaskTemplateView, TemplatePreview } from "../../shared/business/types";
 import { canRepeat, REPEAT_NEEDS_ALL_DAY } from "./features/tasks/taskRepeat";
 import { canAdmin, ownsScope } from "./taskCollaboration";
@@ -21,6 +21,7 @@ export type TaskCreateDraft = {
   wallTime: string;
   timezone: string;
   instant: string;
+  allocations?: Record<string, string>;
   estimatedHours: string;
   checklist: { id: string; text: string; done: boolean }[];
   criterion: string;
@@ -103,7 +104,7 @@ export function newTaskDraft(work: WorkData): TaskCreateDraft {
     wallTime: "16:00",
     timezone: "",
     instant: "",
-    estimatedHours: "0",
+    estimatedHours: "",
     checklist: [],
     criterion: "",
     dependencies: [],
@@ -169,6 +170,8 @@ export function taskCreatePayload(
     ...deadline,
     title: draft.title.trim(),
     description: draft.description,
+    estimateProvided: draft.estimatedHours.trim() !== "",
+    collaboratorHours: effortSplit(draft.estimatedHours, draft.ownerId, draft.collaborators, draft.allocations).collaboratorHours,
     estimatedHours: taskEffort(draft.estimatedHours),
     tags: taskTags(draft.tags),
   };
@@ -233,6 +236,8 @@ export function taskCreateProblems(
     wrong("reviewer", "The owner cannot approve their own work. Choose another reviewer.");
   else if (!draft.reviewerId && (draft.requiresApproval || draft.undecided?.includes("reviewer")))
     missing("reviewer", "Choose a reviewer.", "Reviewer is missing");
+  const split = effortSplit(draft.estimatedHours, draft.ownerId, draft.collaborators, draft.allocations);
+  if (split.error) wrong("effort", split.error);
   if (draft.collaborators.length > 100) wrong("collaborators", "Choose at most 100 people.");
   return found;
 }

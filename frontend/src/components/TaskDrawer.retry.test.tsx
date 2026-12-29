@@ -28,21 +28,21 @@ beforeEach(() => {
     notify: vi.fn(),
   };
 });
-it.each([['', 0], ['3.25', 3.25], ['2,5', 2.5]] as const)(
-  'allows clearing the default estimate and saves %s as %s hours',
+it.each([['', 0], ['0', 0], ['3.25', 3.25], ['2,5', 2.5]] as const)(
+  'saves the estimate %s as %s hours and records whether it was provided',
   async (value, expected) => {
     state.store.mutate.mockReset().mockResolvedValue({ id: 'created' });
     render(<TaskDrawer taskId="new" onClose={() => {}} />);
     changeField(screen.getByLabelText('Task title'), { target: { value: 'Estimate test task' } });
     const estimate = screen.getByRole<HTMLInputElement>('textbox', { name: /Estimated effort/ });
-    expect(estimate.value).toBe('0');
+    expect(estimate.value).toBe('');
     changeField(estimate, { target: { value: '' } });
     expect(estimate.value).toBe('');
     if (value) changeField(estimate, { target: { value } });
     expect(estimate.value).toBe(value);
     fireEvent.submit(document.querySelector('form')!);
     await waitFor(() => expect(state.store.mutate).toHaveBeenCalledTimes(1));
-    expect(state.store.mutate.mock.calls[0][1].estimatedHours).toBe(expected);
+    expect(state.store.mutate.mock.calls[0][1]).toMatchObject({ estimatedHours: expected, estimateProvided: value !== '' });
   },
 );
 it('keeps a pending item on first save and validates by code point and byte length', async () => {

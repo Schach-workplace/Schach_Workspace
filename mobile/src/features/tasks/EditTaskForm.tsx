@@ -509,6 +509,11 @@ export function EditTaskForm({
         onClose={close}
       />
       <EffortSheet
+        ownerId={values.ownerId}
+        people={taskCollaborators(work)}
+        collaborators={values.collaborators}
+        allocations={values.allocations}
+        onAllocate={(allocations) => onChange({ allocations })}
         open={sheet === "effort"}
         value={values.effort}
         error={errors.effort}

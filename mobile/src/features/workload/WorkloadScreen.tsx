@@ -192,7 +192,7 @@ function WorkloadPage() {
           </View>
           <View style={styles.notes}>
             <Text style={styles.note}>
-              {"A task over two weeks counts in both weeks. People without open tasks are not in this list."}
+              {"Each week shows your share of the hours planned for that week. Progress reduces the hours left."}
             </Text>
             <Text style={styles.note}>
               {`Numbers from ${instantDay(view.generatedAt, view.timezone, now)}, ${clockWords(Date.parse(view.generatedAt), view.timezone)}`}

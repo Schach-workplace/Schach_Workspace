@@ -224,6 +224,11 @@ export function NewTaskRows({ form, work, errors, open, onToggle, onPlace }: New
         onClose={close}
       />
       <EffortSheet
+        ownerId={draft.ownerId}
+        people={taskCollaborators(work)}
+        collaborators={draft.collaborators}
+        allocations={draft.allocations}
+        onAllocate={(allocations) => update({ allocations })}
         open={sheet === "effort"}
         value={draft.estimatedHours}
         error={errors.effort}

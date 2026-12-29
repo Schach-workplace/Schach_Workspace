@@ -95,48 +95,50 @@ type ChecklistItem struct {
 	Done bool   `json:"done"`
 }
 type Task struct {
-	ID                   string          `json:"id" gorm:"primaryKey;size:80"`
-	Code                 string          `json:"code" gorm:"uniqueIndex:task_company_code"`
-	CompanyID            string          `json:"companyId" gorm:"uniqueIndex:task_company_code;index"`
-	ProjectID            string          `json:"projectId"`
-	DepartmentID         string          `json:"departmentId" gorm:"index"`
-	ParentID             string          `json:"parentId"`
-	Title                string          `json:"title"`
-	Description          string          `json:"description"`
-	OwnerID              string          `json:"ownerId" gorm:"index"`
-	CreatedBy            string          `json:"createdBy"`
-	ReviewerID           string          `json:"reviewerId"`
-	Status               string          `json:"status" gorm:"index"`
-	Priority             string          `json:"priority"`
-	StartDate            string          `json:"startDate"`
-	DueDate              string          `json:"dueDate" gorm:"index"`
-	DeadlineMode         string          `json:"deadlineMode" gorm:"default:all_day"`
-	DueAt                DeadlineInstant `json:"dueAt" gorm:"type:timestamptz"`
-	DueTimezone          string          `json:"dueTimezone"`
-	OriginalDeadlineMode string          `json:"originalDeadlineMode" gorm:"default:all_day"`
-	OriginalDueAt        DeadlineInstant `json:"originalDueAt" gorm:"type:timestamptz"`
-	OriginalDueTimezone  string          `json:"originalDueTimezone"`
-	OriginalDueDate      string          `json:"originalDueDate"`
-	Progress             float64         `json:"progress"`
-	EstimatedHours       float64         `json:"estimatedHours"`
-	ActualHours          float64         `json:"actualHours"`
-	Tags                 []string        `json:"tags" gorm:"serializer:json;type:jsonb"`
-	Checklist            []ChecklistItem `json:"checklist" gorm:"serializer:json;type:jsonb"`
-	Dependencies         []string        `json:"dependencies" gorm:"serializer:json;type:jsonb"`
-	Collaborators        []string        `json:"collaborators" gorm:"serializer:json;type:jsonb"`
-	Recurrence           string          `json:"recurrence"`
-	RequiresApproval     bool            `json:"requiresApproval"`
-	BlockerReason        string          `json:"blockerReason"`
-	DeadlineChangeReason string          `json:"deadlineChangeReason"`
-	SubmissionNote       string          `json:"submissionNote" gorm:"not null;default:''"`
-	SubmittedAt          string          `json:"submittedAt" gorm:"not null;default:''"`
-	CompletedAt          string          `json:"completedAt"`
-	CreatedAt            string          `json:"createdAt"`
-	UpdatedAt            string          `json:"updatedAt"`
-	Version              int64           `json:"version"`
-	Comments             []Comment       `json:"comments" gorm:"foreignKey:TaskID;references:ID"`
-	TimeEntries          []TimeEntry     `json:"timeEntries" gorm:"foreignKey:TaskID;references:ID"`
-	Attachments          []Attachment    `json:"attachments" gorm:"foreignKey:TaskID;references:ID"`
+	ID                   string             `json:"id" gorm:"primaryKey;size:80"`
+	Code                 string             `json:"code" gorm:"uniqueIndex:task_company_code"`
+	CompanyID            string             `json:"companyId" gorm:"uniqueIndex:task_company_code;index"`
+	ProjectID            string             `json:"projectId"`
+	DepartmentID         string             `json:"departmentId" gorm:"index"`
+	ParentID             string             `json:"parentId"`
+	Title                string             `json:"title"`
+	Description          string             `json:"description"`
+	OwnerID              string             `json:"ownerId" gorm:"index"`
+	CreatedBy            string             `json:"createdBy"`
+	ReviewerID           string             `json:"reviewerId"`
+	Status               string             `json:"status" gorm:"index"`
+	Priority             string             `json:"priority"`
+	StartDate            string             `json:"startDate"`
+	DueDate              string             `json:"dueDate" gorm:"index"`
+	DeadlineMode         string             `json:"deadlineMode" gorm:"default:all_day"`
+	DueAt                DeadlineInstant    `json:"dueAt" gorm:"type:timestamptz"`
+	DueTimezone          string             `json:"dueTimezone"`
+	OriginalDeadlineMode string             `json:"originalDeadlineMode" gorm:"default:all_day"`
+	OriginalDueAt        DeadlineInstant    `json:"originalDueAt" gorm:"type:timestamptz"`
+	OriginalDueTimezone  string             `json:"originalDueTimezone"`
+	OriginalDueDate      string             `json:"originalDueDate"`
+	Progress             float64            `json:"progress"`
+	EstimateProvided     bool               `json:"estimateProvided"`
+	CollaboratorHours    map[string]float64 `json:"collaboratorHours,omitempty" gorm:"serializer:json;type:jsonb"`
+	EstimatedHours       float64            `json:"estimatedHours"`
+	ActualHours          float64            `json:"actualHours"`
+	Tags                 []string           `json:"tags" gorm:"serializer:json;type:jsonb"`
+	Checklist            []ChecklistItem    `json:"checklist" gorm:"serializer:json;type:jsonb"`
+	Dependencies         []string           `json:"dependencies" gorm:"serializer:json;type:jsonb"`
+	Collaborators        []string           `json:"collaborators" gorm:"serializer:json;type:jsonb"`
+	Recurrence           string             `json:"recurrence"`
+	RequiresApproval     bool               `json:"requiresApproval"`
+	BlockerReason        string             `json:"blockerReason"`
+	DeadlineChangeReason string             `json:"deadlineChangeReason"`
+	SubmissionNote       string             `json:"submissionNote" gorm:"not null;default:''"`
+	SubmittedAt          string             `json:"submittedAt" gorm:"not null;default:''"`
+	CompletedAt          string             `json:"completedAt"`
+	CreatedAt            string             `json:"createdAt"`
+	UpdatedAt            string             `json:"updatedAt"`
+	Version              int64              `json:"version"`
+	Comments             []Comment          `json:"comments" gorm:"foreignKey:TaskID;references:ID"`
+	TimeEntries          []TimeEntry        `json:"timeEntries" gorm:"foreignKey:TaskID;references:ID"`
+	Attachments          []Attachment       `json:"attachments" gorm:"foreignKey:TaskID;references:ID"`
 }
 type Comment struct {
 	ID        string `json:"id" gorm:"primaryKey;size:80"`

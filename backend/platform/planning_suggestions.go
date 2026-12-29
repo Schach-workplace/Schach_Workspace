@@ -31,8 +31,8 @@ func planningWarnings(v PlanningView) []PlanningWarning {
 		if r.state == "undated" {
 			add("undated_work", r, "No recorded commitment interval; omitted from weekly sums.")
 		}
-		if r.task.EstimatedHours == 0 {
-			add("recorded_zero_estimate", r, "Recorded zero estimate may mean unestimated work.")
+		if r.task.EstimatedHours == 0 && !r.task.EstimateProvided {
+			add("recorded_zero_estimate", r, "Add an estimate to include this task in planned hours.")
 		}
 		if r.state == "invalid" || !r.validNumeric {
 			add("missing_input", r, "Invalid recorded dates or effort inputs; excluded from sums.")
@@ -66,11 +66,16 @@ func planningWarnings(v PlanningView) []PlanningWarning {
 		}
 		groups := map[string][]planningRow{}
 		for _, r := range v.rows {
-			if r.state == "scheduled" && r.task.OwnerID != "" && r.start <= w.SelectedTo && r.end >= w.SelectedFrom {
-				groups[r.task.OwnerID] = append(groups[r.task.OwnerID], r)
+			if r.state != "scheduled" || !r.validNumeric {
+				continue
+			}
+			for id, share := range r.shares {
+				if _, ok := r.portion(share, w.SelectedFrom, w.SelectedTo); ok && id != "" && share > 0 {
+					groups[id] = append(groups[id], r)
+				}
 			}
 		}
-		for _, rows := range groups {
+		for person, rows := range groups {
 			sort.Slice(rows, func(i, j int) bool {
 				if rows[i].start == rows[j].start {
 					return rows[i].task.ID < rows[j].task.ID
@@ -91,7 +96,7 @@ func planningWarnings(v PlanningView) []PlanningWarning {
 				}
 			}
 			for _, r := range marked {
-				out = append(out, PlanningWarning{Kind: "overlapping_commitments", Week: w.From, TaskID: r.task.ID, Title: r.task.Title, Description: "Recorded intervals overlap. This advisory does not prove simultaneous bookings or daily availability.", Drill: PlanningDrill{Category: "scheduled", Week: w.From, PersonID: r.task.OwnerID}})
+				out = append(out, PlanningWarning{Kind: "overlapping_commitments", Week: w.From, TaskID: r.task.ID, Title: r.task.Title, Description: "Recorded intervals overlap. This advisory does not prove simultaneous bookings or daily availability.", Drill: PlanningDrill{Category: "scheduled", Week: w.From, PersonID: person}})
 			}
 		}
 	}

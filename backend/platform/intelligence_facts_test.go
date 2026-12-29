@@ -50,7 +50,7 @@ func TestIntelligenceDeterministicProducerSemantics(t *testing.T) {
 		"history:current_deadline":    {"Rate unavailable.", "gap"},
 		"history:deadline_definition": {"exact instants including equality", "company calendar", "Acceptance episodes and unique task counts"},
 		"goal:attainment":             {"100%", "clamped"}, "missing:attainment": {"unavailable"},
-		"planning:coverage": {"unique remaining effort 10 hours", "weekly overlapping exposure 20 hours", "undated 1", "zero estimates 1"},
+		"planning:coverage": {"unique remaining effort 10 hours", "planned in selected dates 20 hours", "undated 1", "zero estimates 1"},
 		"planning:week_0":   {"utilization unavailable", "recorded positive capacity 0 hours", "Partial week: true"},
 	} {
 		for _, want := range wants {

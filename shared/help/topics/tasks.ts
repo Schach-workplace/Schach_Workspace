@@ -104,6 +104,8 @@ export const tasksHelp: readonly HelpArticle[] = [
       ],
     },
     tips: [
+      "Enter the total working hours in **Estimated effort**. Leave it blank if unknown. Enter 0 for a task that needs no work.",
+      "Choose collaborators and assign their hours from the total. In the app, reopen **Estimated effort** to divide the hours. The owner gets the rest.",
       "A task has one owner. In **Collaborators**, search by name or department. Press the cross next to a name to remove it.",
       "A deadline without a time means the end of that day.",
       "Independent approval starts off for a new task. Turn it on when a reviewer must accept the work before it can be completed.",

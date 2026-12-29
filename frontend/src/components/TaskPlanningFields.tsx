@@ -1,5 +1,7 @@
 import '../styles/task-planning.css';
+import { Input } from '@/components/ui/input';
 import { CalendarDays, Link2, Repeat2, Users, X } from 'lucide-react';
+import { effortSplit } from '../../../shared/taskValidation';
 import { repeatDates } from '../../../shared/taskRecurrence';
 import { taskCollaborators } from '../../../shared/taskCollaborators';
 import type { Recurrence, Task, WorkspaceData } from '../types';
@@ -8,6 +10,7 @@ import { WorkspaceSelect, SelectOption } from './ui/workspace-select';
 
 type Planning = Pick<
   Task,
+  | 'ownerId'
   | 'dependencies'
   | 'parentId'
   | 'collaborators'
@@ -15,7 +18,7 @@ type Planning = Pick<
   | 'dueDate'
   | 'deadlineMode'
   | 'startDate'
->;
+> & { estimatedHours?: number | string; allocations?: Record<string, string> };
 
 type Props = {
   data: WorkspaceData;
@@ -31,6 +34,7 @@ export default function TaskPlanningFields({ data, draft, taskId, structural, on
   const tasks = data.tasks.filter((t) => t.id !== taskId);
   const people = taskCollaborators(data);
   const departments = data.taskAssignments?.departments ?? data.departments;
+  const split = effortSplit(draft.estimatedHours ?? '', draft.ownerId, draft.collaborators, draft.allocations);
   const repeating = draft.recurrence !== 'none';
   const timed = draft.deadlineMode === 'timed';
   const dates = repeatDates(draft.dueDate, draft.recurrence);
@@ -147,6 +151,18 @@ export default function TaskPlanningFields({ data, draft, taskId, structural, on
               );
             })}
           </div>
+        )}
+        {split.ids.length > 0 && (
+          <fieldset>
+            <legend>Share estimated hours</legend>
+            <p>{split.error || (draft.estimatedHours === '' || !Number.isFinite(split.ownerHours) ? 'Enter the total effort first.' : `Owner receives the remaining ${split.ownerHours} h.`)}</p>
+            {split.ids.map(id => (
+              <Field key={id} label={(people.find(p => p.id === id)?.name || personName(data,id)) + ' (hours)'}>
+                <Input inputMode="decimal" placeholder="0" value={draft.allocations?.[id] ?? ''}
+                  onChange={e => onChange({allocations: {...draft.allocations, [id]:e.target.value}})} />
+              </Field>
+            ))}
+          </fieldset>
         )}
       </section>
       <section aria-label="Repeat schedule">

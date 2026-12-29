@@ -13,8 +13,8 @@ import (
 	"gorm.io/gorm"
 )
 
-var createTaskFields = []string{"title", "description", "ownerId", "reviewerId", "departmentId", "projectId", "parentId", "priority", "status", "dueDate", "deadlineMode", "dueAt", "dueTimezone", "startDate", "estimatedHours", "tags", "checklist", "dependencies", "collaborators", "recurrence", "requiresApproval"}
-var taskColumns = []string{"project_id", "department_id", "parent_id", "title", "description", "owner_id", "reviewer_id", "status", "priority", "start_date", "due_date", "deadline_mode", "due_at", "due_timezone", "progress", "estimated_hours", "tags", "checklist", "dependencies", "collaborators", "recurrence", "requires_approval", "blocker_reason", "deadline_change_reason", "submission_note", "submitted_at", "completed_at", "updated_at", "version"}
+var createTaskFields = []string{"title", "description", "ownerId", "reviewerId", "departmentId", "projectId", "parentId", "priority", "status", "dueDate", "deadlineMode", "dueAt", "dueTimezone", "startDate", "estimatedHours", "estimateProvided", "collaboratorHours", "tags", "checklist", "dependencies", "collaborators", "recurrence", "requiresApproval"}
+var taskColumns = []string{"project_id", "department_id", "parent_id", "title", "description", "owner_id", "reviewer_id", "status", "priority", "start_date", "due_date", "deadline_mode", "due_at", "due_timezone", "progress", "estimated_hours", "estimate_provided", "collaborator_hours", "tags", "checklist", "dependencies", "collaborators", "recurrence", "requires_approval", "blocker_reason", "deadline_change_reason", "submission_note", "submitted_at", "completed_at", "updated_at", "version"}
 
 // A person can take back a new task for this long, by the clock of the server.
 const takeBackWindow = time.Minute
@@ -124,6 +124,16 @@ func validateTaskWithGraph(tx *gorm.DB, a *access, t *Task, override map[string]
 			return invalid("Collaborators must be unique active company members.")
 		}
 		seen[uid] = true
+	}
+	total := 0.0
+	for id, hours := range t.CollaboratorHours {
+		if !seen[id] || id == t.OwnerID || !finite(hours) || hours <= 0 {
+			return invalid("Assign positive hours only to selected collaborators other than the owner.")
+		}
+		total += hours
+	}
+	if total > t.EstimatedHours+1e-9 {
+		return invalid("Collaborator hours exceed the estimated effort.")
 	}
 	seen = map[string]bool{}
 	for i := range t.Checklist {

@@ -126,6 +126,8 @@ export interface WorkTask {
   priority?: string;
   progress?: number;
   estimatedHours?: number;
+  estimateProvided?: boolean;
+  collaboratorHours?: Record<string, number>;
   actualHours?: number;
   recurrence?: string;
   blockerReason?: string;

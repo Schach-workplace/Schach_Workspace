@@ -459,7 +459,9 @@ export const projectsHelp: readonly HelpArticle[] = [
     },
     tips: [
       "You see only people and tasks that you may see.",
-      "A task that runs over two weeks counts in both weeks with all its hours.",
+      "The estimate is for the whole task. With 20 hours and 25% progress, 15 hours remain. Logging time alone does not change progress.",
+      "Workload divides each person's remaining hours across the weekdays from today or the start date, whichever comes later, through the deadline. Weekend-only work counts on the deadline.",
+      "Overdue tasks stay on their deadline. A task with only a deadline counts on that date.",
       "The numbers are planned hours. They do not say who is present or has free time.",
       "The hours a week of a person are set in People.",
     ],
