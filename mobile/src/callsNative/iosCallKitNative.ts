@@ -23,7 +23,7 @@ export interface IosCallKitPendingEvent {
 }
 
 export interface IosCallKitNative {
-  /** Events emitted before JavaScript listened (cold launch by a VoIP push). */
+  /** Drains cold-launch events and enables forwarding once all listeners are attached. */
   takePendingEvents(): IosCallKitPendingEvent[];
   /** Turns PushKit on (after sign-in); the token arrives as "voipToken". */
   enableVoIP(): void;

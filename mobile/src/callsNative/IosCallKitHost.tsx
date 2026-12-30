@@ -21,6 +21,8 @@ const POLL_MS = 3000;
 const HINTED_POLL_MS = 15000;
 const RING_WINDOW_MS = 60000;
 
+const callKitSessionKey = () => `${client.endpoint}\n${client.token}`;
+
 /**
  * The server calls the coordinator makes. They go through
  * client.requestCallKit: a 403/404 (older server, unbound device, a call in
@@ -104,7 +106,7 @@ function Host({ native }: { native: IosCallKitNative }) {
   useEffect(() => {
     const hooks: IosCallKitHooks = {
       signedIn: () => !!client.token,
-      sessionKey: () => client.token,
+      sessionKey: callKitSessionKey,
       prejoin: callKitPrejoin,
       connect: (invitation, prejoin) => connectCallKitCall(invitation, prejoin, ask),
       setCall: (connection) => latest.current.setCall(connection),
@@ -136,12 +138,14 @@ function Host({ native }: { native: IosCallKitNative }) {
     };
   }, [native, ask]);
 
-  // VoIP registration: once per signed-in device (rotations arrive as events).
+  // Register on foreground or session change. The coordinator skips a token
+  // already registered and can retry a temporary failure on the next return.
   const userId = w.session?.user.id;
+  const sessionKey = callKitSessionKey();
   useEffect(() => {
     if (!userId || !w.device || !w.onScreen) return;
     void coordinator.current?.registerVoip(w.device, userId);
-  }, [userId, w.device, w.onScreen]);
+  }, [userId, w.device, w.onScreen, sessionKey]);
 
   // The app's own call drives CallKit (Leave ends it; started calls report).
   // The app's call is set only after the server accepted it (start + token),

@@ -1,0 +1,27 @@
+# Incoming calls while Workplace is closed
+
+Ordinary notifications and the incoming call screen use separate paths. A running app can show an invitation from its signed-in connection and incoming-call reads. A phone with the app in the background or closed depends on the native delivery path.
+
+| Platform | Failure addressed | Change |
+| --- | --- | --- |
+| Android | The server could send a native invite before the receiver was armed or the headless validator could restore this device's ID. The FCM handler could also return before the foreground call service posted the first notification. | Persist the device ID and arm the receiver before advertising Telecom delivery. Retain ordinary notifications if native setup fails. Give the native service a bounded window to post the first CallStyle notification, then start authenticated validation. |
+| iOS | A registration response from an old session or token could change the current CallKit state. Temporary registration failures could leave the device unable to receive native calls. Cold-launch events could arrive while JavaScript was still adding listeners. | Serialize registration and invalidation, fence replies by session and token, retry temporary failures when returning to the foreground, and release native events after the listeners are ready. |
+| iOS server | An active PushKit registration could suppress the ordinary alert before APNs accepted the call. | Wait for the persisted native delivery result. Suppress the ordinary alert after acceptance. A definite first-attempt rejection can release the ordinary alert while the call is still eligible. An uncertain provider outcome stays on one delivery path. |
+
+The Android lock screen and the iOS system call screen preserve the existing design. The Android payload continues to carry routing IDs, with caller details fetched through the signed-in API. The change uses the existing database tables and tenant authorization checks.
+
+## Local verification
+
+- TypeScript mobile tests passed 219 cases across 17 files. The scope included notification registration, both native call bridges, cold-start events and incoming call handling.
+- Mobile typecheck and the Workplace changed-file UI check passed. Expo lint reported zero errors and 80 warnings. iOS Expo configuration inspection confirmed the VoIP and audio background modes and the APNs entitlement.
+- The debug-signed Android x86_64 release APK compiled and installed on the Pixel 8 Android 16 emulator. The normal R8 build was used. APK SHA-256 was `2D46E4F3C2E90ECF4CF8CCC44C2E630D08131B98F59592F833C2B2DB57E665F6`.
+- A separate test-only instrumentation package injected a fictional FCM message into the installed app’s real messaging service with Workplace closed and the launcher in front. Android posted one foreground-service call notification in 147 ms with a full-screen intent. The duplicate invite did not add another ring. Expired and pre-cancelled calls stayed silent, live cancellation removed the call and denying notifications stopped presentation. The screen-off probe also passed. With the display non-interactive at injection time, the full-screen intent woke the device and the native accessibility tree showed **Answer** and **Decline**. Android posted the notification in 85 ms in that case. The emulator lacked a secure keyguard, so secure-lock and real Firebase delivery still need the connected device lab. The tester restored the original notification permission and native arming preference.
+- Linux Go 1.26.1 passed 20 SQLite call-delivery, VoIP and APNs tests. PostgreSQL 18 passed three focused worker cases, including provider acceptance, definite and uncertain failure outcomes, and late registration. The provider tests use controlled HTTP responses.
+
+## Connected device release checks
+
+Run the [Android native call lab](../../../connect-2.0/lab/ANDROID_NATIVE_CALLS.md) and [iOS CallKit lab](../../../connect-2.0/lab/IOS_CALLKIT.md) with fictional users and a disposable server. Use an Android build linked to the staging Firebase project with a matching FCM sender credential. On Android 14 and later, **Calls on this phone** shows whether full-screen call access is enabled. While the phone is in use, the platform can show a heads-up call with answer and decline. The locked screen can open the existing full-screen call activity when Android allows it. [Android full-screen intent permissions](https://developer.android.com/about/versions/14/behavior-changes-14#secure-fsi)
+
+For iOS use a signed build with Push Notifications enabled and a matching APNs topic and environment. Enable the server's `APNS_VOIP_ENABLED` with its authorized APNs key, key ID, team ID and bundle ID. Sign in on the iPhone and confirm the PushKit registration before testing. [Apple PushKit delivery requirements](https://developer.apple.com/documentation/pushkit/responding-to-voip-notifications-from-pushkit)
+
+Run audio and video calls while each phone is locked, backgrounded or its app process is reclaimed. Verify one ringing surface, answer, decline, timeout, cancellation before the invite, answer on another device, and normal message alerts. Complete the physical-device check with real two-way audio. Android Settings Force stop is a separate operating-system state. A user must reopen a force-stopped app to restore regular messaging. [Expo push notification behaviour](https://docs.expo.dev/push-notifications/what-you-need-to-know/)

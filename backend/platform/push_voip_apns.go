@@ -192,11 +192,14 @@ func (p *APNSVoIPSender) SendVoIP(ctx context.Context, token CommunicationVoIPTo
 	// other one and never deletes the token on first sight.
 	case failure.Reason == "BadDeviceToken":
 		return ErrVoIPBadDeviceToken
+	case in(failure.Reason, "DeviceTokenNotForTopic", "BadTopic", "TopicDisallowed"):
+		// The VoIP request did not ring. An ordinary alert uses a separate
+		// token and the regular app topic. Keep the VoIP registration intact.
+		return errVoIPTopicRejected
 	case in(failure.Reason, "ExpiredProviderToken", "InvalidProviderToken"):
 		p.resetProviderToken()
 	}
-	// DeviceTokenNotForTopic and the rest are server-side (topic, key) or
-	// transient: retried, and never held against the token.
+	// Other provider errors are retried and never held against the token.
 	return errors.New("VoIP push provider rejected the push")
 }
 

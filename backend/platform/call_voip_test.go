@@ -113,18 +113,14 @@ func (f *voipFixture) tokenRow(t *testing.T) CommunicationVoIPToken {
 	return tok
 }
 
-// ringsThroughVoIP: the iPhone's ordinary call alert is superseded.
-func (f *voipFixture) ringsThroughVoIP(t *testing.T) bool {
-	t.Helper()
-	var device CommunicationDevice
-	if e := f.s.db.First(&device, "id=?", f.ios).Error; e != nil {
-		t.Fatal(e)
+func (f *voipFixture) ordinaryCallAlerts() int {
+	var calls int
+	for _, hint := range f.push.hints(f.ios) {
+		if hint.CallID == f.call {
+			calls++
+		}
 	}
-	ok, e := f.s.voipRingsDevice(f.s.db, device)
-	if e != nil {
-		t.Fatal(e)
-	}
-	return ok
+	return calls
 }
 
 func (f *voipFixture) row(t *testing.T) CommunicationCallVoIPPush {
@@ -266,11 +262,17 @@ func TestVoIPRingReplacesOrdinaryCallAlertWithMinimalPayload(t *testing.T) {
 	if _, e := f.s.RunCommunicationOutbox(t.Context(), 100); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := f.s.RunCommunicationPush(t.Context(), time.Now()); e != nil {
+	now := time.Now()
+	if _, e := f.s.RunCommunicationPush(t.Context(), now); e != nil {
 		t.Fatal(e)
 	}
-	now := time.Now()
+	if f.ordinaryCallAlerts() != 0 {
+		t.Fatal("ordinary call alert sent before the VoIP decision")
+	}
 	f.run(t, now)
+	if _, e := f.s.RunCommunicationPush(t.Context(), now.Add(2*time.Second)); e != nil {
+		t.Fatal(e)
+	}
 	rings := f.voip.pushes(f.ios)
 	if len(rings) != 1 || rings[0].Type != "ring" {
 		t.Fatalf("rings %+v", rings)
@@ -298,10 +300,8 @@ func TestVoIPRingReplacesOrdinaryCallAlertWithMinimalPayload(t *testing.T) {
 	}
 	// The iPhone rings through CallKit only; the Android phone keeps the
 	// ordinary call alert, and the caller's own devices get nothing.
-	for _, hint := range f.push.hints(f.ios) {
-		if hint.CallID != "" {
-			t.Fatal("iOS VoIP device also got an ordinary call alert")
-		}
+	if f.ordinaryCallAlerts() != 0 {
+		t.Fatal("iOS VoIP device also got an ordinary call alert")
 	}
 	var superseded CommunicationPush
 	if e := f.s.db.Where("device_id=? AND outcome=?", f.ios, pushOutcomeSuperseded).First(&superseded).Error; e != nil {
@@ -322,6 +322,73 @@ func TestVoIPRingReplacesOrdinaryCallAlertWithMinimalPayload(t *testing.T) {
 	f.run(t, now.Add(time.Second))
 	if len(f.voip.pushes(f.ios)) != 1 {
 		t.Fatal("ring sent twice")
+	}
+}
+
+func TestVoIPOrdinaryCallAlertFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		rejection error
+		want      int
+	}{
+		{"topic_rejected", errVoIPTopicRejected, 1},
+		{"bad_device_token", ErrVoIPBadDeviceToken, 1},
+		{"token_retired", ErrPushDeviceGone, 1},
+		{"transport_uncertain", context.DeadlineExceeded, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newVoIPFixture(t, "dm")
+			if _, e := f.s.RunCommunicationOutbox(t.Context(), 100); e != nil {
+				t.Fatal(e)
+			}
+			now := time.Now()
+			runOrdinary := func(at time.Time) {
+				t.Helper()
+				if _, e := f.s.RunCommunicationPush(t.Context(), at); e != nil {
+					t.Fatal(e)
+				}
+			}
+			// Run the ordinary worker first. It must leave its intent open,
+			// without racing the native worker or spending an attempt.
+			runOrdinary(now)
+			var intent CommunicationPush
+			if e := f.s.db.First(&intent, "device_id=?", f.ios).Error; e != nil || intent.Done || intent.Attempts != 0 || f.ordinaryCallAlerts() != 0 {
+				t.Fatalf("ordinary intent did not wait for VoIP: done=%t attempts=%d err=%v", intent.Done, intent.Attempts, e)
+			}
+			f.voip.fail = map[string]error{f.ios: tc.rejection}
+			for i := range voipPushMaxAttempts {
+				at := now.Add(time.Duration(i+1) * 2 * time.Second)
+				if _, e := f.s.RunCallVoIPPush(t.Context(), at); e != nil && !errors.Is(e, tc.rejection) {
+					t.Fatal(e)
+				}
+				runOrdinary(at)
+			}
+			runOrdinary(now.Add(10 * time.Second))
+			if got := f.ordinaryCallAlerts(); got != tc.want || len(f.voip.pushes(f.ios)) != 0 {
+				t.Fatalf("ordinary alerts=%d want %d, or rejected VoIP ring recorded as accepted", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestVoIPRegistrationDoesNotRingAfterOrdinaryFallback(t *testing.T) {
+	f := newVoIPFixture(t, "dm")
+	path := "/api/devices/" + f.ios + "/voip"
+	financeOK(t, f.s, "DELETE", path, nil, f.iosC)
+	if _, e := f.s.RunCommunicationOutbox(t.Context(), 100); e != nil {
+		t.Fatal(e)
+	}
+	now := time.Now()
+	if _, e := f.s.RunCommunicationPush(t.Context(), now); e != nil {
+		t.Fatal(e)
+	}
+	if got := f.ordinaryCallAlerts(); got != 1 {
+		t.Fatalf("ordinary alerts=%d want 1", got)
+	}
+	financeOK(t, f.s, "PUT", path, map[string]any{"token": f.tokens, "environment": "production"}, f.iosC)
+	f.run(t, now.Add(time.Second))
+	if len(f.voip.attempts) != 0 || f.row(t).RingOutcome != voipOutcomeUnavailable {
+		t.Fatal("late VoIP registration started a second ring")
 	}
 }
 
@@ -566,9 +633,6 @@ func TestVoIPProviderFailures(t *testing.T) {
 		if tok := f.tokenRow(t); tok.Status != voipTokenRetired || f.row(t).RingOutcome != voipOutcomeGone {
 			t.Fatalf("unregistered token not retired %+v %+v", tok, f.row(t))
 		}
-		if f.ringsThroughVoIP(t) {
-			t.Fatal("retired token still supersedes the ordinary call alert")
-		}
 		// The dead token cannot be registered again; the app asks PushKit for
 		// its current token, which registers normally.
 		if st, b, _ := req(t, f.s, "PUT", "/api/devices/"+f.ios+"/voip", map[string]any{"token": f.tokens, "environment": "production"}, f.iosC); st != 410 || errorCode(b) != "voip_token_retired" {
@@ -584,7 +648,7 @@ func TestVoIPProviderFailures(t *testing.T) {
 			t.Fatalf("retired token reactivated by delete-then-put: %d %v", st, b)
 		}
 		financeOK(t, f.s, "PUT", "/api/devices/"+f.ios+"/voip", map[string]any{"token": voipToken("ef"), "environment": "production"}, f.iosC)
-		if tok := f.tokenRow(t); tok.Status != voipTokenActive || tok.Token != voipToken("ef") || !f.ringsThroughVoIP(t) {
+		if tok := f.tokenRow(t); tok.Status != voipTokenActive || tok.Token != voipToken("ef") {
 			t.Fatalf("new token not active %+v", tok)
 		}
 	})
@@ -592,13 +656,10 @@ func TestVoIPProviderFailures(t *testing.T) {
 		f := newVoIPFixture(t, "dm")
 		f.voip.fail = map[string]error{f.ios: ErrVoIPBadDeviceToken}
 		f.run(t, time.Now())
-		// First BadDeviceToken: kept, suspect, and the device's ordinary call
-		// alert is no longer superseded.
-		if tok := f.tokenRow(t); tok.Status != voipTokenSuspect || tok.BadTokenCount != 1 || f.row(t).RingOutcome != voipOutcomeFailed {
+		// First BadDeviceToken: kept, suspect, and definitely unavailable for
+		// this ring.
+		if tok := f.tokenRow(t); tok.Status != voipTokenSuspect || tok.BadTokenCount != 1 || f.row(t).RingOutcome != voipOutcomeUnavailable {
 			t.Fatalf("first BadDeviceToken %+v %+v", tok, f.row(t))
-		}
-		if f.ringsThroughVoIP(t) {
-			t.Fatal("suspect token still supersedes the ordinary call alert")
 		}
 		// Re-registering the same token does not wash the mark out.
 		financeOK(t, f.s, "PUT", "/api/devices/"+f.ios+"/voip", map[string]any{"token": f.tokens, "environment": "production"}, f.iosC)
@@ -648,7 +709,7 @@ func TestVoIPProviderFailures(t *testing.T) {
 		f.voip.fail = nil
 		f.s.db.Where("device_id=?", f.ios).Delete(&CommunicationCallVoIPPush{})
 		f.run(t, time.Now())
-		if tok := f.tokenRow(t); tok.Status != voipTokenActive || tok.BadTokenCount != 0 || f.row(t).RingOutcome != voipOutcomeAccepted || !f.ringsThroughVoIP(t) {
+		if tok := f.tokenRow(t); tok.Status != voipTokenActive || tok.BadTokenCount != 0 || f.row(t).RingOutcome != voipOutcomeAccepted {
 			t.Fatalf("success did not clear the mark %+v %+v", tok, f.row(t))
 		}
 	})
@@ -808,7 +869,9 @@ func TestAPNSVoIPSender(t *testing.T) {
 		{410, `{"reason":"Unregistered"}`, ErrPushDeviceGone},
 		{410, `{}`, ErrPushDeviceGone},
 		{400, `{"reason":"BadDeviceToken"}`, ErrVoIPBadDeviceToken},
-		{400, `{"reason":"DeviceTokenNotForTopic"}`, nil},
+		{400, `{"reason":"DeviceTokenNotForTopic"}`, errVoIPTopicRejected},
+		{400, `{"reason":"TopicDisallowed"}`, errVoIPTopicRejected},
+		{500, `{"reason":"InternalServerError"}`, nil},
 	} {
 		status, reply = c.status, c.reply
 		e := sender.SendVoIP(t.Context(), token, push)
