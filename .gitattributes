@@ -1,0 +1,3 @@
+frontend/scripts/start-next-container.sh text eol=lf
+scripts/deploy.sh text eol=lf
+scripts/smoke-next-web.sh text eol=lf
