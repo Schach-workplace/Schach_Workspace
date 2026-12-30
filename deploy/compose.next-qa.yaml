@@ -1,4 +1,4 @@
-# Test overlay for compose.yaml. Bind only the proxy to the host.
+# Next overlay for compose.yaml. Bind only the proxy to the host.
 services:
   migrate:
     build:
@@ -37,6 +37,7 @@ services:
         condition: service_healthy
     environment:
       WORKSPACE_PAGE_UPSTREAM: ${WORKSPACE_PAGE_UPSTREAM:-web:3000}
+      WORKSPACE_EDGE_PROXY_CIDRS: ${WORKSPACE_EDGE_PROXY_CIDRS:-127.0.0.1/32 ::1/128}
     ports:
       - "127.0.0.1:${WORKSPACE_NEXT_PROXY_PORT:-18120}:80"
     volumes:

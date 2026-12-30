@@ -346,6 +346,31 @@ Backups go to `/backups` (change with `BACKUP_DIR=...`), with a log of every dep
 
 **Upgrade note (Connect 2.0 T016, chat replay).** From this release the production server refuses to start without a chat replay key. Before deploying, make sure `/opt/schach/.env` has `CONNECT_REPLAY_CURSOR_KEY=<64 hex characters>` (generate with `openssl rand -hex 32`) or an existing `MFA_ENCRYPTION_KEY`. See step 3 for the rules.
 
+### First Next.js rollout
+
+Use the existing Compose project, environment files, volumes and production overlays. Append `deploy/compose.next-qa.yaml` to the active Compose file list. It adds the Next.js web container and a loopback gateway. The gateway sends API and native association requests to Go.
+
+Complete the test-site checks for this revision before the production window. Confirm that the existing TLS proxy can reach the new gateway and that no deployment is in progress. If the scheduled updater is running, pause it during the first rollout.
+
+Set `WORKSPACE_NEXT_PROXY_PORT` to the gateway port on the host. Use the existing upstream port if the host TLS proxy already points there. In this example the existing proxy forwards to `127.0.0.1:8080`. Keep the site's public HTTPS address. Leave `WORKSPACE_PAGE_SESSIONS` false and `WORKSPACE_SSR_PILOT_ORIGIN` empty on the existing PWA origin. The image uses Bun to install and build Next.js and Node to run the server.
+
+Set `WORKSPACE_EDGE_PROXY_CIDRS` to the narrow CIDR of the immediate HTTPS proxy as seen by the gateway. On a host proxy this may be the Docker bridge gateway address. Confirm the actual peer and keep `TRUSTED_PROXY_CIDRS` aligned with the proxy chain used by Go. Verify that requests through HTTPS reach Go with the client address so sign-in throttling works per client. See [Caddy's forwarding rules](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults).
+
+Install the reviewed deploy script outside the checkout as described below. Run it as the existing deployment account. Replace the Compose list with the files active on this server, including any LiveKit or MinIO overlay and the matching env files.
+
+```bash
+export SCHACH_DEPLOY_ROOT=/opt/schach
+export COMPOSE_FILES='compose.yaml compose.production.yaml deploy/compose.next-qa.yaml'
+export WORKSPACE_NEXT_PROXY_PORT=8080
+export NEXT_WEB_ORIGIN=https://work.schachengineers.com
+/usr/local/libexec/schach-deploy --activate-next --check --require-ci
+/usr/local/libexec/schach-deploy --activate-next --require-ci
+```
+
+`--activate-next` also handles a server that already pulled the release while it was serving Vite. The script checks passing CI for the exact revision, backs up the database and verifies the web and API revision, asset, manifest and service worker through HTTPS. If web readiness fails while Go is healthy, the script switches the gateway back to Vite and leaves the deployment marker for review.
+
+After the rollout, open a saved task link from an existing browser session, test a task update and check the installed PWA and native sign-in. Put the same overlay and gateway settings in `/etc/schach-deploy.conf` before resuming scheduled updates.
+
 ### Automatic updates after passing CI
 
 On the existing systemd server, the deploy timer runs as the `deploy` checkout owner. It polls every five minutes and deploys the exact fetched `main` commit only after its push-triggered CI workflow succeeds. The timer uses GitHub CLI authenticated as the deployment account to read the private repository's Actions results. Keep production settings in `/opt/schach/.env`.

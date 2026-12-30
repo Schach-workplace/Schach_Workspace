@@ -1,8 +1,14 @@
-# Put this proxy behind the test site's HTTPS listener.
+# Put this proxy behind the site's HTTPS listener.
+(edge_forwarding) {
+	trusted_proxies {$WORKSPACE_EDGE_PROXY_CIDRS:127.0.0.1/32 ::1/128}
+}
+
 http://:80 {
 	@go path /api /api/* /.well-known/apple-app-site-association /.well-known/assetlinks.json
 	handle @go {
-		reverse_proxy {$WORKSPACE_GO_UPSTREAM:app:8080}
+		reverse_proxy {$WORKSPACE_GO_UPSTREAM:app:8080} {
+			import edge_forwarding
+		}
 	}
 
 	# Keep these public files available even if the Next process fails.
@@ -47,7 +53,9 @@ http://:80 {
 	# Development can still serve the same files from the running Next build.
 	@nextSupport path /sw.js /manifest.json /offline.html /_next/* /healthz
 	handle @nextSupport {
-		reverse_proxy {$WORKSPACE_NEXT_UPSTREAM:web:3000}
+		reverse_proxy {$WORKSPACE_NEXT_UPSTREAM:web:3000} {
+			import edge_forwarding
+		}
 	}
 
 	# A current Vite asset may not have been archived yet.
@@ -56,6 +64,8 @@ http://:80 {
 	}
 
 	handle {
-		reverse_proxy {$WORKSPACE_PAGE_UPSTREAM:web:3000}
+		reverse_proxy {$WORKSPACE_PAGE_UPSTREAM:web:3000} {
+			import edge_forwarding
+		}
 	}
 }

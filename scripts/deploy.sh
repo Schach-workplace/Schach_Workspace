@@ -6,6 +6,7 @@
 #   scripts/deploy.sh --check    # only show what would change
 #   scripts/deploy.sh --yes      # no question (for a scheduled or remote run)
 #   scripts/deploy.sh --yes --require-ci  # deploy only a main commit with passing CI
+#   scripts/deploy.sh --activate-next --require-ci  # activate the overlay even at the current revision
 # For the first Next rollout, run this version installed outside the previous
 # checkout and set SCHACH_DEPLOY_ROOT to that checkout. Use the same Compose
 # project and append deploy/compose.next-qa.yaml to the previous Compose files.
@@ -36,13 +37,14 @@
 #   SCHACH_DEPLOY_ROOT  checkout path when this script is installed outside Git
 set -euo pipefail
 
-YES=0 CHECK=0 SKIP_CI=0 REQUIRE_CI=0
+YES=0 CHECK=0 SKIP_CI=0 REQUIRE_CI=0 ACTIVATE_NEXT=0
 for arg in "$@"; do
   case "$arg" in
     --yes | -y) YES=1 ;;
     --check) CHECK=1 ;;
     --skip-ci-check) SKIP_CI=1 ;;
     --require-ci) REQUIRE_CI=1 ;;
+    --activate-next) ACTIVATE_NEXT=1 ;;
     -h | --help)
       sed -n '2,/^set -euo pipefail/{ /^#/p; }' "$0" | sed 's/^# \{0,1\}//'
       exit 0
@@ -79,8 +81,13 @@ if [ -z "${COMPOSE_ENV_FILES:-}" ]; then
   done
 fi
 compose_args=()
+next_overlay=deploy/compose.next-qa.yaml
+use_next_overlay=0
 for f in $COMPOSE_ENV_FILES; do compose_args+=(--env-file "$f"); done
-for f in $COMPOSE_FILES; do compose_args+=(-f "$f"); done
+for f in $COMPOSE_FILES; do
+  compose_args+=(-f "$f")
+  if [ "${f#./}" = "$next_overlay" ]; then use_next_overlay=1; fi
+done
 dc() { docker compose "${compose_args[@]}" "$@"; }
 
 first_overlay=0
@@ -88,14 +95,11 @@ previous_app_image=
 # On first adoption the old checkout cannot supply the candidate overlay. Keep
 # its public routing configuration available if the release must return to Vite.
 prepare_first_overlay() {
-  local overlay=deploy/compose.next-qa.yaml f directory
+  local f directory
   local -a args=()
-  [ -n "${NEXT_WEB_ORIGIN:-}" ] || return 0
-  [ ! -e "$overlay" ] || return 0
-  for f in $COMPOSE_FILES; do
-    if [ "${f#./}" = "$overlay" ]; then first_overlay=1; fi
-  done
-  [ "$first_overlay" = 1 ] || return 0
+  [ -n "${NEXT_WEB_ORIGIN:-}" ] && [ "$use_next_overlay" = 1 ] || return 0
+  if [ -e "$next_overlay" ] && [ "$ACTIVATE_NEXT" = 0 ]; then return 0; fi
+  first_overlay=1
   directory="$(git rev-parse --absolute-git-dir)/schach-next-recovery/$NEW"
   if [ "$CHECK" = 1 ]; then
     directory=$(mktemp -d)
@@ -104,7 +108,7 @@ prepare_first_overlay() {
     mkdir -p "$directory"
   fi
   export SCHACH_DEPLOY_RECOVERY_DIR="$directory"
-  git show "$NEW:$overlay" > "$directory/compose.yaml"
+  git show "$NEW:$next_overlay" > "$directory/compose.yaml"
   git show "$NEW:deploy/Caddyfile.next" > "$directory/Caddyfile.next"
   cat > "$directory/gateway.yaml" <<'YAML'
 services:
@@ -117,7 +121,7 @@ services:
 YAML
   for f in $COMPOSE_ENV_FILES; do args+=(--env-file "$f"); done
   for f in $COMPOSE_FILES; do
-    if [ "${f#./}" = "$overlay" ]; then
+    if [ "${f#./}" = "$next_overlay" ]; then
       args+=(-f "$directory/compose.yaml" -f "$directory/gateway.yaml")
     else
       args+=(-f "$f")
@@ -185,16 +189,31 @@ GIT_TERMINAL_PROMPT=0 git fetch --quiet origin refs/heads/main:refs/remotes/orig
   fail "Could not fetch origin/main. Check network access and Git credentials for the deployment account."
 OLD=$(git rev-parse HEAD)
 NEW=$(git rev-parse refs/remotes/origin/main)
+if [ "$ACTIVATE_NEXT" = 1 ]; then
+  [ -n "${NEXT_WEB_ORIGIN:-}" ] || fail "--activate-next requires NEXT_WEB_ORIGIN."
+  [ "$use_next_overlay" = 1 ] || fail "--activate-next requires $next_overlay in COMPOSE_FILES."
+fi
 if [ "$OLD" = "$NEW" ]; then
-  echo "Already running the latest main (${OLD:0:7}). Nothing to deploy."
-  exit 0
+  if [ "$ACTIVATE_NEXT" = 0 ]; then
+    echo "Already running the latest main (${OLD:0:7}). Nothing to deploy."
+    exit 0
+  fi
+  [ -f "$next_overlay" ] || fail "This revision does not include the Next deployment overlay."
+  if bash "$ROOT/scripts/smoke-next-web.sh" "$NEXT_WEB_ORIGIN" "$NEW" >/dev/null 2>&1; then
+    echo "Next already serves the latest main (${NEW:0:7}). Nothing to deploy."
+    exit 0
+  fi
 fi
 git merge-base --is-ancestor "$OLD" "$NEW" ||
   fail "origin/main does not continue from the deployed commit ${OLD:0:7} (history was rewritten). Resolve this by hand."
 
 # 2. What will change ---------------------------------------------------------
-say "Deploying ${OLD:0:7} -> ${NEW:0:7}"
-git --no-pager log --oneline --no-decorate "$OLD..$NEW"
+if [ "$OLD" = "$NEW" ]; then
+  say "Activating Next at ${NEW:0:7}"
+else
+  say "Deploying ${OLD:0:7} -> ${NEW:0:7}"
+  git --no-pager log --oneline --no-decorate "$OLD..$NEW"
+fi
 migrations=$(git diff --name-only "$OLD" "$NEW" -- 'backend/migrations/*.up.sql')
 if [ -n "$migrations" ]; then
   echo
