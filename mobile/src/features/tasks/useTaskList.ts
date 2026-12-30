@@ -34,6 +34,7 @@ export function useTaskList(start: TaskView, startFilters: ListFilters = noFilte
   const [view, setView] = useState<TaskView>(start);
   const [chosen, setFilters] = useState<ListFilters>(startFilters);
   const [sort, setSort] = useState<TaskSort>("deadline");
+  const [groupByAssignmentDate, setGroupByAssignmentDate] = useState(true);
   const [finishedShown, setFinishedShown] = useState(false);
   const now = useNow(foreground);
 
@@ -78,10 +79,11 @@ export function useTaskList(start: TaskView, startFilters: ListFilters = noFilte
         filters,
         team,
         sort,
+        groupByAssignmentDate,
         zone,
         now,
       }),
-    [source, view, filters, team, sort, zone, now],
+    [source, view, filters, team, sort, groupByAssignmentDate, zone, now],
   );
 
   const { groups, finished } = list;
@@ -118,6 +120,8 @@ export function useTaskList(start: TaskView, startFilters: ListFilters = noFilte
     filterCount: Object.values(filters).filter(Boolean).length,
     sort,
     setSort,
+    groupByAssignmentDate,
+    setGroupByAssignmentDate,
     /** null: not everything is on this phone, so a number would be wrong. */
     counts: source && !source.cut ? list.counts : null,
     entries,

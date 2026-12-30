@@ -23,6 +23,7 @@ import {
   type OfflineVault,
 } from "../../../../shared/communication/offlineVault";
 import type { OfflineNamespace, OfflinePolicy } from "../../../../shared/communication/offline";
+import type { TaskAssignment } from "../../../../shared/taskAssignment";
 
 export const SAVED_DATA_VERSION = 2;
 export const SAVED_DATA_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
@@ -34,6 +35,7 @@ export const SAVED_CHATS = 20;
 export interface SavedPerson { id: string; name: string; role?: string; departmentId?: string; active?: boolean }
 export interface SavedTask {
   id: string; title: string; status: string;
+  assignment?: TaskAssignment;
   code?: string; description?: string; version?: number;
   ownerId?: string; reviewerId?: string; createdBy?: string; collaborators?: string[];
   requiresApproval?: boolean; departmentId?: string; projectId?: string; parentId?: string;
@@ -138,6 +140,7 @@ const PAGES: Record<SavedPage, FieldsShape> = {
         ...number("version progress estimatedHours actualHours"),
         ...flag("requiresApproval"),
         ...texts("collaborators dependencies tags"),
+        assignment: { must: text("kind at"), may: text("byName") },
         checklist: rows({ ...text("id text"), ...flag("done") }),
       }),
     },

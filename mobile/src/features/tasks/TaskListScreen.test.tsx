@@ -198,6 +198,49 @@ describe("views", () => {
     expect(rows()).toHaveLength(2);
   });
 
+  it("shows the assigner and groups My tasks by company date without losing the due date or finished work", async () => {
+    env.w = workspace("member", [
+      task("mine", "Prepare site report", {
+        ownerId: "me",
+        assignment: { kind: "self_created", at: "2026-12-23T18:31:00Z" },
+      }),
+      task("handoff", "Confirm delivery date", {
+        ownerId: "me",
+        status: "blocked",
+        assignment: { kind: "person", byName: "Aditi Rao", at: "2026-12-23T18:29:00Z" },
+      }),
+      task("repeat", "Update the register", {
+        ownerId: "me",
+        status: "done",
+        assignment: { kind: "automation", at: "2026-12-22T07:00:00Z" },
+      }),
+      task("old", "Older imported task", { ownerId: "me" }),
+    ]);
+    await show("mine");
+    expect(rows()).toContain("Prepare site report, To do, Sat 26 Dec, You, Self-created");
+    expect(rows()).toContain("Confirm delivery date, Blocked, Sat 26 Dec, You, Assigned by Aditi Rao");
+    expect(rows()).toContain("Older imported task, To do, Sat 26 Dec, You, Assignment not recorded");
+    expect(headers()).toEqual(["Today", "Yesterday", "22 Dec 2026", "Assignment date not recorded"]);
+    expect(rows()).toContain("Update the register, Done, Sat 26 Dec, You, Workspace automation");
+    await press("Filters");
+    await press("Standard view");
+    await press("Show tasks");
+    expect(headers()).toContain("Finished");
+    await press("Filters");
+    await press("Assignment date");
+    await press("Show tasks");
+    expect(headers()).toEqual(["Today", "Yesterday", "22 Dec 2026", "Assignment date not recorded"]);
+    expect(rows()).toContain("Update the register, Done, Sat 26 Dec, You, Workspace automation");
+    await press("Filters");
+    await press("Blocked");
+    await press("Show tasks");
+    expect(headers()).toEqual(["Yesterday"]);
+    expect(rows()).toHaveLength(1);
+    await press("All 1");
+    expect(headers()).toEqual(["Next 7 days"]);
+    expect(rows()).toEqual(["Confirm delivery date, Blocked, Sat 26 Dec, You"]);
+  });
+
   it("keeps the filters while the data is away for a moment, and forgets them with a new right", async () => {
     await show();
     await press("Late only");

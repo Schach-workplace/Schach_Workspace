@@ -1,3 +1,5 @@
+import type { TaskAssignment } from '../../shared/taskAssignment';
+
 export type Role =
   'founder' | 'ceo' | 'admin' | 'finance' | 'head' | 'manager' | 'member' | 'viewer';
 export type TaskStatus =
@@ -123,11 +125,7 @@ export interface Task {
   description: string;
   ownerId: string;
   createdBy: string;
-  assignment?: {
-    kind: 'person' | 'self_created' | 'self_assigned' | 'automation';
-    byName?: string;
-    at: string;
-  };
+  assignment?: TaskAssignment;
   reviewerId: string;
   status: TaskStatus;
   priority: Priority;

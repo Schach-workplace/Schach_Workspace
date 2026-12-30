@@ -35,8 +35,8 @@ it("combines bounded native pages without workspace evidence", async () => {
     { id: "b" },
   ]);
   expect(paths).toEqual([
-    "/companies/c/tasks?limit=100",
-    "/companies/c/tasks?limit=100&cursor=next",
+    "/companies/c/tasks?limit=100&includeAssignment=1",
+    "/companies/c/tasks?limit=100&includeAssignment=1&cursor=next",
   ]);
 });
 it("routes outbox business hints to scoped native refreshes", async () => {

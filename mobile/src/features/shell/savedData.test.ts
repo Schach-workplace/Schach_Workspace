@@ -119,6 +119,15 @@ describe("only allowed fields", () => {
     expect(JSON.stringify(kept)).not.toContain("INR");
   });
 
+  it("keeps assignment display fields in saved tasks without storing raw actor data", () => {
+    const assignment = { kind: "person", byName: "Aditi Rao", at: "2026-12-24T09:30:00Z" } as const;
+    const rows = [{ ...task("1"), assignment: { ...assignment, actorId: "hidden" } }, task("2")];
+    expect(onlyAllowed("tasks", { rows })?.data.rows).toEqual([
+      { ...task("1"), assignment },
+      task("2"),
+    ]);
+  });
+
   it("says that a message had files, without keeping them or a removed text", () => {
     const message = { body: "Here", senderId: "u", createdAt: "2026-12-23" };
     const rows = [

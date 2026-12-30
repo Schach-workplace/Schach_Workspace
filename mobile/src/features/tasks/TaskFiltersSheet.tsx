@@ -24,6 +24,7 @@ export type TaskFiltersSheetProps = {
   onChange: (filters: ListFilters) => void; // at once: the list behind the sheet follows each tap
   sort: TaskSort;
   onSort: (sort: TaskSort) => void;
+  assignmentGrouping?: { enabled: boolean; onChange: (enabled: boolean) => void };
   me: string;
   hasTeam: boolean;
   people: readonly TaskListPerson[];
@@ -61,6 +62,7 @@ export function TaskFiltersSheet({
   onChange,
   sort,
   onSort,
+  assignmentGrouping,
   me,
   hasTeam,
   people,
@@ -198,6 +200,19 @@ export function TaskFiltersSheet({
             onChange={(due) => set({ due })}
           />
         </FoldCard>
+        {assignmentGrouping ? (
+          <Labelled label="Group by">
+            <ChoiceSwitch
+              label="Group by"
+              value={assignmentGrouping.enabled ? "assignment" : "default"}
+              onChange={(value) => assignmentGrouping.onChange(value === "assignment")}
+              options={[
+                { value: "default", label: "Standard view" },
+                { value: "assignment", label: "Assignment date" },
+              ]}
+            />
+          </Labelled>
+        ) : null}
         <ChoiceField
           label="Sort by"
           choices={taskSortOptions}

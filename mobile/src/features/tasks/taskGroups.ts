@@ -8,8 +8,9 @@ import {
   type TaskListFilters,
   type TaskSort,
 } from "../../../../shared/taskFilters";
+import { assignmentDateGroups, type TaskAssignment } from "../../../../shared/taskAssignment";
 import { ownsScope, type CollaborationData } from "../../taskCollaboration";
-import { companyDate, deadlineLocalTime, shiftDate } from "../../workDates";
+import { companyDate, deadlineLocalTime, formatWorkDate, shiftDate } from "../../workDates";
 import type { SavedTask } from "../shell/savedData";
 
 export type TaskView = "mine" | "all" | "review";
@@ -22,6 +23,7 @@ export interface ListTask {
   status: string;
   ownerId: string;
   reviewerId: string;
+  assignment?: TaskAssignment;
   dueDate: string;
   dueAt?: string;
   deadlineMode?: string;
@@ -46,16 +48,16 @@ export type ListFilters = TaskListFilters & { team: boolean };
 export const noFilters: ListFilters = { ...emptyTaskFilters, team: false };
 
 export interface TaskGroup {
-  id: "late" | "week" | "later" | "noDate" | "sorted";
+  id: "late" | "week" | "later" | "noDate" | "sorted" | `assignment:${string}`;
   title: string;
   tasks: ListTask[];
 }
 export interface TaskList {
   /** Open tasks of each view with the filters that are set: the numbers on the switch. */
   counts: Record<TaskView, number>;
-  /** Open tasks of the chosen view. Empty groups are left out. */
+  /** Tasks in the main groups of the chosen view. Empty groups are left out. */
   groups: TaskGroup[];
-  /** Done and cancelled tasks of the chosen view. */
+  /** Done and cancelled tasks kept in their own section in the default view. */
   finished: ListTask[];
 }
 
@@ -81,6 +83,7 @@ export function buildTaskList({
   filters,
   team,
   sort,
+  groupByAssignmentDate = false,
   me,
   zone,
   now,
@@ -90,6 +93,7 @@ export function buildTaskList({
   filters: ListFilters;
   team: ReadonlySet<string>;
   sort: TaskSort;
+  groupByAssignmentDate?: boolean;
   me: { id: string; role: string };
   zone: string;
   now: Date;
@@ -116,6 +120,21 @@ export function buildTaskList({
   }
 
   const compare = sort === "deadline" ? byDeadline : (a: ListTask, b: ListTask) => compareTasks(sort, a, b);
+  if (view === "mine" && groupByAssignmentDate) {
+    const yesterday = shiftDate(today, -1);
+    const groups = assignmentDateGroups(
+      [...open, ...finished].sort(compare),
+      (instant) => companyDate(instant, zone),
+    ).map(([date, tasks]): TaskGroup => ({
+      id: `assignment:${date}`,
+      title: !date ? "Assignment date not recorded"
+        : date === today ? "Today"
+        : date === yesterday ? "Yesterday"
+        : formatWorkDate(date),
+      tasks,
+    }));
+    return { counts, groups, finished: [] };
+  }
   open.sort(compare);
   finished.sort(compare);
   if (sort !== "deadline")

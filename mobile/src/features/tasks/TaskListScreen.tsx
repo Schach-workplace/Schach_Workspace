@@ -2,6 +2,7 @@
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, View, type ListRenderItemInfo } from "react-native";
+import { assignmentLabel } from "../../../../shared/taskAssignment";
 import { client } from "../../client";
 import { ChoiceSwitch } from "../../ui/ChoiceSwitch";
 import { FilterChip } from "../../ui/FilterChip";
@@ -90,6 +91,11 @@ function TaskListPage({ start, onlyLate }: { start: TaskView; onlyLate: boolean 
     if ("task" in item) {
       const { task } = item;
       const due = dueWords(task, zone, now);
+      const assignedBy = list.view === "mine"
+        ? task.assignment?.kind === "person" && task.assignment.byName
+          ? `Assigned by ${task.assignment.byName}`
+          : assignmentLabel(task.assignment)
+        : undefined;
       return (
         <TaskRow
           id={task.id}
@@ -98,6 +104,7 @@ function TaskListPage({ start, onlyLate }: { start: TaskView; onlyLate: boolean 
           due={due.text}
           late={due.late}
           owner={ownerName(task.ownerId)}
+          assignedBy={assignedBy}
           first={item.first}
           onOpen={openTask}
         />
@@ -241,6 +248,10 @@ function TaskListPage({ start, onlyLate }: { start: TaskView; onlyLate: boolean 
           onChange={list.setFilters}
           sort={list.sort}
           onSort={list.setSort}
+          assignmentGrouping={list.view === "mine" ? {
+            enabled: list.groupByAssignmentDate,
+            onChange: list.setGroupByAssignmentDate,
+          } : undefined}
           me={source.me.id}
           hasTeam={source.team.size > 0}
           people={source.people}

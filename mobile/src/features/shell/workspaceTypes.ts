@@ -5,6 +5,7 @@ import type { CallRecordingView } from "../../../../shared/communication/callRec
 import type { ExternalAuthor } from "../../../../shared/communication/externalChannels";
 import type { MessageImage, MessageRecording, MessageDocument } from "../../../../shared/communication/media";
 import type { RoomPermissions } from "../../../../shared/communication/spaces";
+import type { TaskAssignment } from "../../../../shared/taskAssignment";
 export interface Conversation {
   peerId?: string;
   peerName?: string;
@@ -112,6 +113,7 @@ export interface NativeExpense {
   receipts: { id: string; fileName: string }[];
 }
 export interface WorkTask {
+  assignment?: TaskAssignment;
   comments?: { id: string; body: string; userId?: string; createdAt?: string }[];
   timeEntries?: { id: string; userId: string; hours: number; date: string; note: string }[];
   checklist?: { id: string; text: string; done: boolean }[];

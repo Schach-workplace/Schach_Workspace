@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Label } from '@/components/ui/label';
 import { Card } from '@/components/ui/card';
+import { assignmentDateGroups, assignmentLabel } from '../../../shared/taskAssignment';
 import ExecutionRecovery from '../components/ExecutionRecovery';
 import {
   compareTasks,
@@ -76,33 +77,6 @@ export function filterTasks(tasks: Task[], filters: TaskFilters, date: string) {
   return filterTaskList(tasks, filters, date);
 }
 
-function assignmentLabel(assignment: Task['assignment']) {
-  switch (assignment?.kind) {
-    case 'self_created':
-      return 'Self-created';
-    case 'self_assigned':
-      return 'Self-assigned';
-    case 'automation':
-      return 'Workspace automation';
-    case 'person':
-      return assignment.byName || 'Name unavailable';
-    default:
-      return 'Assignment not recorded';
-  }
-}
-
-function assignmentDateGroups<T extends Pick<Task, 'assignment'>>(tasks: T[], timezone: string) {
-  const groups = new Map<string, T[]>();
-  for (const task of tasks) {
-    const timestamp = Date.parse(task.assignment?.at ?? '');
-    const date = Number.isFinite(timestamp) ? todayInTimezone(timezone, new Date(timestamp)) : '';
-    const rows = groups.get(date);
-    if (rows) rows.push(task);
-    else groups.set(date, [task]);
-  }
-  return [...groups].sort(([a], [b]) => b.localeCompare(a));
-}
-
 function assignmentDateLabel(date: string, current: string) {
   if (!date) return 'Assignment date not recorded';
   if (date === current) return `Today · ${dateLabel(date)}`;
@@ -142,7 +116,7 @@ export function TaskTable({
 }) {
   const date = today(data.company.timezone);
   const groups = groupByAssignmentDate
-    ? assignmentDateGroups(tasks, data.company.timezone)
+    ? assignmentDateGroups(tasks, (instant) => todayInTimezone(data.company.timezone, instant))
     : [['', tasks] as const];
   return tasks.length === 0 ? (
     <EmptyState
@@ -268,7 +242,7 @@ export default function TasksPage({
   const data = store.data!;
   const [layout, setLayout] = useState('list');
   const [sort, setSort] = useState<TaskSort>('deadline');
-  const [groupByAssignmentDate, setGroupByAssignmentDate] = useState(false);
+  const [groupByAssignmentDate, setGroupByAssignmentDate] = useState(true);
   const [expanded, setExpanded] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [rows, setRows] = useState<CreateTaskInput[]>(() => business.attempt?.payload.rows ?? []);

@@ -20,7 +20,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
 });
-async function setup(page: 'tasks' | 'finance') {
+async function setup(page: 'tasks' | 'my-work' | 'finance') {
   const data = structuredClone(fixture.workspaces[0]) as WorkspaceData;
   data.tasks = [
     {
@@ -40,6 +40,12 @@ async function setup(page: 'tasks' | 'finance') {
       timeEntries: [],
       attachments: [],
       checklist: [],
+      ...(page === 'my-work'
+        ? {
+            ownerId: data.me.id,
+            assignment: { kind: 'self_created' as const, at: '2026-10-09T18:35:00Z' },
+          }
+        : {}),
     },
   ];
   data.expenses = [
@@ -91,8 +97,13 @@ async function setup(page: 'tasks' | 'finance') {
     const store = useWorkspace();
     const [filters, setFilters] = useState<TaskFilters>(emptyFilters);
     if (!store.data) return null;
-    return page === 'tasks' ? (
-      <TasksPage filters={filters} setFilters={setFilters} onTask={() => {}} />
+    return page !== 'finance' ? (
+      <TasksPage
+        filters={filters}
+        setFilters={setFilters}
+        onTask={() => {}}
+        mine={page === 'my-work'}
+      />
     ) : (
       <FinancePage onOpenTask={() => {}} />
     );
@@ -103,10 +114,16 @@ async function setup(page: 'tasks' | 'finance') {
     </WorkspaceProvider>,
   );
   await screen.findByRole('textbox', {
-    name: page === 'tasks' ? 'Search tasks' : 'Search expenses',
+    name: page === 'finance' ? 'Search expenses' : 'Search tasks',
   });
   return { data, downloads };
 }
+it('opens My work grouped by assignment date with the deadline column still visible', async () => {
+  await setup('my-work');
+  expect(await screen.findByRole('rowheader', { name: 'Today · 10 Oct' })).toBeTruthy();
+  expect(screen.getByRole('columnheader', { name: 'Due date' })).toBeTruthy();
+  expect(screen.getByText('Self-created')).toBeTruthy();
+});
 it('API task description search, blocked preview and CSV retain description, blocker and exact deadline business fields', async () => {
   const { data, downloads } = await setup('tasks');
   fireEvent.click(screen.getByRole('button', { name: 'Board' }));

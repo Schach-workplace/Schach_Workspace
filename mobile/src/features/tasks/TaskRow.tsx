@@ -6,7 +6,7 @@ import { ListRow } from "../../ui/ListRow";
 import { Meta } from "../../ui/Meta";
 import { StatusBox, statusLook, type StatusName } from "../../ui/StatusBox";
 import { StatusWord } from "../../ui/StatusWord";
-import { text, tone } from "../../ui/theme";
+import { color, text, tone } from "../../ui/theme";
 
 const LOOK: Record<string, StatusName> = {
   backlog: "backlog",
@@ -25,6 +25,7 @@ export type TaskRowProps = {
   due: string; // "3 days late", "Sat 26 Dec"
   late?: boolean;
   owner?: string; // absent: a person that this one may not see
+  assignedBy?: string;
   first?: boolean;
   onOpen: (id: string) => void;
 };
@@ -38,6 +39,7 @@ export const TaskRow = memo(function TaskRow({
   due,
   late = false,
   owner,
+  assignedBy,
   first,
   onOpen,
 }: TaskRowProps) {
@@ -61,9 +63,10 @@ export const TaskRow = memo(function TaskRow({
             {due}
           </Meta>
           {owner ? <Meta icon={icons.person}>{owner}</Meta> : null}
+          {assignedBy ? <Text style={styles.assignment}>{assignedBy}</Text> : null}
         </>
       }
-      spokenLabel={[title, word, due, owner].filter(Boolean).join(", ")}
+      spokenLabel={[title, word, due, owner, assignedBy].filter(Boolean).join(", ")}
       first={first}
       onPress={() => onOpen(id)}
     />
@@ -72,4 +75,5 @@ export const TaskRow = memo(function TaskRow({
 
 const styles = StyleSheet.create({
   word: { ...text.metaStrong, flexShrink: 1 },
+  assignment: { ...text.meta, color: color.sub, flexBasis: "100%" },
 });

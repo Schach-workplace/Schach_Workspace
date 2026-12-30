@@ -110,6 +110,7 @@ export async function readWorkPages<T>(
   const seen = new Set<string>();
   do {
     const params = new URLSearchParams({ limit: "100" });
+    if (key === "tasks") params.set("includeAssignment", "1");
     if (cursor) params.set("cursor", cursor);
     const page = await read<Record<string, unknown>>(
       `/companies/${encodeURIComponent(company)}/${key}?${params}`,
