@@ -1,3 +1,4 @@
+import { webEnv } from '@/webEnv';
 import { useState, useSyncExternalStore } from 'react';
 import { useWorkspace } from '../store';
 import {
@@ -16,7 +17,7 @@ export function useExecutionInput<T>(
 ) {
   const w = useWorkspace();
   const scope = {
-    serverOrigin: (import.meta.env.VITE_API_URL ?? window.location.origin) + ':' + w.mode,
+    serverOrigin: (webEnv.VITE_API_URL ?? window.location.origin) + ':' + w.mode,
     companyId: w.companyId ?? w.data?.company.id ?? '',
     userId: w.session?.user.id ?? w.data?.me.id ?? '',
     conversationId: form,

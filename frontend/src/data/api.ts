@@ -1,8 +1,9 @@
+import { webEnv } from '@/webEnv';
 import { isIntelligenceRawExpiry } from '../../../shared/intelligence/rawExpiry';
 import { businessAttemptGeneration } from '../../../shared/business/attempts';
 import { companyLogoPath } from '../../../shared/companySettings';
 import { webClientHeaders } from './clientInfo';
-const base = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
+const base = (webEnv.VITE_API_URL ?? '').replace(/\/$/, '');
 
 /** Absolute URL of a server path that already starts with `/api` (media sources). */
 export function serverURL(apiPath: string) {

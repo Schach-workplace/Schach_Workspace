@@ -5,7 +5,7 @@ import { chooseOption } from '../test/select';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { clearAllBusinessAttempts } from '../../../shared/business/attempts';
 import sample from '../data/sample.json';
-import Organization from '../pages/Organization';
+import Organization from '../views/Organization';
 import PeopleTools from './PeopleTools';
 
 const state = vi.hoisted(() => ({

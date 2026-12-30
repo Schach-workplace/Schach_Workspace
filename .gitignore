@@ -59,3 +59,8 @@ GoogleService-Info.plist
 # T055 rehearsal output (dumps, media copies, binaries)
 .rehearsal-out/
 backend/.rehearsal-build/
+
+.next/
+frontend/next-env.d.ts
+frontend/.next-*/
+.next-*/

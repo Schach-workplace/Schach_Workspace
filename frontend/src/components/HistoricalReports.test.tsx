@@ -2,7 +2,7 @@
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { it, expect, vi, afterEach } from 'vitest';
-import { ReportsPage } from '../pages/GoalsReports';
+import { ReportsPage } from '../views/GoalsReports';
 import sample from '../data/sample.json';
 import HistoricalReports from './HistoricalReports';
 const env = vi.hoisted(() => ({ mode: 'demo' as 'api' | 'demo' }));

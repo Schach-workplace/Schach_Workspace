@@ -21,3 +21,6 @@ deploy/livekit.yaml
 mobile
 verification
 **/encore.gen.*
+
+**/.next
+**/.next-*

@@ -148,6 +148,133 @@ jobs:
       - name: Tests
         run: npm test
 
+  web-next:
+    name: Next web (Bun)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.11"
+      - name: Frozen install and build
+        working-directory: frontend
+        run: |
+          bun install --frozen-lockfile
+          bun run build:next
+          if grep -rlE 'SchachDemo|schach\.demo' .next/static .next/server; then
+            echo "Connected Next build contains the browser demo dataset."
+            exit 1
+          fi
+      - name: Test Next frontend
+        working-directory: frontend
+        run: bun run test
+      - name: Build and start production preview
+        run: |
+          (cd frontend && bun run build)
+          docker build --target api --build-arg WORKSPACE_BUILD_REVISION="$GITHUB_SHA" -t schach-ci-next-api .
+          pwsh -NoProfile -File frontend/e2e/fixtures/start-baseline.ps1 -WebDist frontend/dist -ApiImage schach-ci-next-api
+          docker network create schach-ci-next
+          docker network connect schach-ci-next schach-next-baseline-18110
+          docker build --target runtime -f frontend/Dockerfile --build-arg WORKSPACE_WEB_REVISION="$GITHUB_SHA" -t schach-ci-next-web .
+          docker volume create schach-ci-next-static
+          docker run -d --name schach-ci-next-web --network schach-ci-next \
+            -v schach-ci-next-static:/app/retained-assets schach-ci-next-web
+          docker run -d --name schach-ci-next-gateway --network schach-ci-next -p 127.0.0.1:18120:80 \
+            -e WORKSPACE_GO_UPSTREAM=schach-next-baseline-18110:8080 \
+            -e WORKSPACE_NEXT_UPSTREAM=schach-ci-next-web:3000 \
+            -e WORKSPACE_PAGE_UPSTREAM=schach-ci-next-web:3000 \
+            -v "$PWD/deploy/Caddyfile.next:/etc/caddy/Caddyfile:ro" \
+            -v schach-ci-next-static:/srv/workspace-assets:ro caddy:2-alpine
+          for attempt in {1..30}; do
+            if bash scripts/smoke-next-web.sh http://127.0.0.1:18120 "$GITHUB_SHA"; then
+              QA_BASE_URL=http://127.0.0.1:18110 node frontend/e2e/fixtures/seed-baseline.mjs
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs schach-ci-next-web
+          exit 1
+      - name: Verify on the isolated API
+        working-directory: frontend
+        env:
+          QA_BASE_URL: http://127.0.0.1:18120
+          QA_CANONICAL_PATHS: "1"
+          QA_BROWSER_PUSH_SIMULATION: "1"
+          QA_UNCONFIGURED_MEDIA: "1"
+          QA_MFA: "1"
+          QA_CHANNEL: chromium
+        run: |
+          bunx playwright install --with-deps chromium
+          bunx playwright test --grep-invert 'E20 a built Vite fallback'
+      - name: Verify canonical bookmark in the built Vite fallback
+        working-directory: frontend
+        env:
+          QA_BASE_URL: http://127.0.0.1:18110
+          QA_VITE_ROLLBACK: "1"
+        run: bunx playwright test canonical-routing.spec.ts --grep "E20 a built Vite fallback"
+      - name: Verify recovery files without Next
+        run: |
+          docker stop schach-ci-next-web
+          fixture=$(mktemp -d)
+          docker cp schach-ci-next-web:/app/frontend/public "$fixture/expected"
+          for asset in sw.js manifest.json offline.html icons/apple-touch-icon.png icons/icon-192.png icons/icon-512.png; do
+            curl -fsS --max-time 10 "http://127.0.0.1:18120/$asset" -o "$fixture/recovered"
+            cmp "$fixture/expected/$asset" "$fixture/recovered"
+          done
+          if curl -fs --max-time 10 http://127.0.0.1:18120/healthz -o /dev/null; then
+            echo "Next health still responds after the preview container stopped." >&2
+            exit 1
+          fi
+          health=$(curl -fsS --max-time 10 http://127.0.0.1:18120/api/health)
+          grep -q '"ok":true' <<< "$health"
+      - name: Verify private Overview on a fresh HTTPS origin
+        env:
+          QA_BASE_URL: https://127.0.0.1:18138
+          QA_DISPOSABLE_ORIGIN: https://127.0.0.1:18138
+          QA_CANONICAL_PATHS: "1"
+          QA_SSR_PILOT: "1"
+          QA_HTTPS_INSECURE: "1"
+          QA_NATIVE_CONTRACT: "1"
+        run: |
+          pwsh -NoProfile -File frontend/e2e/fixtures/start-baseline.ps1 -WebDist frontend/dist \
+            -ApiImage schach-ci-next-api -Port 18118 -ProxyOrigin "$QA_BASE_URL" -PageSessions -NativeAssociations
+          docker network connect schach-ci-next schach-next-baseline-18118
+          docker run -d --name schach-ci-pilot-web --network schach-ci-next \
+            -e WORKSPACE_INTERNAL_API_ORIGIN=http://schach-next-baseline-18118:8080 \
+            -e WORKSPACE_SSR_PILOT_ORIGIN="$QA_BASE_URL" schach-ci-next-web
+          config="$RUNNER_TEMP/Caddyfile.next-https"
+          {
+            printf '{\n\tdefault_sni 127.0.0.1\n}\n'
+            sed 's|^http://:80 {|https://127.0.0.1 {\n\ttls internal|' deploy/Caddyfile.next
+          } > "$config"
+          docker run -d --name schach-ci-pilot-gateway --network schach-ci-next -p 127.0.0.1:18138:443 \
+            -e WORKSPACE_GO_UPSTREAM=schach-next-baseline-18118:8080 \
+            -e WORKSPACE_NEXT_UPSTREAM=schach-ci-pilot-web:3000 \
+            -e WORKSPACE_PAGE_UPSTREAM=schach-ci-pilot-web:3000 \
+            -v "$config:/etc/caddy/Caddyfile:ro" caddy:2-alpine
+          for attempt in {1..30}; do
+            docker cp schach-ci-pilot-gateway:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/qa-root.crt" 2>/dev/null || true
+            if CURL_CA_BUNDLE="$RUNNER_TEMP/qa-root.crt" bash scripts/smoke-next-web.sh "$QA_BASE_URL" "$GITHUB_SHA"; then
+              QA_BASE_URL=http://127.0.0.1:18118 node frontend/e2e/fixtures/seed-baseline.mjs
+              cd frontend
+              bunx playwright test overview-ssr.spec.ts native-contract.spec.ts
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Preview logs on failure
+        if: failure()
+        run: |
+          docker logs schach-ci-next-gateway || true
+          docker logs schach-ci-next-web || true
+          docker logs schach-ci-pilot-gateway || true
+          docker logs schach-ci-pilot-web || true
+
   mobile:
     name: Mobile
     runs-on: ubuntu-latest

@@ -3,7 +3,7 @@ import { changeField, screen } from '../test/select';
 import { render, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { it, expect, vi, afterEach } from 'vitest';
-import { ReportsPage } from '../pages/GoalsReports';
+import { ReportsPage } from '../views/GoalsReports';
 import sample from '../data/sample.json';
 import SavedReports from './SavedReports';
 import { ConfirmationProvider } from './ConfirmationDialog';

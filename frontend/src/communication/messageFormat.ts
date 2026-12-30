@@ -1,3 +1,4 @@
+import { webEnv } from '@/webEnv';
 import { useEffect, useState } from 'react';
 import { communicationRequest } from './api';
 import {
@@ -26,7 +27,7 @@ export function useMessageFormat(companyId: string, userId: string, enabled: boo
  */
 export function useConnectCapabilities(companyId: string, userId: string, enabled: boolean): MessageCapabilities | null {
   const key = capabilityKey({
-    serverOrigin: import.meta.env.VITE_API_URL || window.location.origin,
+    serverOrigin: webEnv.VITE_API_URL || window.location.origin,
     companyId,
     userId,
   });

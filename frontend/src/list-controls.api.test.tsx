@@ -98,8 +98,8 @@ async function setup(page: 'tasks' | 'my-work' | 'finance') {
     }),
   );
   const { WorkspaceProvider, useWorkspace } = await import('./store');
-  const { default: TasksPage, emptyFilters } = await import('./pages/Tasks');
-  const { default: FinancePage } = await import('./pages/Finance');
+  const { default: TasksPage, emptyFilters } = await import('./views/Tasks');
+  const { default: FinancePage } = await import('./views/Finance');
   function Probe() {
     const store = useWorkspace();
     const [filters, setFilters] = useState<TaskFilters>(emptyFilters);

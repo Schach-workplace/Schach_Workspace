@@ -1,3 +1,4 @@
+import { webEnv } from '@/webEnv';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { communicationRequest, streamURL } from './api';
 import type { Conversation, Member, Message } from './types';
@@ -29,7 +30,7 @@ export function useCommunication(company: string, user: string, enabled = true, 
   const fixed = fixedConversationId !== undefined;
   const key = JSON.stringify([company, user, fixedConversationId]);
   const navigationScope = {
-    serverOrigin: import.meta.env.VITE_API_URL || window.location.origin,
+    serverOrigin: webEnv.VITE_API_URL || window.location.origin,
     companyId: company,
     userId: user,
     conversationId: '$navigation',
@@ -231,7 +232,7 @@ export function useCommunication(company: string, user: string, enabled = true, 
     }
     const root = `/conversations/${selected}`;
     const draftScope = {
-      serverOrigin: import.meta.env.VITE_API_URL || window.location.origin,
+      serverOrigin: webEnv.VITE_API_URL || window.location.origin,
       companyId: company,
       userId: user,
       conversationId: selected,

@@ -1,6 +1,7 @@
+import { workspaceRouteHash, subscribeWorkspaceLocation, workspaceHref } from '../navigation/location';
 // The help center. The articles are in shared/help, the same as in the app. The address keeps the place:
 // #/help?topic=chat, #/help?article=plan-a-meeting, or #/help?page=calendar for the help of one page.
-import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ChevronRight, Search } from 'lucide-react';
 import {
   HELP_TOPICS,
@@ -19,13 +20,19 @@ import { Input } from '@/components/ui/input';
 import { EmptyState } from '../components/UI';
 import type { View } from '../types';
 import '../styles/help.css';
+import { useNavigateWorkspaceHash } from '../components/DialogHistory';
 
-const watch = (changed: () => void) => {
-  window.addEventListener('hashchange', changed);
-  return () => window.removeEventListener('hashchange', changed);
-};
-const place = () => window.location.hash;
+const place = workspaceRouteHash;
 const linkTo = (kind: 'topic' | 'article', id: string) => `#/help?${kind}=${encodeURIComponent(id)}`;
+
+function HelpLink({ href, ...props }: Omit<ComponentProps<'a'>, 'href'> & { href: string }) {
+  const navigate = useNavigateWorkspaceHash();
+  return <a {...props} href={workspaceHref(href)} onClick={(event) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigate(href);
+  }} />;
+}
 
 export type HelpCenterProps = {
   /** The pages of this person, with their names in the menu. */
@@ -34,7 +41,7 @@ export type HelpCenterProps = {
 };
 
 export default function HelpCenter({ pages, onOpen }: HelpCenterProps) {
-  const hash = useSyncExternalStore(watch, place);
+  const hash = useSyncExternalStore(subscribeWorkspaceLocation, place);
   const asked = new URLSearchParams(hash.split('?')[1] ?? '');
   const [query, setQuery] = useState('');
   const words = useDeferredValue(query.trim());
@@ -87,9 +94,9 @@ export default function HelpCenter({ pages, onOpen }: HelpCenterProps) {
     const list = topic ? helpInTopic(topic.id, 'web') : helpForPage(page!.id, 'web');
     content = (
       <>
-        <a className="help-back" href="#/help">
+        <HelpLink className="help-back" href="#/help">
           <ArrowLeft size={16} aria-hidden="true" /> All topics
-        </a>
+        </HelpLink>
         <h2 ref={heading} tabIndex={-1}>
           {topic?.title ?? `Help for ${page!.label}`}
         </h2>
@@ -106,10 +113,10 @@ export default function HelpCenter({ pages, onOpen }: HelpCenterProps) {
         <ul className="help-topics">
           {HELP_TOPICS.map(({ id, title, detail }) => (
             <li key={id}>
-              <a href={linkTo('topic', id)}>
+              <HelpLink href={linkTo('topic', id)}>
                 <strong>{title}</strong>
                 <span>{detail}</span>
-              </a>
+              </HelpLink>
             </li>
           ))}
         </ul>
@@ -138,7 +145,7 @@ function Articles({ articles, withTopic = false }: { articles: readonly HelpArti
     <ul className="help-list">
       {articles.map((one) => (
         <li key={one.id}>
-          <a href={linkTo('article', one.id)}>
+          <HelpLink href={linkTo('article', one.id)}>
             <span>
               <strong>{one.title}</strong>
               <small>
@@ -147,7 +154,7 @@ function Articles({ articles, withTopic = false }: { articles: readonly HelpArti
               </small>
             </span>
             <ChevronRight size={18} aria-hidden="true" />
-          </a>
+          </HelpLink>
         </li>
       ))}
     </ul>
@@ -166,9 +173,9 @@ function Article({ article, heading, openLabel, onOpen }: ArticleProps) {
   const related = relatedHelp(article);
   return (
     <article>
-      <a className="help-back" href={linkTo('topic', article.topic)}>
+      <HelpLink className="help-back" href={linkTo('topic', article.topic)}>
         <ArrowLeft size={16} aria-hidden="true" /> {helpTopic(article.topic)?.title}
-      </a>
+      </HelpLink>
       <h2 ref={heading} tabIndex={-1}>
         {article.title}
       </h2>

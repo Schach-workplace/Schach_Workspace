@@ -1,3 +1,4 @@
+import { workspaceRouteHash } from '../navigation/location';
 import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -341,7 +342,7 @@ function ImportRows({ importId }: { importId: string }) {
 export default function FinanceReconciliation({ initialImport = '' }: { initialImport?: string }) {
   const w = useWorkspace();
   const [importId, setImport] = useState(
-    initialImport || new URLSearchParams(window.location.hash.split('?')[1]).get('import') || '',
+    initialImport || new URLSearchParams(workspaceRouteHash().split('?')[1]).get('import') || '',
   );
   const [state, setState] = useState('all');
   const list = useExecutionRead<{ items: StatementImport[] }>('/finance/statement-imports');

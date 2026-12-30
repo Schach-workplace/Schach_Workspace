@@ -1,26 +1,26 @@
 {
   "read-a-company-guide": {
-    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/KnowledgeHub.tsx"],
+    "web": ["frontend/src/views/GoalsReports.tsx", "frontend/src/components/KnowledgeHub.tsx"],
     "app": ["mobile/src/features/knowledge/KnowledgeListScreen.tsx", "mobile/src/features/knowledge/GuideScreen.tsx"]
   },
   "write-a-company-guide": {
-    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/KnowledgeHub.tsx"],
+    "web": ["frontend/src/views/GoalsReports.tsx", "frontend/src/components/KnowledgeHub.tsx"],
     "app": ["mobile/src/features/knowledge/KnowledgeListScreen.tsx", "mobile/src/features/knowledge/GuideFormScreen.tsx"]
   },
   "check-a-company-guide": {
-    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/KnowledgeHub.tsx"],
+    "web": ["frontend/src/views/GoalsReports.tsx", "frontend/src/components/KnowledgeHub.tsx"],
     "app": ["mobile/src/features/knowledge/KnowledgeListScreen.tsx", "mobile/src/features/knowledge/GuideScreen.tsx", "mobile/src/features/knowledge/GuideReviewSheet.tsx"]
   },
   "ask-the-guides": {
-    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/KnowledgeHub.tsx"],
+    "web": ["frontend/src/views/GoalsReports.tsx", "frontend/src/components/KnowledgeHub.tsx"],
     "app": ["mobile/src/features/knowledge/KnowledgeListScreen.tsx", "mobile/src/features/knowledge/GuideAnswerScreen.tsx"]
   },
   "make-a-development-plan": {
-    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/GrowthHub.tsx"],
+    "web": ["frontend/src/views/GoalsReports.tsx", "frontend/src/components/GrowthHub.tsx"],
     "app": ["mobile/src/features/development/DevelopmentScreen.tsx", "mobile/src/features/development/DevelopmentFormScreen.tsx"]
   },
   "give-feedback-as-a-mentor": {
-    "web": ["frontend/src/pages/GoalsReports.tsx", "frontend/src/components/GrowthHub.tsx"],
+    "web": ["frontend/src/views/GoalsReports.tsx", "frontend/src/components/GrowthHub.tsx"],
     "app": ["mobile/src/features/development/DevelopmentScreen.tsx", "mobile/src/features/development/MentorFeedbackSheet.tsx"]
   },
   "ask-ai-a-question": {

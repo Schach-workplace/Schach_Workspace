@@ -6,47 +6,51 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import App from './App';
 import { WorkspaceProvider } from './store';
-import { guestInviteFromHash, isGuestMeetingHash } from '../../shared/communication/meetingGuests';
-import { isExternalChannelHash } from '../../shared/communication/externalChannels';
+import { guestInviteFromHash } from '../../shared/communication/meetingGuests';
+import { externalInviteFromHash } from '../../shared/communication/externalChannels';
+import { calendarReturnCompany } from './calendarReturn';
+import { readWorkspaceDestination, useWorkspaceLocation } from './navigation/location';
 
 const GuestMeetingPage = lazy(() => import('./communication/GuestMeeting'));
 const ExternalChannelPage = lazy(() => import('./communication/ExternalChannelPage'));
 
-type Surface = 'meeting' | 'external' | 'workspace';
-
-function surfaceOf(hash: string): Surface {
-  if (isGuestMeetingHash(hash)) return 'meeting';
-  if (isExternalChannelHash(hash)) return 'external';
-  return 'workspace';
-}
-
 export default function Root() {
-  const [surface, setSurface] = useState(() => surfaceOf(window.location.hash));
-  const [meetingLinkVersion, setMeetingLinkVersion] = useState(0);
+  useWorkspaceLocation();
+  const destination = readWorkspaceDestination();
+  const requestedCompanyId =
+    destination?.kind === 'member'
+      ? (destination.companyId ??
+        (destination.view === 'settings' ? calendarReturnCompany() : undefined))
+      : undefined;
+  const [guestLinkVersion, setGuestLinkVersion] = useState(0);
   useEffect(() => {
-    const onHash = () => {
-      const hash = window.location.hash;
-      const next = surfaceOf(hash);
-      setSurface(next);
-      if (next === 'meeting' && guestInviteFromHash(hash)) setMeetingLinkVersion((version) => version + 1);
+    const openGuestLink = () => {
+      const next = readWorkspaceDestination();
+      const fragment = next?.fragment ?? '';
+      if (
+        (next?.kind === 'meet' && guestInviteFromHash(fragment)) ||
+        (next?.kind === 'external' && externalInviteFromHash(fragment))
+      ) {
+        setGuestLinkVersion((version) => version + 1);
+      }
     };
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    window.addEventListener('hashchange', openGuestLink);
+    return () => window.removeEventListener('hashchange', openGuestLink);
   }, []);
-  if (surface === 'meeting')
+  if (destination?.kind === 'meet')
     return (
       <Suspense fallback={<main className="guest-meeting" aria-busy="true" />}>
-        <GuestMeetingPage key={meetingLinkVersion} />
+        <GuestMeetingPage key={guestLinkVersion} />
       </Suspense>
     );
-  if (surface === 'external')
+  if (destination?.kind === 'external')
     return (
       <Suspense fallback={<main className="external-channel" aria-busy="true" />}>
-        <ExternalChannelPage />
+        <ExternalChannelPage key={guestLinkVersion} />
       </Suspense>
     );
   return (
-    <WorkspaceProvider>
+    <WorkspaceProvider requestedCompanyId={requestedCompanyId}>
       <App />
     </WorkspaceProvider>
   );

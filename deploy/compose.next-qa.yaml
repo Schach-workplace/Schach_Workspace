@@ -1,0 +1,47 @@
+# Test overlay for compose.yaml. Bind only the proxy to the host.
+services:
+  migrate:
+    build:
+      args:
+        WORKSPACE_BUILD_REVISION: ${WORKSPACE_WEB_REVISION:-local}
+  app:
+    build:
+      args:
+        WORKSPACE_BUILD_REVISION: ${WORKSPACE_WEB_REVISION:-local}
+    ports: !reset []
+    environment:
+      WORKSPACE_PAGE_SESSIONS: ${WORKSPACE_PAGE_SESSIONS:-false}
+  web:
+    image: ${WORKSPACE_NEXT_IMAGE:-schach-workspace-next:qa}
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      target: ${WORKSPACE_NEXT_RUNTIME:-runtime}
+      args:
+        WORKSPACE_WEB_REVISION: ${WORKSPACE_WEB_REVISION:-local}
+    environment:
+      WORKSPACE_INTERNAL_API_ORIGIN: http://app:8080
+      WORKSPACE_SSR_PILOT_ORIGIN: ${WORKSPACE_SSR_PILOT_ORIGIN:-}
+    volumes:
+      - next_static_assets:/app/retained-assets
+    healthcheck:
+      test: ["CMD", "node", "-e", "Promise.all(['/healthz','/'].map(path=>fetch('http://127.0.0.1:3000'+path))).then(responses=>{if(responses.some(r=>!r.ok))process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+    restart: unless-stopped
+  web-gateway:
+    image: caddy:2-alpine
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      WORKSPACE_PAGE_UPSTREAM: ${WORKSPACE_PAGE_UPSTREAM:-web:3000}
+    ports:
+      - "127.0.0.1:${WORKSPACE_NEXT_PROXY_PORT:-18120}:80"
+    volumes:
+      - ./deploy/Caddyfile.next:/etc/caddy/Caddyfile:ro
+      - next_static_assets:/srv/workspace-assets:ro
+    restart: unless-stopped
+volumes:
+  next_static_assets:

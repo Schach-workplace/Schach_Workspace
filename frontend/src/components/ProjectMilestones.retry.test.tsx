@@ -3,7 +3,7 @@ import { changeField, screen } from '../test/select';
 import { render, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
-import Projects from '../pages/Projects';
+import Projects from '../views/Projects';
 import sample from '../data/sample.json';
 import { clearAllBusinessAttempts } from '../../../shared/business/attempts';
 import { clearAllDrafts } from '../communication/drafts';

@@ -1,3 +1,4 @@
+import { webEnv } from '@/webEnv';
 // T047.03: the web side of the shared resumable upload queue. Parts are read
 // with Blob.slice, hashed with Web Crypto and sent with their SHA-256; every
 // request carries the session cookie and is authorized by the server on its
@@ -14,7 +15,7 @@ import {
   type UploadTransport,
 } from '../../../shared/communication/resumableUpload';
 
-const base = () => (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
+const base = () => (webEnv.VITE_API_URL ?? '').replace(/\/$/, '');
 
 class UploadRequestError extends Error {
   constructor(

@@ -261,6 +261,10 @@ export const problemsHelp: readonly HelpArticle[] = [
     ],
     problems: [
       {
+        problem: "The website says you don't have access to this workspace.",
+        answer: "Choose one of your available companies to open it, or ask the admin of the linked company for access.",
+      },
+      {
         problem: "It says that the task is no longer available, or that it was removed.",
         answer: "It was deleted, or you may not see it any more. Ask the person who sent you the link.",
       },

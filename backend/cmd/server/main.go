@@ -36,6 +36,10 @@ func envBool(name string) bool {
 	return b
 }
 func fatal(err error) { slog.Error("startup failed", "error", err); os.Exit(1) }
+
+// Set by the build; release checks use the artifact revision.
+var buildRevision string
+
 func main() {
 	if err := run(); err != nil {
 		fatal(err)
@@ -151,11 +155,12 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("TRUSTED_PROXY_CIDRS: %w", err)
 	}
-	options := platform.Options{AllowedOrigins: origins, SecureCookies: secure, SessionHours: hours, TrustedProxies: proxies, ReportQuestionsEnabled: os.Getenv("REPORT_QUESTIONS_ENABLED") == "true"}
+	options := platform.Options{AllowedOrigins: origins, SecureCookies: secure, PageSessions: os.Getenv("WORKSPACE_PAGE_SESSIONS") == "true", SessionHours: hours, TrustedProxies: proxies, ReportQuestionsEnabled: os.Getenv("REPORT_QUESTIONS_ENABLED") == "true"}
 	options.PeopleBulkImportEnabled = os.Getenv("PEOPLE_BULK_IMPORT_ENABLED") == "true"
 	options.SelfServiceEmailChangeEnabled = os.Getenv("SELF_SERVICE_EMAIL_CHANGE_ENABLED") == "true"
 	options.ExternalChannelsApproved = os.Getenv("CONNECT_EXTERNAL_CHANNELS_APPROVED") == "true"
 	options.Production = production
+	options.BuildRevision = buildRevision
 	if err := platform.ConfigurePeopleCredentialRetry(&options); err != nil {
 		return err
 	}

@@ -166,6 +166,14 @@ func ownDevice(tx *gorm.DB, r *http.Request, userID string) (CommunicationDevice
 }
 
 func sessionToken(r *http.Request) (string, error) {
+	// Read the page credential after pilot issuance is disabled as well,
+	// so rolling back the web service does not switch a browser's actor.
+	if page := r.CookiesNamed(pageCookieName); len(page) > 0 {
+		if len(page) == 1 && len(page[0].Value) == 64 {
+			return page[0].Value, nil
+		}
+		return "", unauthenticated()
+	}
 	if cookie, e := r.Cookie(cookieName); e == nil && len(cookie.Value) == 64 {
 		return cookie.Value, nil
 	}

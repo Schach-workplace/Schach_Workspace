@@ -1,3 +1,4 @@
+import { webEnv } from '@/webEnv';
 import { useState, useSyncExternalStore } from 'react';
 import { readDraft, writeDraft, clearDraft, subscribeDraft } from '../communication/drafts';
 import type { AttentionTransitionInput } from '../types';
@@ -26,7 +27,7 @@ export function useAttentionInput(
   action: string,
 ) {
   const scope = {
-    serverOrigin: import.meta.env.VITE_API_URL || window.location.origin,
+    serverOrigin: webEnv.VITE_API_URL || window.location.origin,
     companyId,
     userId,
     conversationId: '$attention:' + itemId,
@@ -50,7 +51,7 @@ export function purgeAttentionInput(
   action: string,
 ) {
   clearDraft({
-    serverOrigin: import.meta.env.VITE_API_URL || window.location.origin,
+    serverOrigin: webEnv.VITE_API_URL || window.location.origin,
     companyId,
     userId,
     conversationId: '$attention:' + itemId,

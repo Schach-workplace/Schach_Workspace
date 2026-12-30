@@ -41,7 +41,7 @@ async function call(base, method, path, { token, body, raw, form } = {}) {
 
 function sessionToken(response) {
   for (const cookie of response.headers.getSetCookie()) {
-    const match = /^schach_session=([0-9a-f]{64})/.exec(cookie);
+    const match = /^schach_(?:session|page_session)=([0-9a-f]{64})/.exec(cookie);
     if (match) return match[1];
   }
   throw new Error("The server did not give a session after the sign-in.");

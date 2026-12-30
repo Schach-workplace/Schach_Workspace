@@ -1,3 +1,4 @@
+import { usesWorkspacePaths, workspaceRouteHash } from '../navigation/location';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Card } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
@@ -146,8 +147,12 @@ export function FinancePage({
     initialHandled.current = '';
   }, [data.company.id, data.me.id, currentYear, data.financeScope, data.me.departmentId]);
   useEffect(() => {
-    if (!initialExpenseId || initialHandled.current === `${data.company.id}/${initialExpenseId}`)
+    if (!initialExpenseId) {
+      if (usesWorkspacePaths() && initialHandled.current) setSelectedId('');
+      initialHandled.current = '';
       return;
+    }
+    if (initialHandled.current === `${data.company.id}/${initialExpenseId}`) return;
     initialHandled.current = `${data.company.id}/${initialExpenseId}`;
     if (data.expenses.some((expense) => expense.id === initialExpenseId))
       setSelectedId(initialExpenseId);
@@ -1209,10 +1214,10 @@ export function FinancePage({
         <FinanceAssistance
           onCreated={setSelectedId}
           initialJob={
-            new URLSearchParams(window.location.hash.split('?')[1]).get('extraction') ?? ''
+            new URLSearchParams(workspaceRouteHash().split('?')[1]).get('extraction') ?? ''
           }
           initialIntake={
-            new URLSearchParams(window.location.hash.split('?')[1]).get('intake') ?? ''
+            new URLSearchParams(workspaceRouteHash().split('?')[1]).get('intake') ?? ''
           }
         />
       )}

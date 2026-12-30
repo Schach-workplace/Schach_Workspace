@@ -1,30 +1,30 @@
 {
   "find-my-tasks": {
-    "web": ["frontend/src/pages/Tasks.tsx"],
+    "web": ["frontend/src/views/Tasks.tsx"],
     "app": ["mobile/src/features/tasks/TaskListScreen.tsx", "mobile/src/features/tasks/TaskFiltersSheet.tsx"]
   },
   "find-a-task": {
-    "web": ["frontend/src/pages/Tasks.tsx"],
+    "web": ["frontend/src/views/Tasks.tsx"],
     "app": ["mobile/src/features/tasks/TaskListScreen.tsx", "mobile/src/features/tasks/TaskFiltersSheet.tsx", "mobile/src/features/tasks/TaskToolsSheet.tsx", "mobile/src/features/shell/PageFrame.tsx"]
   },
   "create-a-task": {
-    "web": ["frontend/src/components/TaskPlanningFields.tsx", "frontend/src/pages/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx"],
+    "web": ["frontend/src/components/TaskPlanningFields.tsx", "frontend/src/views/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx"],
     "app": ["mobile/src/features/tasks/TaskListScreen.tsx", "mobile/src/features/tasks/NewTaskScreen.tsx", "mobile/src/features/tasks/TaskForm.tsx", "mobile/src/features/tasks/NewTaskRows.tsx", "mobile/src/features/tasks/taskFormGroups.ts"]
   },
   "use-a-task-template": {
-    "web": ["frontend/src/pages/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx", "frontend/src/components/TaskTemplates.tsx"],
+    "web": ["frontend/src/views/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx", "frontend/src/components/TaskTemplates.tsx"],
     "app": ["mobile/src/features/tasks/TaskListScreen.tsx", "mobile/src/features/tasks/NewTaskScreen.tsx", "mobile/src/features/tasks/TaskFormParts.tsx", "mobile/src/features/tasks/TemplateSheet.tsx"]
   },
   "make-a-task-template": {
-    "web": ["frontend/src/pages/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx", "frontend/src/components/TaskTemplates.tsx"],
+    "web": ["frontend/src/views/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx", "frontend/src/components/TaskTemplates.tsx"],
     "app": ["mobile/src/features/tasks/TaskListScreen.tsx", "mobile/src/features/tasks/TaskToolsSheet.tsx", "mobile/src/features/tasks/TaskTemplatesScreen.tsx", "mobile/src/features/tasks/TemplateFormScreen.tsx", "mobile/src/features/tasks/TemplateForm.tsx"]
   },
   "repeat-a-task": {
-    "web": ["frontend/src/components/TaskPlanningFields.tsx", "frontend/src/pages/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx"],
+    "web": ["frontend/src/components/TaskPlanningFields.tsx", "frontend/src/views/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx"],
     "app": ["mobile/src/features/tasks/TaskListScreen.tsx", "mobile/src/features/tasks/NewTaskScreen.tsx", "mobile/src/features/tasks/NewTaskRows.tsx", "mobile/src/features/tasks/taskFormGroups.ts", "mobile/src/features/tasks/RepeatSheet.tsx", "mobile/src/features/tasks/taskRepeat.ts"]
   },
   "change-the-status-of-a-task": {
-    "web": ["frontend/src/pages/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx", "frontend/src/components/UI.tsx"],
+    "web": ["frontend/src/views/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx", "frontend/src/components/UI.tsx"],
     "app": ["mobile/src/features/tasks/TaskDetailScreen.tsx", "mobile/src/features/tasks/ChangeStatusSheet.tsx", "mobile/src/taskPresentation.ts"]
   },
   "work-with-a-checklist": {
@@ -44,7 +44,7 @@
     "app": ["mobile/src/features/tasks/TaskDetailScreen.tsx", "mobile/src/features/tasks/LogTimeSheet.tsx"]
   },
   "link-tasks": {
-    "web": ["frontend/src/components/TaskPlanningFields.tsx", "frontend/src/pages/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx", "frontend/src/components/TaskImpact.tsx"],
+    "web": ["frontend/src/components/TaskPlanningFields.tsx", "frontend/src/views/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx", "frontend/src/components/TaskImpact.tsx"],
     "app": ["mobile/src/features/tasks/TaskDetailScreen.tsx", "mobile/src/features/tasks/EditTaskScreen.tsx", "mobile/src/features/tasks/EditTaskForm.tsx", "mobile/src/features/tasks/taskFormGroups.ts", "mobile/src/features/tasks/TaskLinksSheet.tsx"]
   },
   "submit-a-task-for-review": {
@@ -52,7 +52,7 @@
     "app": ["mobile/src/features/tasks/TaskDetailScreen.tsx", "mobile/src/features/tasks/taskDetailWords.ts"]
   },
   "review-a-task": {
-    "web": ["frontend/src/pages/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx", "shared/workspaceNavigation.ts"],
+    "web": ["frontend/src/views/Tasks.tsx", "frontend/src/components/TaskDrawer.tsx", "shared/workspaceNavigation.ts"],
     "app": ["mobile/src/features/tasks/ReviewListScreen.tsx", "mobile/src/features/tasks/TaskReviewScreen.tsx"]
   },
   "open-a-task-again": {
@@ -68,11 +68,11 @@
     "app": ["mobile/src/features/tasks/TaskDetailScreen.tsx", "mobile/src/features/tasks/EditTaskScreen.tsx", "mobile/src/features/tasks/EditTaskForm.tsx", "mobile/src/features/tasks/taskFormGroups.ts"]
   },
   "move-dates-of-many-tasks": {
-    "web": ["frontend/src/pages/Projects.tsx", "frontend/src/components/ScheduleReview.tsx"],
+    "web": ["frontend/src/views/Projects.tsx", "frontend/src/components/ScheduleReview.tsx"],
     "app": ["mobile/src/features/projects/ProjectDetailScreen.tsx", "mobile/src/features/movedates/MoveDatesScreen.tsx", "mobile/src/features/movedates/MoveTaskCard.tsx"]
   },
   "import-tasks-from-a-file": {
-    "web": ["frontend/src/pages/Tasks.tsx"],
+    "web": ["frontend/src/views/Tasks.tsx"],
     "app": ["mobile/src/features/tasks/TaskListScreen.tsx", "mobile/src/features/tasks/TaskToolsSheet.tsx", "mobile/src/features/tasks/TaskImportScreen.tsx"]
   },
   "make-a-task-from-a-message": {

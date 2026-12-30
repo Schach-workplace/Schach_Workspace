@@ -1,3 +1,4 @@
+import { webEnv } from '@/webEnv';
 import { request } from '../data/api';
 
 export function communicationRequest<T>(
@@ -9,7 +10,7 @@ export function communicationRequest<T>(
 }
 
 export function streamURL(company: string, conversation: string) {
-  const base = new URL(import.meta.env.VITE_API_URL || '/', window.location.origin);
+  const base = new URL(webEnv.VITE_API_URL || '/', window.location.origin);
   base.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';
   base.pathname = `${base.pathname.replace(/\/$/, '')}/api/companies/${encodeURIComponent(company)}/conversations/${encodeURIComponent(conversation)}/stream`;
   base.search = '';

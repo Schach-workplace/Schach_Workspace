@@ -1,3 +1,4 @@
+import { workspaceRouteHash } from '../navigation/location';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -288,7 +289,7 @@ export default function FinanceAssistance({
   const w = useWorkspace();
   const demo = w.mode === 'demo';
   const [requestedTool, setTab] = useState(
-    new URLSearchParams(window.location.hash.split('?')[1]).get('tool') ?? 'receipt',
+    new URLSearchParams(workspaceRouteHash().split('?')[1]).get('tool') ?? 'receipt',
   );
   const [intake, setIntake] = useExecutionInput('$finance-assistance', 'intake', initialIntake);
   const [job, setJob] = useExecutionInput('$finance-assistance', 'job', initialJob);
@@ -532,7 +533,7 @@ export default function FinanceAssistance({
         {tab === 'duplicates' && (
           <FinanceDuplicateReview
             initialCandidate={
-              new URLSearchParams(window.location.hash.split('?')[1]).get('candidate') ?? ''
+              new URLSearchParams(workspaceRouteHash().split('?')[1]).get('candidate') ?? ''
             }
           />
         )}

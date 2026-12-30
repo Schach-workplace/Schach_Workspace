@@ -118,7 +118,7 @@
     "web": [
       "frontend/src/communication/Connect.tsx",
       "frontend/src/communication/CallRecordings.tsx",
-      "frontend/src/pages/InboxSettings.tsx"
+      "frontend/src/views/InboxSettings.tsx"
     ],
     "app": [
       "mobile/src/features/chat/details/SessionRows.tsx",

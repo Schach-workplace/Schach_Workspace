@@ -194,7 +194,7 @@ export function initialDemoSession(): Session | null {
 export async function demoLogin(email: string, password: string): Promise<Session> {
   const db = readDB();
   const s = db.sessions.find((s) => s.user.email.toLowerCase() === email.trim().toLowerCase());
-  if (!s || (db.passwords[s.user.id] ?? 'SchachDemo!2026') !== password)
+  if (!s || (db.passwords[s.user.id] ?? demoPassword) !== password)
     fail('Use a sample account and the demonstration password shown on the sign-in screen.');
   if (
     !s!.companies.some((c) =>
@@ -630,7 +630,7 @@ export async function demoMutate(
   if (!session) fail('Please sign in.');
   const b = (body ?? {}) as Record<string, any>;
   if (path === '/auth/password') {
-    if ((db.passwords[userId] ?? 'SchachDemo!2026') !== b.currentPassword)
+    if ((db.passwords[userId] ?? demoPassword) !== b.currentPassword)
       fail('Current password is incorrect.');
     const problem = newPasswordProblem(String(b.newPassword ?? ''));
     if (problem) fail(problem);
@@ -1779,3 +1779,12 @@ async function demoAttentionMutation(
   saveDB(db);
   return { ok: true, id: resultId };
 }
+
+export const demoPassword = 'SchachDemo!2026';
+
+export const demoEmails = {
+  founder: 'founder@schach.demo',
+  ceo: 'ceo@schach.demo',
+  head: 'head@schach.demo',
+  member: 'member@schach.demo',
+};

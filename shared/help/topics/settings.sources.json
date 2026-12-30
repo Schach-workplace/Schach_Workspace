@@ -1,6 +1,6 @@
 {
   "read-my-inbox": {
-    "web": ["frontend/src/pages/InboxSettings.tsx", "frontend/src/components/AttentionInbox.tsx"],
+    "web": ["frontend/src/views/InboxSettings.tsx", "frontend/src/components/AttentionInbox.tsx"],
     "app": ["mobile/src/features/inbox/InboxScreen.tsx"]
   },
   "be-reminded-later": {
@@ -20,11 +20,11 @@
     "app": ["mobile/src/features/notifications/settings/NotifySettingsScreen.tsx", "mobile/src/features/inbox/PauseAlertsSheet.tsx"]
   },
   "set-quiet-hours": {
-    "web": ["frontend/src/pages/InboxSettings.tsx", "frontend/src/components/AttentionPreferences.tsx"],
+    "web": ["frontend/src/views/InboxSettings.tsx", "frontend/src/components/AttentionPreferences.tsx"],
     "app": ["mobile/src/features/notifications/settings/QuietHoursScreen.tsx"]
   },
   "tell-someone-when-i-do-not-answer": {
-    "web": ["frontend/src/pages/InboxSettings.tsx", "frontend/src/components/AttentionPreferences.tsx"],
+    "web": ["frontend/src/views/InboxSettings.tsx", "frontend/src/components/AttentionPreferences.tsx"],
     "app": ["mobile/src/features/notifications/settings/QuietHoursScreen.tsx"]
   },
   "prepare-my-phone-for-calls": {
@@ -35,19 +35,19 @@
     "app": ["mobile/src/features/account/AccountScreen.tsx", "mobile/src/features/chat/lastseen/LastSeenScreen.tsx"]
   },
   "change-my-password": {
-    "web": ["frontend/src/pages/InboxSettings.tsx"],
+    "web": ["frontend/src/views/InboxSettings.tsx"],
     "app": ["mobile/src/features/account/AccountScreen.tsx", "mobile/src/features/account/ChangePasswordScreen.tsx"]
   },
   "change-my-email": {
-    "web": ["frontend/src/pages/InboxSettings.tsx", "frontend/src/components/AccountEmailSettings.tsx"],
+    "web": ["frontend/src/views/InboxSettings.tsx", "frontend/src/components/AccountEmailSettings.tsx"],
     "app": ["mobile/src/features/account/AccountScreen.tsx", "mobile/src/features/account/security/ChangeEmailScreen.tsx"]
   },
   "turn-on-two-step": {
-    "web": ["frontend/src/pages/InboxSettings.tsx", "frontend/src/components/AuthenticatorSettings.tsx"],
+    "web": ["frontend/src/views/InboxSettings.tsx", "frontend/src/components/AuthenticatorSettings.tsx"],
     "app": ["mobile/src/features/account/AccountScreen.tsx", "mobile/src/features/account/security/TwoStepScreen.tsx"]
   },
   "sign-out-a-lost-device": {
-    "web": ["frontend/src/pages/InboxSettings.tsx", "frontend/src/components/DeviceSessions.tsx"],
+    "web": ["frontend/src/views/InboxSettings.tsx", "frontend/src/components/DeviceSessions.tsx"],
     "app": ["mobile/src/features/account/AccountScreen.tsx", "mobile/src/features/account/security/DevicesScreen.tsx"]
   }
 }

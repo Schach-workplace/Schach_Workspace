@@ -12,7 +12,8 @@ WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
-RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/workspace ./cmd/server && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/migrate ./cmd/migrate && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/media-inventory ./cmd/media-inventory
+ARG WORKSPACE_BUILD_REVISION=
+RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w -X main.buildRevision=${WORKSPACE_BUILD_REVISION}" -o /out/workspace ./cmd/server && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/migrate ./cmd/migrate && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/media-inventory ./cmd/media-inventory
 
 FROM alpine:3 AS runtime
 # ffmpeg and ffprobe cut a call recording at a consent withdrawal (T044).

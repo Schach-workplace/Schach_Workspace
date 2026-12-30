@@ -23,7 +23,7 @@
     "app": ["mobile/src/features/calls/start/RunningCallLine.tsx", "mobile/src/features/meetings/MeetingDetailScreen.tsx", "mobile/src/features/meetings/before/JoinMeetingScreen.tsx"]
   },
   "open-a-page-without-access": {
-    "web": ["frontend/src/App.tsx", "frontend/src/pages/InboxSettings.tsx"],
+    "web": ["frontend/src/App.tsx", "frontend/src/views/InboxSettings.tsx"],
     "app": ["mobile/src/features/shell/AccessFailed.tsx", "mobile/src/features/tasks/TaskNotReady.tsx", "mobile/src/features/account/AccountScreen.tsx"]
   },
   "save-again-when-it-failed": {

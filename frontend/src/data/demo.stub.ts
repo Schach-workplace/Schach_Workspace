@@ -21,3 +21,12 @@ export const demoDownloadExpenseReceipt = unavailable;
 export const demoAttentionRead = unavailable;
 export const demoAttentionDetail = unavailable;
 export const demoAttentionPreferences = unavailable;
+
+export const demoPassword = '';
+
+export const demoEmails = {
+  founder: '',
+  ceo: '',
+  head: '',
+  member: '',
+};

@@ -121,6 +121,8 @@ type Options struct {
 	AllowedOrigins     []string
 	TrustedProxies     []netip.Prefix
 	SecureCookies      bool
+	PageSessions       bool
+	BuildRevision      string
 	SessionHours       int
 	// Mailer sends queued email; nil disables password reset by email.
 	Mailer Mailer
@@ -673,7 +675,11 @@ func (s *Server) routes() {
 		if e = db.PingContext(r.Context()); e != nil {
 			return &apiError{503, "unavailable", "Database unavailable.", nil}
 		}
-		return respond(w, 200, map[string]any{"ok": true, "scope": "database", "checks": map[string]string{"database": readinessReachable}})
+		status := map[string]any{"ok": true, "scope": "database", "checks": map[string]string{"database": readinessReachable}}
+		if s.opts.BuildRevision != "" {
+			status["revision"] = s.opts.BuildRevision
+		}
+		return respond(w, 200, status)
 	})
 	s.route("POST /api/auth/login", s.login)
 	s.route("GET /api/auth/session", s.session)
@@ -725,6 +731,7 @@ func (s *Server) routes() {
 	s.route("GET /api/companies/{cid}/planning/warnings", s.planningWarnings)
 	s.route("GET /api/companies/{cid}/planning/schedule-seed", s.planningScheduleSeed)
 	s.route("GET /api/companies/{cid}/planning/overview", s.planningOverview)
+	s.route("GET /api/companies/{cid}/planning/overview-summary", s.planningOverviewSummary)
 	s.route("GET /api/companies/{cid}/planning/summary", s.planningSummary)
 	s.route("GET /api/companies/{cid}/planning/calendar", s.planningCalendar)
 	s.route("GET /api/companies/{cid}/planning/tasks", s.planningTasks)

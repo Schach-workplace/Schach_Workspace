@@ -13,5 +13,5 @@ it('registers the worker only in production builds', () => {
   expect(register).not.toHaveBeenCalled();
   Object.defineProperty(document, 'readyState', { value: 'complete', configurable: true });
   expect(registerServiceWorker({ PROD: true, MODE: 'production' }, nav(register))).toBe(true);
-  expect(register).toHaveBeenCalledWith('./sw.js', { scope: './' });
+  expect(register).toHaveBeenCalledWith('/sw.js', { scope: '/', updateViaCache: 'none' });
 });

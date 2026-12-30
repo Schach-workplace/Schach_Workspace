@@ -1,3 +1,4 @@
+import { webEnv } from '@/webEnv';
 // Connect 2.0 T024.03: the web side of durable drafts and the offline queue.
 // Mounted once by the workspace provider for the signed-in company and user:
 // it attaches the scope (restoring it once from the browser vault), applies
@@ -28,7 +29,7 @@ export function configureWebOfflineStore() {
   offlineStore.configure(browserOfflineVault());
 }
 
-export const webServerOrigin = () => import.meta.env.VITE_API_URL || window.location.origin;
+export const webServerOrigin = () => webEnv.VITE_API_URL || window.location.origin;
 
 export function useOfflineQueue(companyId: string, userId: string, enabled: boolean, companyViewer = false) {
   useEffect(() => {

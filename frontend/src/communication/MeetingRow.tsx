@@ -1,3 +1,4 @@
+import { webEnv } from '@/webEnv';
 // One date of a meeting: what a person needs at once stands in the row, everything else in its details. The same order and
 // words as in the app (features/meetings/list/MeetingRow and MeetingDetailScreen).
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
@@ -215,7 +216,7 @@ function MeetingDetails({ id, company, userId, meeting: o, title, zone, now, nam
         {status === 'ended' && calls.length > 0 && <Button type="button" size="workspace" className="button button-secondary" disabled={busy} onClick={() => onAction('recordings')}><Video aria-hidden="true" /> Recordings</Button>}
         <a
           className="meeting-ics"
-          href={`${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api${meetingPaths.ics(company, o.meetingId)}`}
+          href={`${(webEnv.VITE_API_URL ?? '').replace(/\/$/, '')}/api${meetingPaths.ics(company, o.meetingId)}`}
           download="meeting.ics"
         >
           <CalendarPlus size={16} aria-hidden="true" /> Add to my calendar

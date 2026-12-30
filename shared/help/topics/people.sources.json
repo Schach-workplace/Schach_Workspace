@@ -1,62 +1,62 @@
 {
   "find-a-colleague": {
-    "web": ["frontend/src/pages/Organization.tsx"],
+    "web": ["frontend/src/views/Organization.tsx"],
     "app": ["mobile/src/features/people/PeopleListScreen.tsx", "mobile/src/features/people/PeopleFiltersSheet.tsx", "mobile/src/features/people/PeopleMenuSheet.tsx", "mobile/src/features/people/PersonScreen.tsx"]
   },
   "understand-the-roles": {
-    "web": ["frontend/src/pages/InboxSettings.tsx"],
+    "web": ["frontend/src/views/InboxSettings.tsx"],
     "app": ["mobile/src/features/people/PersonScreen.tsx"]
   },
   "add-a-person": {
-    "web": ["frontend/src/pages/Organization.tsx", "frontend/src/components/PeopleOnboarding.tsx", "frontend/src/components/PeopleMembershipFields.tsx"],
+    "web": ["frontend/src/views/Organization.tsx", "frontend/src/components/PeopleOnboarding.tsx", "frontend/src/components/PeopleMembershipFields.tsx"],
     "app": ["mobile/src/features/people/PeopleListScreen.tsx", "mobile/src/features/people/PeopleMenuSheet.tsx", "mobile/src/features/people/add/AddPersonScreen.tsx", "mobile/src/features/people/add/AccessFields.tsx", "mobile/src/features/people/add/StartTasksPart.tsx", "mobile/src/features/people/add/CheckPart.tsx"]
   },
   "invite-a-person-by-email": {
-    "web": ["frontend/src/pages/Organization.tsx", "frontend/src/components/Invitations.tsx"],
+    "web": ["frontend/src/views/Organization.tsx", "frontend/src/components/Invitations.tsx"],
     "app": ["mobile/src/features/people/PeopleListScreen.tsx", "mobile/src/features/people/PeopleMenuSheet.tsx", "mobile/src/features/people/PeopleFiltersSheet.tsx", "mobile/src/features/people/invite/InvitePersonScreen.tsx"]
   },
   "add-many-people-at-once": {
-    "web": ["frontend/src/pages/Organization.tsx", "frontend/src/components/PeopleBulkImport.tsx"],
+    "web": ["frontend/src/views/Organization.tsx", "frontend/src/components/PeopleBulkImport.tsx"],
     "app": ["mobile/src/features/people/PeopleListScreen.tsx", "mobile/src/features/people/PeopleMenuSheet.tsx", "mobile/src/features/people/bulk/BulkImportScreen.tsx"]
   },
   "change-role-or-department": {
-    "web": ["frontend/src/pages/Organization.tsx", "frontend/src/components/EntityForm.tsx"],
+    "web": ["frontend/src/views/Organization.tsx", "frontend/src/components/EntityForm.tsx"],
     "app": ["mobile/src/features/people/PersonScreen.tsx", "mobile/src/features/people/access/PersonAccessScreen.tsx", "mobile/src/features/people/access/MembershipFields.tsx"]
   },
   "send-a-password-link": {
-    "web": ["frontend/src/pages/Organization.tsx", "frontend/src/components/PersonPasswordReset.tsx"],
+    "web": ["frontend/src/views/Organization.tsx", "frontend/src/components/PersonPasswordReset.tsx"],
     "app": ["mobile/src/features/people/PersonScreen.tsx", "mobile/src/features/people/access/PersonAccessScreen.tsx"]
   },
   "hand-over-when-a-person-leaves": {
-    "web": ["frontend/src/pages/Organization.tsx", "frontend/src/components/DepartureHandover.tsx"],
+    "web": ["frontend/src/views/Organization.tsx", "frontend/src/components/DepartureHandover.tsx"],
     "app": ["mobile/src/features/people/PersonScreen.tsx", "mobile/src/features/people/leave/DepartureScreen.tsx", "mobile/src/features/people/leave/HandoverCard.tsx"]
   },
   "manage-departments": {
-    "web": ["frontend/src/pages/Organization.tsx", "frontend/src/components/EntityForm.tsx"],
+    "web": ["frontend/src/views/Organization.tsx", "frontend/src/components/EntityForm.tsx"],
     "app": ["mobile/src/features/people/PeopleListScreen.tsx", "mobile/src/features/people/PeopleMenuSheet.tsx", "mobile/src/features/people/departments/DepartmentsScreen.tsx", "mobile/src/features/people/departments/DepartmentSheet.tsx"]
   },
   "prepare-presets-for-new-people": {
-    "web": ["frontend/src/pages/Organization.tsx", "frontend/src/components/PeoplePresetEditor.tsx"],
+    "web": ["frontend/src/views/Organization.tsx", "frontend/src/components/PeoplePresetEditor.tsx"],
     "app": ["mobile/src/features/people/PeopleListScreen.tsx", "mobile/src/features/people/PeopleMenuSheet.tsx", "mobile/src/features/people/presets/PresetsScreen.tsx", "mobile/src/features/people/presets/PresetForm.tsx"]
   },
   "review-who-has-access": {
-    "web": ["frontend/src/pages/Organization.tsx", "frontend/src/components/AccessReview.tsx"],
+    "web": ["frontend/src/views/Organization.tsx", "frontend/src/components/AccessReview.tsx"],
     "app": ["mobile/src/features/people/PeopleListScreen.tsx", "mobile/src/features/people/PeopleMenuSheet.tsx", "mobile/src/features/people/review/AccessReviewScreen.tsx", "mobile/src/features/people/review/ReviewPersonCard.tsx"]
   },
   "change-company-details": {
-    "web": ["frontend/src/pages/InboxSettings.tsx", "frontend/src/components/EntityForm.tsx", "frontend/src/components/CompanyLogo.tsx"],
+    "web": ["frontend/src/views/InboxSettings.tsx", "frontend/src/components/EntityForm.tsx", "frontend/src/components/CompanyLogo.tsx"],
     "app": ["mobile/src/features/company/CompanySettingsScreen.tsx", "mobile/src/features/company/CompanyEditScreen.tsx"]
   },
   "set-chat-and-guest-rules": {
-    "web": ["frontend/src/pages/Organization.tsx", "frontend/src/communication/ConnectPolicyPanel.tsx", "frontend/src/communication/RetentionEditor.tsx"],
+    "web": ["frontend/src/views/Organization.tsx", "frontend/src/communication/ConnectPolicyPanel.tsx", "frontend/src/communication/RetentionEditor.tsx"],
     "app": ["mobile/src/features/company/CompanySettingsScreen.tsx", "mobile/src/features/company/rules/ChatRulesScreen.tsx", "mobile/src/features/company/rules/KeepContentSheet.tsx", "mobile/src/features/company/rules/HoldSheet.tsx"]
   },
   "get-the-activity-record": {
-    "web": ["frontend/src/pages/Organization.tsx", "frontend/src/communication/ConnectPolicyPanel.tsx"],
+    "web": ["frontend/src/views/Organization.tsx", "frontend/src/communication/ConnectPolicyPanel.tsx"],
     "app": ["mobile/src/features/company/CompanySettingsScreen.tsx", "mobile/src/features/company/rules/ChatRulesScreen.tsx", "mobile/src/features/company/record/RecordExportsScreen.tsx"]
   },
   "see-the-company-overview": {
-    "web": ["frontend/src/pages/Overview.tsx"],
+    "web": ["frontend/src/views/Overview.tsx"],
     "app": ["mobile/src/features/overview/OverviewScreen.tsx"]
   }
 }
