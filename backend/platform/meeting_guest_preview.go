@@ -2,6 +2,7 @@ package platform
 
 import (
 	"database/sql"
+	"errors"
 	"net/http"
 	"time"
 
@@ -31,9 +32,11 @@ type guestPreviewView struct {
 		StartAt       time.Time `json:"startAt"`
 		EndAt         time.Time `json:"endAt"`
 	} `json:"meeting"`
-	State       string    `json:"state"`
-	OpensAt     time.Time `json:"opensAt"`
-	PollAfterMs int       `json:"pollAfterMs"`
+	State          string    `json:"state"`
+	OpensAt        time.Time `json:"opensAt"`
+	PollAfterMs    int       `json:"pollAfterMs"`
+	RetrySupported bool      `json:"retrySupported"`
+	SeatsFull      bool      `json:"seatsFull,omitempty"`
 }
 
 // previewGuestLink: POST /api/meeting-guest/preview {token}. It reads the
@@ -47,9 +50,27 @@ func (s *Server) previewGuestLink(w http.ResponseWriter, r *http.Request) error 
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	if !s.guestCalls.take("preview:" + s.clientAddress(r)) {
-		return tooManyAttempts()
+	address := s.clientAddress(r)
+	if !s.guestPreviewRate.take(address) {
+		return guestAttemptLimited(w, s.guestPreviewRate, address)
 	}
+	release, err := s.enterGuestEntry(w, r, address)
+	if err != nil {
+		return err
+	}
+	defer release()
+	key := "preview:" + address
+	refundLocal, ok := s.guestCalls.reserve(key)
+	if !ok {
+		return guestAttemptLimited(w, s.guestCalls, key)
+	}
+	refundShared, closeShared, err := s.sharedGuestAttempts(w, r, address, true)
+	if err != nil {
+		refundLocal()
+		return err
+	}
+	defer closeShared()
+	refund := func() { refundLocal(); refundShared() }
 	hash, ok := parseMeetingGuestToken(guestInvitePrefix, input.Token)
 	if !ok {
 		return guestLinkUnavailable()
@@ -59,8 +80,8 @@ func (s *Server) previewGuestLink(w http.ResponseWriter, r *http.Request) error 
 		options = append(options, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	}
 	now := time.Now().UTC()
-	out := guestPreviewView{State: guestPreviewOpen, PollAfterMs: guestPreviewPollMs}
-	if e := s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+	out := guestPreviewView{State: guestPreviewOpen, PollAfterMs: guestPreviewPollMs, RetrySupported: true}
+	if e := s.guestTransaction(r.Context(), func(tx *gorm.DB) error {
 		var link ConnectMeetingGuestLink
 		if e := tx.Where("token_hash=?", hash).Limit(1).Find(&link).Error; e != nil {
 			return e
@@ -81,20 +102,17 @@ func (s *Server) previewGuestLink(w http.ResponseWriter, r *http.Request) error 
 		} else if reason != "" {
 			return guestLinkUnavailable()
 		}
-		var organizer User
-		if e := tx.Select("id", "name").Where("id=?", m.OrganizerID).Limit(1).Find(&organizer).Error; e != nil {
-			return e
-		}
-		var company Company
-		if e := tx.Where("id=?", m.CompanyID).Limit(1).Find(&company).Error; e != nil {
+		names, e := readGuestMeetingNames(tx, m)
+		if e != nil {
 			return e
 		}
 		v := &out.Meeting
-		v.Title, v.OrganizerName, v.CompanyName = m.Title, organizer.Name, company.Name
+		v.Title, v.OrganizerName, v.CompanyName = m.Title, names.OrganizerName, names.CompanyName
 		v.TimeZone, v.LocalStart, v.StartAt, v.EndAt = o.TimeZone, o.LocalStart, o.StartAt, o.EndAt
 		out.OpensAt = o.StartAt.Add(-meetingJoinLead)
 		if now.Before(out.OpensAt) {
 			out.State = guestPreviewTooEarly
+			out.PollAfterMs = int(min(5*time.Minute, max(5*time.Second, time.Until(out.OpensAt))).Milliseconds())
 			return nil
 		}
 		lobby, e := loadMeetingLobby(tx, m, o)
@@ -105,13 +123,29 @@ func (s *Server) previewGuestLink(w http.ResponseWriter, r *http.Request) error 
 			out.State = guestPreviewLocked
 			return nil
 		}
-		full, e := guestLobbyFull(tx, o.CompanyID, o.ID)
-		if full {
+		var counts struct{ Guests, Taken int64 }
+		e = tx.Raw(
+			"SELECT COUNT(*) AS guests, COUNT(CASE WHEN state = ? THEN 1 END) + "+
+				"(SELECT COUNT(*) FROM connect_meeting_lobby_entries WHERE company_id=? AND occurrence_id=? AND state=?) AS taken "+
+				"FROM connect_meeting_guests WHERE company_id=? AND occurrence_id=? AND state IN (?, ?)",
+			guestAdmitted, o.CompanyID, o.ID, lobbyAdmitted, o.CompanyID, o.ID, guestWaiting, guestAdmitted,
+		).Scan(&counts).Error
+		if e != nil {
+			return e
+		}
+		if counts.Guests >= maxGuestsPerOccurrence {
 			out.State = guestPreviewFull
+		} else {
+			out.SeatsFull = counts.Taken >= int64(min(lobby.Capacity, s.callCapacity())-1)
+		}
+		return nil
+	}, options...); e != nil {
+		var api *apiError
+		if !errors.As(e, &api) || api.Status >= http.StatusInternalServerError {
+			refund()
 		}
 		return e
-	}, options...); e != nil {
-		return e
 	}
+	refund()
 	return respond(w, 200, out)
 }

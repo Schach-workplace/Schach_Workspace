@@ -13,7 +13,8 @@ import { MeetingAgenda, ScheduleMeetingDialog, useMeetingCalendar, viewerTimeZon
 import { useCompanyPeople } from '../communication/useCompanyPeople';
 import { matchesSearch, windowOf, type MeetingSide } from '../../../shared/communication/meetingList';
 import { dayLabel } from '../../../shared/dayNames';
-import { loadMeetingCalendar, type MeetingCalendar, type MeetingKind, type MeetingOccurrence } from '../../../shared/communication/meetings';
+import { readMeetingChats } from '../../../shared/communication/meetingPeople';
+import { loadMeetingCalendar, type MeetingRoom, type MeetingCalendar, type MeetingKind, type MeetingOccurrence } from '../../../shared/communication/meetings';
 
 export function MeetingsPage() {
   const { data: workspace, mode, companyId, session } = useWorkspace();
@@ -86,6 +87,14 @@ function MeetingList({ side, search, day, zone, again, onSearchClear }: {
   const { calendar, error, reload } = useMeetingCalendar(company, from, to, zone, true, userId);
   // Steps of 62 more days, only when the person asks for them
   const [more, setMore] = useState<MeetingCalendar[]>([]);
+  const [chats, setChats] = useState<MeetingRoom[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void readMeetingChats({ request: (path) => request(path, { signal: controller.signal }) }, company)
+      .then((rooms) => { if (!controller.signal.aborted) setChats(rooms); }, () => {});
+    return () => controller.abort();
+  }, [company]);
+  const reads = useRef(0);
   const [moreState, setMoreState] = useState<'' | 'loading' | 'failed'>('');
   const alive = useRef(true);
   useEffect(() => {
@@ -96,20 +105,26 @@ function MeetingList({ side, search, day, zone, again, onSearchClear }: {
     const days = windowOf(side, day, step);
     return loadMeetingCalendar(company, days.from, days.to, zone, (path) => request<unknown>(path));
   };
-  async function readMore(count: number) {
+  async function readMore(refreshing = false) {
+    const seq = ++reads.current;
+    const isCurrent = () => alive.current && reads.current === seq;
     setMoreState('loading');
     try {
-      const next = await Promise.all(Array.from({ length: count }, (_, i) => read(i + 1)));
-      if (!alive.current) return;
-      setMore(next);
-      setMoreState('');
+      if (refreshing) {
+        const next = await Promise.all(more.map((_, i) => read(i + 1)));
+        if (isCurrent()) setMore(next);
+      } else {
+        const next = await read(more.length + 1);
+        if (isCurrent()) setMore((previous) => [...previous, next]);
+      }
+      if (isCurrent()) setMoreState('');
     } catch {
-      if (alive.current) setMoreState('failed');
+      if (isCurrent()) setMoreState('failed');
     }
   }
   const refresh = () => {
     void reload();
-    if (more.length) void readMore(more.length);
+    if (more.length) void readMore(true);
   };
   useEffect(() => {
     if (again) refresh();
@@ -120,7 +135,7 @@ function MeetingList({ side, search, day, zone, again, onSearchClear }: {
   const last = windowOf(side, day, more.length);
   const names = (id: string) => directory.people.find((person) => person.id === id)?.name ?? personName(data, id);
   const all = [...(calendar?.occurrences ?? []), ...more.flatMap((one) => one.occurrences)];
-  const found = all.filter((o) => matchesSearch(o, search, { zone, now: Date.now(), me: userId, personName: names, chatOf: () => undefined }));
+  const found = all.filter((o) => matchesSearch(o, search, { zone, now: Date.now(), me: userId, personName: names, chatOf: (id) => chats.find((room) => room.id === id) }));
   const days = past ? `${dayLabel(last.from)} to ${dayLabel(to)}` : `${dayLabel(from)} to ${dayLabel(last.to)}`;
   return (
     <Card as="section" className="panel meetings-panel" aria-label={past ? 'Past meetings' : 'Coming up'}>
@@ -131,6 +146,9 @@ function MeetingList({ side, search, day, zone, again, onSearchClear }: {
         </Alert>
       )}
       {!calendar && !error && <p className="meeting-empty" role="status">Loading your meetings…</p>}
+      {calendar && (!calendar.complete || more.some((window) => !window.complete)) && (
+        <p className="meeting-load-message" role="status">Some meetings could not be loaded. Refresh to try again.</p>
+      )}
       {calendar && (
         <MeetingAgenda
           company={company}
@@ -158,7 +176,7 @@ function MeetingList({ side, search, day, zone, again, onSearchClear }: {
       {calendar && (
         <div className="meetings-more">
           {moreState === 'failed' && <p role="alert">More meetings could not be loaded.</p>}
-          <Button type="button" size="workspace" className="button button-secondary" disabled={moreState === 'loading'} onClick={() => void readMore(more.length + 1)}>
+          <Button type="button" size="workspace" className="button button-secondary" disabled={moreState === 'loading'} onClick={() => void readMore()}>
             {moreState === 'loading' ? 'Loading…' : past ? 'Show earlier meetings' : 'Show later meetings'}
           </Button>
         </div>

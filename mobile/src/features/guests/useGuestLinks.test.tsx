@@ -85,6 +85,21 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
+it("loads earlier link pages and keeps the current link available", async () => {
+  answers.links = { links: [link], nextHistoryCursor: "older" };
+  const usual = env.request.getMockImplementation()!;
+  env.request.mockImplementation(async (path: string, method?: string) =>
+    path.includes("historyCursor=older")
+      ? { links: [{ ...link, id: "l2", label: "Earlier supplier", state: "revoked" }], nextHistoryCursor: "" }
+      : usual(path, method));
+  await mount();
+  expect(latest.hasEarlierLinks).toBe(true);
+  await act(async () => { await latest.loadEarlierLinks(); });
+  expect(latest.links.map((row) => row.id)).toEqual(["l1", "l2"]);
+  expect(latest.hasEarlierLinks).toBe(false);
+  expect(latest.issued).toBeNull();
+});
+
 it("does not ask for links without the right to them", async () => {
   await mount(false);
   expect(latest.guests).toHaveLength(1);
@@ -153,14 +168,14 @@ it("forgets the address when somebody else stops the link, when it ends, and whe
   expect(latest.issued).toBeNull();
 });
 
-it("admits and removes with the version that was seen, one at a time", async () => {
+it("admits and removes with the version that was seen and a request deadline", async () => {
   await mount();
   const [guest] = latest.guests;
   await act(async () => void (await Promise.all([latest.admit(guest), latest.admit(guest)])));
   await act(async () => void (await latest.remove(guest)));
   expect(posts()).toEqual([
-    ["/companies/co/meetings/m1/guests/g1/admit", "POST", { expectedVersion: 1 }],
-    ["/companies/co/meetings/m1/guests/g1/remove", "POST", { expectedVersion: 1 }],
+    ["/companies/co/meetings/m1/guests/g1/admit", "POST", { expectedVersion: 1 }, expect.anything()],
+    ["/companies/co/meetings/m1/guests/g1/remove", "POST", { expectedVersion: 1 }, expect.anything()],
   ]);
 });
 

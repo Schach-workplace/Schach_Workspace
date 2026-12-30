@@ -130,6 +130,8 @@ type Options struct {
 	PublicBaseURL string
 	// Realtime configures the v2 gateway and its optional broker (T015).
 	Realtime RealtimeOptions
+	// MeetingSharedLimits uses the configured Redis primary for guest entry budgets.
+	MeetingSharedLimits bool
 	// ReplayCursorKey signs replay cursors (T016; at least 32 bytes, the same
 	// on every replica). Empty: derived from MFAEncryptionKey, else random
 	// per process.
@@ -236,7 +238,11 @@ type Server struct {
 	guestRedeems *attemptLimiter
 	// guestCalls limits link previews and repeated requests to enter, per kind
 	// and client address.
-	guestCalls *attemptLimiter
+	guestCalls          *attemptLimiter
+	guestPreviewRate    *attemptLimiter
+	guestEntryGate      *callJoinGate
+	guestEntryQueue     chan struct{}
+	guestEntryByAddress guestAddressQueue
 	// meetingReactions rate-limits and briefly buffers meeting reactions
 	// (T040; per replica, never stored).
 	meetingReactions *meetingReactionHub
@@ -465,6 +471,9 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	if db == nil {
 		return nil, errors.New("database is required")
 	}
+	if opts.MeetingSharedLimits && opts.Realtime.RedisAddr == "" {
+		return nil, errors.New("WORKSPACE_MEETING_SHARED_LIMITS requires CONNECT_REDIS_URL")
+	}
 	if e := validateCredentialOptions(&opts); e != nil {
 		return nil, e
 	}
@@ -536,6 +545,9 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	s.release, s.routePatterns = newReleaseMonitor(releaseThresholdConfig()), map[string]bool{}
 	s.guestRedeems = newAttemptLimiter(guestRedeemAddressLimit)
 	s.guestCalls = newAttemptLimiter(guestCallAddressLimit)
+	s.guestPreviewRate = newWindowLimiter(guestCallAddressLimit, time.Minute)
+	s.guestEntryGate = newCallJoinGate()
+	s.guestEntryQueue = make(chan struct{}, callCapacityMax+callTotalSlots)
 	s.meetingReactions = newMeetingReactionHub()
 	s.automation = newAutomationRuntime()
 	s.callJoins = newCallJoinGate()
@@ -598,11 +610,13 @@ func (s *Server) register(pattern string, fn endpoint, kind routeKind) {
 		caller := &requestCaller{}
 		r = r.WithContext(context.WithValue(context.WithValue(r.Context(), measurementKey{}, queries), requestCallerKey{}, caller))
 		expected := false
+		errorCode := ""
 		defer func() {
 			queries.mu.Lock()
 			count, duration, rows := queries.count, queries.duration, queries.rows
+			queueWait, queueDepth, guestTransaction, guestLocks := queries.guestQueueWait, queries.guestQueueDepth, queries.guestTransaction, queries.guestLockAcquisition
 			queries.mu.Unlock()
-			metric := RequestMetric{Endpoint: pattern, Status: measured.status, Bytes: measured.bytes, Duration: time.Since(begin), Queries: count, QueryDuration: duration, QueryRows: rows}
+			metric := RequestMetric{Endpoint: pattern, Status: measured.status, ErrorCode: errorCode, Bytes: measured.bytes, Duration: time.Since(begin), Queries: count, QueryDuration: duration, QueryRows: rows, GuestQueueWait: queueWait, GuestQueueDepth: queueDepth, GuestTransaction: guestTransaction, GuestLockAcquisition: guestLocks}
 			// The person left before the answer: not a server failure.
 			canceled := errors.Is(r.Context().Err(), context.Canceled)
 			if canceled && metric.Status == http.StatusInternalServerError {
@@ -614,7 +628,7 @@ func (s *Server) register(pattern string, fn endpoint, kind routeKind) {
 			if s.opts.MetricSink != nil {
 				s.opts.MetricSink(metric)
 			} else {
-				slog.Debug("endpoint metrics", "endpoint", metric.Endpoint, "status", metric.Status, "bytes", metric.Bytes, "duration_ms", float64(metric.Duration.Microseconds())/1000, "queries", metric.Queries, "query_rows", metric.QueryRows, "query_ms", float64(metric.QueryDuration.Microseconds())/1000)
+				slog.Debug("endpoint metrics", "endpoint", metric.Endpoint, "status", metric.Status, "error_code", metric.ErrorCode, "bytes", metric.Bytes, "duration_ms", float64(metric.Duration.Microseconds())/1000, "queries", metric.Queries, "query_rows", metric.QueryRows, "query_ms", float64(metric.QueryDuration.Microseconds())/1000, "guest_queue_ms", float64(metric.GuestQueueWait.Microseconds())/1000, "guest_queue_depth", metric.GuestQueueDepth, "guest_transaction_ms", float64(metric.GuestTransaction.Microseconds())/1000, "guest_lock_acquisition_ms", float64(metric.GuestLockAcquisition.Microseconds())/1000)
 			}
 		}()
 		w = measured
@@ -628,7 +642,10 @@ func (s *Server) register(pattern string, fn endpoint, kind routeKind) {
 		}
 		if err := fn(w, r); err != nil {
 			var answer *apiError
-			expected = errors.As(err, &answer) && releaseExpected[answer.Code]
+			if errors.As(err, &answer) {
+				errorCode = answer.Code
+				expected = releaseExpected[answer.Code]
+			}
 			if measured.status == 0 {
 				s.writeError(w, err)
 			} else {

@@ -61,7 +61,7 @@ it('lets the organizer admit, issue (shown once) and revoke', async () => {
   render(<MeetingGuestsPanel company="c1" meetingId="m1" occurrenceId="o1" canManage />);
   fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
   await waitFor(() =>
-    expect(request).toHaveBeenCalledWith('/companies/c1/meetings/m1/guests/g1/admit', { method: 'POST', body: { expectedVersion: 1 } }),
+    expect(request).toHaveBeenCalledWith('/companies/c1/meetings/m1/guests/g1/admit', expect.objectContaining({ method: 'POST', body: { expectedVersion: 1 } })),
   );
   fireEvent.change(screen.getByLabelText(/Uses/), { target: { value: '2' } });
   fireEvent.change(screen.getByLabelText(/Label/), { target: { value: 'Supplier' } });
@@ -73,6 +73,8 @@ it('lets the organizer admit, issue (shown once) and revoke', async () => {
     body: { occurrenceId: 'o1', maxUses: 2, label: 'Supplier' },
   });
   fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
+  expect(request).not.toHaveBeenCalledWith('/companies/c1/meetings/m1/guest-links/l1/revoke', expect.anything());
+  fireEvent.click(screen.getByRole('button', { name: 'Revoke link' }));
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('/companies/c1/meetings/m1/guest-links/l1/revoke', { method: 'POST', body: {} }),
   );
@@ -113,6 +115,27 @@ it('retires the issued link at its expiry even before the next poll', async () =
   expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
 });
 
+it('keeps current links visible and retries a failed history page', async () => {
+  let fail = true;
+  request.mockImplementation(async (path: string) => {
+    if (path.endsWith('historyCursor=old')) {
+      if (fail) throw new Error('History is temporarily unavailable.');
+      return { links: [{ ...link, id: 'l2', label: 'Earlier supplier', state: 'revoked' }], nextHistoryCursor: '' };
+    }
+    return { links: [link], nextHistoryCursor: 'old' };
+  });
+  render(<MeetingGuestsPanel company="c1" meetingId="m1" occurrenceId="o1" canManage linksOnly />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Load earlier links' }));
+  await screen.findByText('Earlier links could not be loaded. Try again.');
+  expect(screen.getByText('Supplier')).toBeTruthy();
+  fail = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Load earlier links' }));
+  await screen.findByText('Earlier supplier');
+  expect(screen.getAllByText('Supplier')).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: 'Load earlier links' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+});
+
 it('keeps newly issued links visible when unrelated history changes and can page earlier guests', async () => {
   request.mockImplementation(async (path: string, options?: { method?: string }) => {
     if (options?.method === 'POST') return { link, token: INVITE, url: `https://app.example/#/meet?invite=${INVITE}` };
@@ -132,11 +155,37 @@ it('keeps newly issued links visible when unrelated history changes and can page
 it('keeps the failure and tries again, and makes only one link', async () => {
   request.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ link, token: INVITE, url: `https://app.example/#/meet?invite=${INVITE}` });
   render(<StrictMode><NewGuestLink company="c1" meetingId="m1" occurrenceId="o1" title="Slab pour" /></StrictMode>);
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Create guest link' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
   await screen.findByLabelText('Guest link');
   expect(screen.queryByRole('alert')).toBeNull();
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy link' })));
   expect(request.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(2);
+});
+
+it('keeps newer admission results when an earlier poll returns last', async () => {
+  vi.useFakeTimers();
+  let finish!: (value: unknown) => void;
+  const oldPoll = new Promise((resolve) => { finish = resolve; });
+  const waiting = { guests: Array.from({ length: 15 }, (_, i) => ({ ...guests.guests[0], id: 'q' + i, displayName: 'Guest ' + i })) };
+  const saved = { ...waiting.guests[0], version: 2, state: 'admitted' };
+  let reads = 0;
+  request.mockImplementation((path, opts) => {
+    if (opts?.method === 'POST') return Promise.resolve({ guest: saved });
+    if (path.includes('/guest-links')) return Promise.resolve({ links: [] });
+    reads++;
+    if (reads === 2) return oldPoll;
+    return Promise.resolve(reads === 1 ? waiting : { guests: [saved, ...waiting.guests.slice(1)] });
+  });
+  await act(async () => { render(<MeetingGuestsPanel company="c1" meetingId="m1" occurrenceId="o1" canManage />); });
+  expect(screen.queryAllByRole('button', { name: 'Approve' })).toHaveLength(15);
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(reads).toBe(2);
+  await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]); });
+  expect(screen.queryAllByRole('button', { name: 'Approve' })).toHaveLength(14);
+  await act(async () => { finish(waiting); });
+  expect(screen.queryAllByRole('button', { name: 'Approve' })).toHaveLength(14);
 });
 
 it('refuses an out-of-range use count before asking the server', async () => {

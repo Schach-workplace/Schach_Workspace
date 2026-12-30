@@ -60,6 +60,16 @@ const aditi = { id: "aditi", name: "Aditi Rao" };
 const neha = { id: "neha", name: "Neha Kapoor" };
 const dev = { id: "dev", name: "Dev Kulkarni" };
 const posts = () => env.request.mock.calls.filter(([, method]) => method === "POST");
+
+it("reuses a matching group beyond the first conversation page", async () => {
+  env.request.mockImplementation(async (path: string) => {
+    if (path === CHATS) return { conversations: [rooms[0]], hasMore: true, cursor: "next" };
+    if (path === CHATS + "?cursor=next") return { conversations: [rooms[1]], hasMore: false };
+    return { members: members.tower };
+  });
+  await expect(chatForPeople("c", [aditi, neha])).resolves.toBe("tower");
+  expect(posts()).toHaveLength(0);
+});
 /** The server has these chats and makes "new". */
 const server = (list: object[]) =>
   env.request.mockImplementation(async (path: string, method?: string) => {

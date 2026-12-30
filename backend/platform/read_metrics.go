@@ -3,32 +3,72 @@ package platform
 import (
 	"bufio"
 	"context"
-	"gorm.io/gorm/logger"
+	"database/sql"
 	"net"
 	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 // RequestMetric contains route templates only. Never add URL, IDs, SQL, text or
 // error messages here: sinks may persist these low-cardinality measurements.
 type RequestMetric struct {
-	Endpoint      string
-	Status        int
-	Bytes         int64
-	Duration      time.Duration
-	QueryRows     int64
-	Queries       int
-	QueryDuration time.Duration
+	Endpoint             string
+	Status               int
+	ErrorCode            string
+	Bytes                int64
+	Duration             time.Duration
+	QueryRows            int64
+	Queries              int
+	QueryDuration        time.Duration
+	GuestQueueWait       time.Duration
+	GuestQueueDepth      int
+	GuestTransaction     time.Duration
+	GuestLockAcquisition time.Duration
 }
 type queryMeasurement struct {
-	mu       sync.Mutex
-	rows     int64
-	count    int
-	duration time.Duration
+	mu                   sync.Mutex
+	rows                 int64
+	count                int
+	duration             time.Duration
+	guestQueueWait       time.Duration
+	guestQueueDepth      int
+	guestTransaction     time.Duration
+	guestLockAcquisition time.Duration
 }
 type measurementKey struct{}
+
+func noteGuestQueue(ctx context.Context, wait time.Duration, depth int) {
+	if m, ok := ctx.Value(measurementKey{}).(*queryMeasurement); ok {
+		m.mu.Lock()
+		m.guestQueueWait = wait
+		m.guestQueueDepth = depth
+		m.mu.Unlock()
+	}
+}
+
+func noteGuestLockAcquisition(ctx context.Context, elapsed time.Duration) {
+	if m, ok := ctx.Value(measurementKey{}).(*queryMeasurement); ok {
+		m.mu.Lock()
+		m.guestLockAcquisition += elapsed
+		m.mu.Unlock()
+	}
+}
+
+func (s *Server) guestTransaction(ctx context.Context, fn func(*gorm.DB) error, options ...*sql.TxOptions) error {
+	start := time.Now()
+	err := s.db.WithContext(ctx).Transaction(fn, options...)
+	if m, ok := ctx.Value(measurementKey{}).(*queryMeasurement); ok {
+		m.mu.Lock()
+		m.guestTransaction += time.Since(start)
+		m.mu.Unlock()
+	}
+	return err
+}
 
 // statusClientClosedRequest is recorded (never sent) for a request whose
 // client went away before the answer.

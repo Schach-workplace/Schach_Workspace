@@ -74,7 +74,10 @@ export function useMeetingList(side: MeetingSide, now: Date) {
           },
           (error) => {
             // The loaded rows stay, but not after a refusal
-            if (current() && isRefused(error)) setMore([]);
+            if (current()) {
+              if (isRefused(error)) setMore([]);
+              else setMoreState("failed");
+            }
           },
         )
       : undefined;

@@ -53,12 +53,33 @@ func (l *attemptLimiter) current(key string, now time.Time) loginAttempt {
 // requests cannot all pass a check-then-record race. It reports false when
 // the budget is exhausted.
 func (l *attemptLimiter) take(key string) bool {
+	_, ok := l.takeWindow(key)
+	return ok
+}
+
+// reserve returns a release function that refunds this window at most once.
+func (l *attemptLimiter) reserve(key string) (func(), bool) {
+	window, ok := l.takeWindow(key)
+	if !ok {
+		return nil, false
+	}
+	return sync.OnceFunc(func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if entry := l.entries[key]; entry.Until.Equal(window) && entry.Count > 0 {
+			entry.Count--
+			l.entries[key] = entry
+		}
+	}), true
+}
+
+func (l *attemptLimiter) takeWindow(key string) (time.Time, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
 	a := l.current(key, now)
 	if a.Count >= l.limit {
-		return false
+		return time.Time{}, false
 	}
 	a.Count++
 	l.entries[key] = a
@@ -69,7 +90,7 @@ func (l *attemptLimiter) take(key string) bool {
 			}
 		}
 	}
-	return true
+	return a.Until, true
 }
 
 // blocked reports whether the budget is exhausted without consuming it.
@@ -108,7 +129,12 @@ func (s *Server) clientAddress(r *http.Request) string {
 		host = r.RemoteAddr
 	}
 	peer, err := netip.ParseAddr(host)
-	if err != nil || !s.trustedProxy(peer) {
+	if err != nil {
+		return host
+	}
+	peer = peer.Unmap().WithZone("")
+	host = peer.String()
+	if !s.trustedProxy(peer) {
 		return host
 	}
 	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
@@ -121,7 +147,7 @@ func (s *Server) clientAddress(r *http.Request) string {
 		if err != nil {
 			return host
 		}
-		addr = addr.Unmap()
+		addr = addr.Unmap().WithZone("")
 		if !s.trustedProxy(addr) {
 			return addr.String()
 		}

@@ -29,6 +29,7 @@ export interface LobbySettings {
   seatsTaken: number;
   version: number;
   canManage: boolean;
+  canShareGuestLinks?: boolean;
 }
 
 export interface LobbyEntry {
@@ -207,6 +208,7 @@ export function parseMeetingLobby(raw: unknown): MeetingLobby | null {
       seatsTaken: int(l.seatsTaken),
       version: int(l.version),
       canManage: l.canManage === true,
+      canShareGuestLinks: typeof l.canShareGuestLinks === 'boolean' ? l.canShareGuestLinks : undefined,
     },
     you,
     entries: (Array.isArray(v.entries) ? v.entries : []).map(parseLobbyEntry).filter((e): e is LobbyEntry => e !== null),

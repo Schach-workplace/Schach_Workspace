@@ -721,15 +721,16 @@ func meetingLobbyNoticeCurrent(tx *gorm.DB, companyID, eventID, userID string) (
 // --- Views ---------------------------------------------------------------------
 
 type lobbySettingsView struct {
-	OccurrenceID string     `json:"occurrenceId"`
-	Locked       bool       `json:"locked"`
-	LockedAt     *time.Time `json:"lockedAt,omitempty"`
-	LobbyMode    string     `json:"lobbyMode"`
-	Capacity     int        `json:"capacity"`
-	MaxCapacity  int        `json:"maxCapacity"`
-	SeatsTaken   int64      `json:"seatsTaken"`
-	Version      int64      `json:"version"`
-	CanManage    bool       `json:"canManage"`
+	OccurrenceID       string     `json:"occurrenceId"`
+	Locked             bool       `json:"locked"`
+	LockedAt           *time.Time `json:"lockedAt,omitempty"`
+	LobbyMode          string     `json:"lobbyMode"`
+	Capacity           int        `json:"capacity"`
+	MaxCapacity        int        `json:"maxCapacity"`
+	SeatsTaken         int64      `json:"seatsTaken"`
+	Version            int64      `json:"version"`
+	CanManage          bool       `json:"canManage"`
+	CanShareGuestLinks bool       `json:"canShareGuestLinks"`
 }
 
 type lobbyEntryView struct {
@@ -788,11 +789,12 @@ func loadMeetingLobbyView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o
 	if e != nil {
 		return v, e
 	}
-	host, e := isMeetingHost(tx, a, m, o)
+	role, e := meetingRoleInOccurrence(tx, a, m, o)
 	if e != nil {
 		return v, e
 	}
-	v.Lobby = lobbySettingsView{OccurrenceID: o.ID, Locked: l.Locked, LockedAt: l.LockedAt, LobbyMode: l.LobbyMode, Capacity: min(l.Capacity, callSeats), MaxCapacity: callSeats, SeatsTaken: taken, Version: l.Version, CanManage: host}
+	host := moderatorRole(role)
+	v.Lobby = lobbySettingsView{OccurrenceID: o.ID, Locked: l.Locked, LockedAt: l.LockedAt, LobbyMode: l.LobbyMode, Capacity: min(l.Capacity, callSeats), MaxCapacity: callSeats, SeatsTaken: taken, Version: l.Version, CanManage: host, CanShareGuestLinks: role == meetingRoleHost && a.can(roomCall) && !a.previewOnly()}
 	v.You.CanRequest = a.can(roomCall) && !a.previewOnly()
 	// The waiting and admitted queue is complete; old withdrawals and removals
 	// must never take the place of someone the host needs to act on.
@@ -841,7 +843,7 @@ func loadMeetingLobbyView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o
 		return v, e
 	}
 	if m.State != meetingScheduled || !occurrenceActive(o, control.EndedAt, now) {
-		v.Lobby.CanManage, v.You.CanRequest = false, false
+		v.Lobby.CanManage, v.Lobby.CanShareGuestLinks, v.You.CanRequest = false, false, false
 		v.PollAfterMs = 0
 		if m.State != meetingScheduled || o.State != meetingScheduled {
 			v.You.EndReason = "cancelled"

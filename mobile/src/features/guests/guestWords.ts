@@ -11,7 +11,7 @@ export const linkStateWords: Record<GuestLinkState, string> = {
 
 export function guestStateWords({ state, endReason }: Pick<MeetingGuest, "state" | "endReason">): string {
   if (state === "waiting") return "Waiting to join";
-  if (state === "admitted") return "In the meeting";
+  if (state === "admitted") return "Approved";
   if (state === "left") return "Left";
   if (state === "ended") return "Access ended";
   return endReason === "denied" ? "Not let in" : endReason === "link_revoked" ? "Link stopped" : "Removed";

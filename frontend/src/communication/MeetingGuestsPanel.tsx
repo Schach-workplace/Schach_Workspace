@@ -24,8 +24,10 @@ import {
   guestLinkShareable,
   guestLinkStateLabel,
   guestStateLabel,
-  parseGuestLinks,
+  mergeGuestLinkPages,
+  parseGuestLinkPage,
   parseIssuedGuestLink,
+  parseMeetingGuest,
   parseGuestHistoryPage,
   mergeMeetingGuestPages,
   type GuestLink,
@@ -33,6 +35,7 @@ import {
   type MeetingGuest,
 } from '../../../shared/communication/meetingGuests';
 import './MeetingAccess.css';
+import { useMeetingDecisions } from './useMeetingDecisions';
 
 const LOBBY_REFRESH_MS = 5000;
 
@@ -71,34 +74,69 @@ function MeetingGuestsPanelContent({
   const [olderCursor, setOlderCursor] = useState<string | null>(null);
   const guests = mergeMeetingGuestPages(guestPage.guests, olderGuests);
   const nextHistoryCursor = olderCursor ?? guestPage.nextHistoryCursor;
-  const [links, setLinks] = useState<GuestLink[]>([]);
+  const [linkPage, setLinkPage] = useState({ links: [] as GuestLink[], nextLinkCursor: '' });
+  const [olderLinks, setOlderLinks] = useState<GuestLink[]>([]);
+  const [olderLinkCursor, setOlderLinkCursor] = useState<string | null>(null);
+  const { links } = linkPage;
+  const visibleLinks = mergeGuestLinkPages(links, olderLinks);
+  const nextLinkCursor = olderLinkCursor ?? linkPage.nextLinkCursor;
   const [issued, setIssued] = useState<IssuedGuestLink | null>(null);
   const issuedDetails = issued && (links.find((link) => link.id === issued.link.id) ?? issued.link);
   const [uses, setUses] = useState(DEFAULT_GUEST_LINK_USES);
   const [expiry, setExpiry] = useState<number | null>(null);
   const [label, setLabel] = useState('');
   const [busy, setBusy] = useState('');
+  const decisions = useMeetingDecisions(company, meetingId, occurrenceId);
+  const rowErrors = decisions.errors;
+  const [revokeTarget, setRevokeTarget] = useState<GuestLink | null>(null);
+  const [readNotice, setReadNotice] = useState('');
+  const readFailed = !!readNotice;
+  const active = useRef(false);
+  const reads = useRef(0);
+  const reading = useRef(false);
   const [notice, setNotice] = useState('');
   const issuedBox = useRef<HTMLDivElement>(null);
   const fieldId = useId();
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
+    if (!active.current || (reading.current && !force)) return;
+    const read = ++reads.current;
+    reading.current = true;
     try {
-      if (!linksOnly) setGuestPage(
-        parseGuestHistoryPage(await request(guestLinkPaths.guests(company, meetingId, occurrenceId))),
-      );
-      if (canManage)
-        setLinks(
-          parseGuestLinks(await request(guestLinkPaths.links(company, meetingId, occurrenceId))),
-        );
+      const [guests, links] = await Promise.all([
+        linksOnly ? null : request(guestLinkPaths.guests(company, meetingId, occurrenceId), { signal: AbortSignal.timeout(15_000) }),
+        canManage ? request(guestLinkPaths.links(company, meetingId, occurrenceId), { signal: AbortSignal.timeout(15_000) }) : null,
+      ]);
+      if (read !== reads.current) return;
+      if (guests) setGuestPage(parseGuestHistoryPage(guests));
+      if (links) setLinkPage(parseGuestLinkPage(links));
+      setReadNotice('');
     } catch (e) {
-      setNotice(errorText(e, 'Guests could not be loaded. Retry.'));
+      if (read !== reads.current) return;
+      if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
+        setGuestPage({ guests: [], nextHistoryCursor: '' });
+        setOlderGuests([]);
+        setOlderCursor(null);
+        setLinkPage({ links: [], nextLinkCursor: '' });
+        setOlderLinks([]);
+        setOlderLinkCursor(null);
+        setIssued(null);
+      }
+      setReadNotice(errorText(e, 'Guests could not be loaded. Retry.'));
+    } finally {
+      if (read === reads.current) reading.current = false;
     }
   }, [company, meetingId, occurrenceId, canManage, linksOnly]);
   useEffect(() => {
+    active.current = true;
     void load();
     const timer = window.setInterval(() => void load(), LOBBY_REFRESH_MS);
-    return () => window.clearInterval(timer);
+    return () => {
+      active.current = false;
+      reads.current++;
+      reading.current = false;
+      window.clearInterval(timer);
+    };
   }, [load]);
 
   useEffect(() => {
@@ -120,17 +158,40 @@ function MeetingGuestsPanelContent({
     return () => window.clearTimeout(timer);
   }, [issued, links]);
 
-  async function act(key: string, run: () => Promise<unknown>) {
+  async function act(key: string, run: () => Promise<unknown>, fallback = 'The change could not be saved. Retry.') {
     setBusy(key);
     setNotice('');
     try {
       await run();
     } catch (e) {
-      setNotice(errorText(e, 'The change could not be saved. Retry.'));
+      setNotice(errorText(e, fallback));
     } finally {
       setBusy('');
-      void load();
+      void load(true);
     }
+  }
+
+  async function decide(guest: MeetingGuest, action: 'admit' | 'remove') {
+    await decisions.run(guest.id, async () => {
+      try {
+        const path = action === 'admit' ? guestLinkPaths.admit : guestLinkPaths.remove;
+        const out = await request<{ guest?: unknown }>(path(company, meetingId, guest.id), {
+          method: 'POST',
+          body: { expectedVersion: guest.version },
+          signal: AbortSignal.timeout(15_000),
+        });
+        const saved = parseMeetingGuest(out?.guest);
+        if (saved) {
+          // A request started before this write cannot reintroduce the old version.
+          reads.current++;
+          setGuestPage((page) => ({ ...page, guests: page.guests.map((row) => row.id === saved.id && row.version < saved.version ? saved : row) }));
+        }
+      } catch (e) {
+        throw new Error(errorText(e, 'The decision could not be confirmed. Check the guest and try again.'));
+      } finally {
+        await load(true);
+      }
+    });
   }
 
   async function issue() {
@@ -161,9 +222,24 @@ function MeetingGuestsPanelContent({
     });
   }
 
+  async function moreLinks() {
+    if (!nextLinkCursor || readFailed) return;
+    await act('linkHistory', async () => {
+      const page = parseGuestLinkPage(await request(guestLinkPaths.links(company, meetingId, occurrenceId, nextLinkCursor), { signal: AbortSignal.timeout(15_000) }));
+      setOlderLinks((previous) => mergeGuestLinkPages(previous, page.links));
+      setOlderLinkCursor(page.nextLinkCursor);
+    }, 'Earlier links could not be loaded. Try again.');
+  }
+
   const live = guests.filter((g) => g.state === 'waiting' || g.state === 'admitted');
   return (
     <div className="meeting-guests">
+      {Object.keys(rowErrors).length > 0 && <p role="status">Some decisions need attention. Refresh the guest list to check the latest status.</p>}
+      {readNotice && (
+        <Alert variant="destructive"><AlertDescription>{readNotice}</AlertDescription>
+          <Button variant="outline" onClick={() => void load(true)}>Refresh guests</Button>
+        </Alert>
+      )}
       {notice && (
         <Alert variant="destructive">
           <AlertDescription>{notice}</AlertDescription>
@@ -171,6 +247,7 @@ function MeetingGuestsPanelContent({
       )}
       {!linksOnly && <section className="meeting-access-section" aria-labelledby={fieldId + '-lobby'}>
         <h3 id={fieldId + '-lobby'}>Guest lobby</h3>
+        <p role="status">{live.filter((guest) => guest.state === 'waiting').length} waiting</p>
         {guests.length === 0 ? (
           <p className="meeting-access-empty">No guests have requested to join yet.</p>
         ) : (
@@ -186,37 +263,24 @@ function MeetingGuestsPanelContent({
                     <strong>{g.displayName}</strong>
                     <Badge variant="secondary">Guest</Badge>
                   </div>
-                  <small>{guestStateLabel(g)}</small>
+                  <small>{[guestStateLabel(g), g.company, g.requestedAt && new Date(g.requestedAt).toLocaleTimeString()].filter(Boolean).join(' · ')}</small>
+                  {rowErrors[g.id] && <small role="alert">{rowErrors[g.id]}</small>}
                 </div>
                 {canManage && (g.state === 'waiting' || g.state === 'admitted') && (
                   <span className="meeting-guests-actions">
                     {g.state === 'waiting' && (
                       <Button
                         variant="default"
-                        disabled={!!busy}
-                        onClick={() =>
-                          void act('admit' + g.id, () =>
-                            request(guestLinkPaths.admit(company, meetingId, g.id), {
-                              method: 'POST',
-                              body: { expectedVersion: g.version },
-                            }),
-                          )
-                        }
+                        disabled={readFailed || decisions.pending.has(g.id)}
+                        onClick={() => void decide(g, 'admit')}
                       >
                         Approve
                       </Button>
                     )}
                     <Button
                       variant="outline"
-                      disabled={!!busy}
-                      onClick={() =>
-                        void act('remove' + g.id, () =>
-                          request(guestLinkPaths.remove(company, meetingId, g.id), {
-                            method: 'POST',
-                            body: { expectedVersion: g.version },
-                          }),
-                        )
-                      }
+                      disabled={readFailed || decisions.pending.has(g.id)}
+                      onClick={() => void decide(g, 'remove')}
                     >
                       {g.state === 'waiting' ? 'Reject' : 'Remove'}
                     </Button>
@@ -296,12 +360,24 @@ function MeetingGuestsPanelContent({
               Create guest link
             </Button>
           </FieldGroup>
-          {issued && issuedDetails && guestLinkShareable(issued.link, links) && (
+          {issued && !readFailed && issuedDetails && guestLinkShareable(issued.link, links) && (
             <GuestLinkBox key={issued.link.id} issued={issued} details={issuedDetails} boxRef={issuedBox} />
           )}
-          {links.length > 0 && (
+          {revokeTarget && (
+            <div className="meeting-access-section" role="group" aria-label="Confirm link revocation">
+              <p>Revoking this link removes guests who are waiting or already approved through it.</p>
+              <Button variant="outline" onClick={() => setRevokeTarget(null)} disabled={!!busy}>Keep link</Button>
+              <Button variant="destructive" disabled={!!busy} onClick={() => void act('revoke' + revokeTarget.id, async () => {
+                await request(guestLinkPaths.revoke(company, meetingId, revokeTarget.id), { method: 'POST', body: {} });
+                setOlderLinks((previous) => previous.map((link) => link.id === revokeTarget.id ? { ...link, state: 'revoked' } : link));
+                if (issued?.link.id === revokeTarget.id) setIssued(null);
+                setRevokeTarget(null);
+              })}>Revoke link</Button>
+            </div>
+          )}
+          {!readFailed && visibleLinks.length > 0 && (
             <ul aria-label="Guest links">
-              {links.map((l) => (
+              {visibleLinks.map((l) => (
                 <li
                   className="meeting-access-row"
                   key={l.id}
@@ -318,15 +394,7 @@ function MeetingGuestsPanelContent({
                     <Button
                       variant="outline"
                       disabled={!!busy}
-                      onClick={() =>
-                        void act('revoke' + l.id, async () => {
-                          await request(guestLinkPaths.revoke(company, meetingId, l.id), {
-                            method: 'POST',
-                            body: {},
-                          });
-                          if (issued?.link.id === l.id) setIssued(null);
-                        })
-                      }
+                      onClick={() => setRevokeTarget(l)}
                     >
                       Revoke
                     </Button>
@@ -334,6 +402,11 @@ function MeetingGuestsPanelContent({
                 </li>
               ))}
             </ul>
+          )}
+          {nextLinkCursor && !readFailed && (
+            <Button variant="outline" disabled={!!busy} onClick={() => void moreLinks()}>
+              {busy === 'linkHistory' ? 'Loading links…' : 'Load earlier links'}
+            </Button>
           )}
         </section>
       )}

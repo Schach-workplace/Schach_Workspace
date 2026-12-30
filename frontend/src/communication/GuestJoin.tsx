@@ -115,6 +115,7 @@ export function GuestJoin({ guest }: { guest: GuestSessionState }) {
           </Button>
         </div>
         {deviceProblem && <p role="alert" className="guest-alert">{deviceProblem}</p>}
+        {preview?.seatsFull && <p role="status">All seats are taken. You can ask to join and wait for a seat to open.</p>}
         <p className="guest-join-note">
           <ShieldCheck aria-hidden="true" />
           <span>The host sees your name and lets you in. You do not need an account or an app.</span>

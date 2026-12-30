@@ -22,6 +22,7 @@ import {
   type MeetingForm,
   type MeetingRoom,
 } from "../../../../shared/communication/meetings";
+import { readMeetingChats } from "../../../../shared/communication/meetingPeople";
 import { client } from "../../client";
 import { isRefused } from "../shell/accessRule";
 import { useUnsavedForm } from "../shell/unsavedForm";
@@ -66,10 +67,8 @@ export function useMeetingForm({ company, userId, people, zone, date, start, onS
   const roster = useRoomMembers(company, form.conversationId, userId);
   useEffect(() => {
     let current = true;
-    void client
-      .request<{ conversations?: MeetingRoom[] }>(`/companies/${encodeURIComponent(company)}/conversations`)
-      .then(({ conversations }) => {
-        if (!Array.isArray(conversations)) throw new Error("Invalid conversation list.");
+    void readMeetingChats({ request: (path) => client.request(path) }, company)
+      .then((conversations) => {
         const rooms = conversations.filter((r) => r && typeof r.id === "string" && r.id);
         if (current) setAnswer({ company, rooms });
       })

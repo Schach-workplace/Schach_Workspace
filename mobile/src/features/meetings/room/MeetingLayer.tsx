@@ -165,7 +165,7 @@ export function MeetingLayer({
     onSheet("person");
   };
   const selected = wantedSheet === "person" ? rows.find(({ key }) => key === who.key) : undefined;
-  const canShare = !!lobby.lobby?.lobby.canManage;
+  const canShare = lobby.lobby?.lobby.canShareGuestLinks ?? (lobby.host && me?.role === "host");
   const canInvite = !!about.meeting?.canManage && !room.reconnecting;
   // The person went away, or somebody else presents no more: there is nothing to ask any more
   const gone =
@@ -451,7 +451,7 @@ export function MeetingLayer({
         capacity={lobby.lobby?.lobby.capacity}
         canInvite={canInvite}
         canShare={canShare}
-        mayShare={lobby.host}
+        mayShare={lobby.host && canShare}
         canAskToPresent={askable.length > 0}
         onSwitchCamera={own.media.canSwitchCamera ? () => void own.media.switchCamera() : undefined}
         recordingAsks={recordingAsks}
