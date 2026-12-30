@@ -91,6 +91,8 @@ export function TaskTable({
   compact = false,
   showAssignment = false,
   groupByAssignmentDate = false,
+  paginationKey,
+  pageSize,
 }: {
   tasks: Pick<
     Task,
@@ -113,6 +115,8 @@ export function TaskTable({
   compact?: boolean;
   showAssignment?: boolean;
   groupByAssignmentDate?: boolean;
+  paginationKey?: string;
+  pageSize?: number | false;
 }) {
   const date = today(data.company.timezone);
   const groups = groupByAssignmentDate
@@ -127,6 +131,8 @@ export function TaskTable({
   ) : (
     <div className="table-scroll">
       <Table
+        paginationKey={paginationKey}
+        pageSize={pageSize}
         className={cx(
           'task-table',
           compact && 'compact-table',
@@ -149,8 +155,9 @@ export function TaskTable({
           </TableRow>
         </TableHeader>
         {groups.map(([groupDate, rows]) => (
-          <TableBody key={groupDate}>
-            {groupByAssignmentDate && (
+          <TableBody
+            key={groupDate}
+            heading={groupByAssignmentDate && (
               <TableRow className="task-assignment-group">
                 <TableHead
                   scope="rowgroup"
@@ -160,6 +167,7 @@ export function TaskTable({
                 </TableHead>
               </TableRow>
             )}
+          >
             {rows.map((t) => (
               <TableRow key={t.id}>
                 <TableCell className="task-name-cell">
@@ -548,6 +556,7 @@ export default function TasksPage({
             onTask={onTask}
             showAssignment={mine}
             groupByAssignmentDate={mine && groupByAssignmentDate}
+            paginationKey={JSON.stringify([scope, filters, sort, mine && groupByAssignmentDate])}
           />
         </Card>
       ) : (

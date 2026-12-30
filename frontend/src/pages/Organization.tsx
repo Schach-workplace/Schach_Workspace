@@ -363,7 +363,12 @@ export default function Organization({
           </div>
           <Card as="section" className="panel">
             <div className="table-scroll">
-              <Table className="data-table people-table">
+              <Table
+                className="data-table people-table"
+                paginationKey={JSON.stringify([
+                  data.company.id, data.readBasis, search, department, active,
+                ])}
+              >
                 <TableHeader>
                   <TableRow>
                     <TableHead>Person</TableHead>

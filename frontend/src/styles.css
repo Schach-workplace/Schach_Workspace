@@ -2240,6 +2240,14 @@ small,
   font-weight: 600;
   white-space: normal;
 }
+table tbody.table-page-trigger > tr,
+table tbody.table-page-trigger > tr > td,
+.task-table .table-page-trigger > tr > td:not(.task-name-cell) {
+  height: 1px;
+  min-height: 1px;
+  padding: 0 !important;
+  border: 0;
+}
 .table-progress {
   display: flex;
   align-items: center;

@@ -42,6 +42,7 @@ import { useWorkspace } from '../store';
 import type { Goal } from '../types';
 import { buildTaskReport, reportDeadlineMet } from '../data/reports';
 import { useTaskReport } from '../data/useTaskReport';
+import { useScrollPagination } from '../data/scrollPagination';
 import { reportQuestionScope, useReportQuestionCapabilities } from '../data/reportQuestions';
 import { exportTasksCSV } from '../data/imports';
 import EntityForm from '../components/EntityForm';
@@ -113,6 +114,11 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
   const [project, setProject] = useState('');
   const filters = { from, to, departmentId: department, ownerId: owner, projectId: project };
   const input = useTaskReport(data, mode, filters, tab);
+  const reportEnd = useScrollPagination<HTMLButtonElement>(
+    !!input.hasMore && !input.loadingMore && !input.error,
+    `${input.snapshot}:${tab}:${input.tasks.length}`,
+    input.loadMore,
+  );
   const report = buildTaskReport(
     input.tasks,
     filters,
@@ -503,16 +509,23 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
           ))}
         </div>
         {input.rowsLoading && <p role="status">Loading report rows…</p>}
-        <TaskTable tasks={tableTasks} data={data} onTask={onTask} compact />
+        <TaskTable
+          tasks={tableTasks}
+          data={data}
+          onTask={onTask}
+          compact
+          pageSize={mode === 'api' ? false : undefined}
+        />
         {input.hasMore && (
           <Button
+            ref={reportEnd}
             variant="secondary"
             size="workspace"
             className="button button-secondary"
             disabled={input.loadingMore}
             onClick={input.loadMore}
           >
-            Load more report rows
+            {input.loadingMore ? 'Loading more report rows…' : 'Load more report rows'}
           </Button>
         )}
       </Card>

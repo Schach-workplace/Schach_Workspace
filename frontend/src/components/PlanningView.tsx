@@ -655,7 +655,7 @@ function CapacityMatrix({
         <p className="planning-empty">No weeks in the selected range.</p>
       ) : (
         <div ref={scroll} className="table-scroll planning-matrix-scroll">
-          <Table className="planning-matrix">
+          <Table className="planning-matrix" pageSize={false}>
             <TableHeader>
               <TableRow>
                 <TableHead scope="col" className="planning-person-col">

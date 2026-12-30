@@ -86,7 +86,8 @@ export function useTaskReport(
       if (pageParam) query.set('cursor', pageParam);
       return request<ReportPage>(`${base}/rows?${query}`, { signal });
     },
-    getNextPageParam: (last) => (last.hasMore ? last.cursor : undefined),
+    getNextPageParam: (last, _pages, _cursor, cursors) =>
+      last.hasMore && last.cursor && !cursors.includes(last.cursor) ? last.cursor : undefined,
   });
   const error = summary.error ?? pages.error;
   useEffect(() => {
@@ -115,7 +116,7 @@ export function useTaskReport(
     denied: error instanceof ApiError && [401, 403, 404, 409].includes(error.status),
     hasMore: mode === 'api' && available && pages.hasNextPage,
     loadingMore: pages.isFetchingNextPage,
-    loadMore: () => void pages.fetchNextPage(),
+    loadMore: () => void pages.fetchNextPage({ cancelRefetch: false }),
     retry: () => void summary.refetch(),
     exportCSV: async () => {
       const query = new URLSearchParams(params);

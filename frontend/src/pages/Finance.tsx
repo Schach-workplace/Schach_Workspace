@@ -21,7 +21,6 @@ import {
   ArrowUpRight,
   Building2,
   CalendarDays,
-  ChevronLeft,
   ChevronRight,
   CircleAlert,
   CircleHelp,
@@ -116,7 +115,6 @@ export function FinancePage({
   const [search, setSearch] = useState('');
   const [projectId, setProjectId] = useState('');
   const [creatorId, setCreatorId] = useState('');
-  const [page, setPage] = useState(0);
   const [selectedId, setSelectedId] = useState(initialExpenseId);
   const [editingExpense, setEditingExpense] = useState<Expense | 'new' | null>(null);
   const [editingBudget, setEditingBudget] = useState<Budget | 'new' | null>(null);
@@ -155,9 +153,6 @@ export function FinancePage({
       setSelectedId(initialExpenseId);
     else store.notify('This expense is no longer available in your current finance scope.');
   }, [initialExpenseId, data.company.id, data.expenses]);
-  useEffect(() => {
-    setPage(0);
-  }, [year, departmentId, categoryId, status, search, projectId, creatorId, headPersonal]);
 
   const manager = financeManager(data);
   const canManageDepartments = ['founder', 'ceo', 'admin'].includes(data.me.role);
@@ -225,9 +220,6 @@ export function FinancePage({
       (a, b) =>
         b.expenseDate.localeCompare(a.expenseDate) || b.createdAt.localeCompare(a.createdAt),
     );
-  const pageCount = Math.max(1, Math.ceil(filtered.length / 25));
-  const activePage = Math.min(page, pageCount - 1);
-  const displayed = filtered.slice(activePage * 25, activePage * 25 + 25);
   const selected = data.expenses.find((expense) => expense.id === selectedId);
   const history = data.financeEvents
     .filter(
@@ -977,10 +969,18 @@ export function FinancePage({
             </Button>
           )}
         </div>
-        {displayed.length ? (
+        {filtered.length ? (
           <>
             <div className="table-scroll finance-ledger-scroll">
-              <Table className="finance-ledger-table" aria-label="Expenses">
+              <Table
+                className="finance-ledger-table"
+                aria-label="Expenses"
+                pageSize={25}
+                paginationKey={JSON.stringify([
+                  data.company.id, data.readBasis, year, departmentId, categoryId, status,
+                  search, projectId, creatorId, headPersonal,
+                ])}
+              >
                 <TableHeader>
                   <TableRow>
                     <TableHead>Expense</TableHead>
@@ -995,7 +995,7 @@ export function FinancePage({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {displayed.map((expense) => {
+                  {filtered.map((expense) => {
                     const category = data.expenseCategories.find(
                       (entry) => entry.id === expense.categoryId,
                     );
@@ -1062,30 +1062,8 @@ export function FinancePage({
             </div>
             <div className="finance-ledger-footer">
               <span>
-                {activePage * 25 + 1}–{Math.min((activePage + 1) * 25, filtered.length)} of{' '}
                 {filtered.length} expenses{ledgerFiltered ? ' matching filters' : ''}
               </span>
-              <div>
-                <Button
-                  className="icon-button bordered"
-                  aria-label="Previous expense page"
-                  disabled={activePage === 0}
-                  onClick={() => setPage(activePage - 1)}
-                >
-                  <ChevronLeft size={16} />
-                </Button>
-                <span>
-                  Page {activePage + 1} of {pageCount}
-                </span>
-                <Button
-                  className="icon-button bordered"
-                  aria-label="Next expense page"
-                  disabled={activePage >= pageCount - 1}
-                  onClick={() => setPage(activePage + 1)}
-                >
-                  <ChevronRight size={16} />
-                </Button>
-              </div>
             </div>
           </>
         ) : (

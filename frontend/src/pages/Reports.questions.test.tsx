@@ -103,6 +103,24 @@ it('blocks an unrecognized department until the user confirms a scope', async ()
   ).toHaveLength(0);
 });
 
+it('appends the next report question page without dropping the previous rows', async () => {
+  state.request.mockImplementation(async (path: string, options?: { body?: { filters?: { cursor?: string } } }) => {
+    if (path.endsWith('/capabilities')) return capabilities;
+    if (path.endsWith('/reports/questions')) return options?.body?.filters?.cursor === 'page-two'
+      ? { ...result, tasks: [{ ...task, id: 'two', code: 'QA-54', title: 'Review material receipts' }] }
+      : { ...result, pagination: { hasMore: true, nextCursor: 'page-two' } };
+    return { tasks: [] };
+  });
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Ask about tasks' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Run report' }));
+  await screen.findByText(task.title);
+  fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+  await screen.findByText('Review material receipts');
+  expect(screen.getByText(task.title)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull();
+});
+
 it('exports only selected task fields with formula-like text escaped', () => {
   const row = {
     ...task,

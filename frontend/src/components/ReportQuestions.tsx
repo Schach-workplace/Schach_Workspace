@@ -15,6 +15,8 @@ import { Card } from '@/components/ui/card';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { metricValue } from '../../../shared/reports/types';
 import type { WorkspaceData } from '../types';
+import { ApiError } from '../data/api';
+import { useScrollPagination } from '../data/scrollPagination';
 import {
   interpretReportQuestion,
   questionIntent,
@@ -66,13 +68,15 @@ function visibleDate(instant: string, zone: string) {
 function TaskReportTable({
   rows,
   onSource,
+  serverPaged,
 }: {
   rows: ReportQuestionTask[];
   onSource: (id: string) => void;
+  serverPaged: boolean;
 }) {
   return (
     <div className="table-scroll">
-      <Table className="data-table" aria-label="Report tasks">
+      <Table className="data-table" aria-label="Report tasks" pageSize={serverPaged ? false : undefined}>
         <TableHeader>
           <TableRow>
             <TableHead scope="col">Task</TableHead>
@@ -352,7 +356,11 @@ export default function ReportQuestions({
   const monday = addDays(currentDay, -((new Date(`${currentDay}T12:00:00Z`).getUTCDay() + 6) % 7));
   const [from, setFrom] = useState(monday);
   const [to, setTo] = useState(currentDay);
-  const [view, setView] = useState<{ query: ReportQuestion; result: ReportQuestionResult }>();
+  const [view, setView] = useState<{
+    query: ReportQuestion;
+    result: ReportQuestionResult;
+    loadedTasks?: ReportQuestionTask[];
+  }>();
   const [source, setSource] = useState<{
     result?: ReportQuestionResult;
     error?: string;
@@ -364,6 +372,11 @@ export default function ReportQuestions({
   const job = useRef<AbortController | undefined>(undefined);
   const sourceJob = useRef<AbortController | undefined>(undefined);
   const routeJob = useRef<AbortController | undefined>(undefined);
+  const taskPage = view?.query.intent === 'task_list' ? view : undefined;
+  const nextCursor = taskPage?.result.pagination.nextCursor;
+  const hasNext = !!nextCursor && taskPage?.query.intent === 'task_list' &&
+    taskPage.query.filters.cursor !== nextCursor;
+  const reportEnd = useScrollPagination<HTMLButtonElement>(hasNext && !busy && !error, nextCursor ?? '', nextPage);
   useEffect(
     () => () => {
       job.current?.abort();
@@ -500,20 +513,38 @@ export default function ReportQuestions({
     }
   }
 
-  async function read(query: ReportQuestion, download = false) {
-    clear();
+  function nextPage() {
+    if (hasNext && nextCursor && taskPage?.query.intent === 'task_list') {
+      const query = taskPage.query;
+      void read({ ...query, filters: { ...query.filters, cursor: nextCursor } }, false, true);
+    }
+  }
+
+  async function read(query: ReportQuestion, download = false, append = false) {
+    if (append && job.current) return;
+    if (append) setError('');
+    else clear();
     const controller = new AbortController();
     job.current = controller;
     setBusy(true);
     try {
       const result = await runReportQuestion(data.company.id, query, controller.signal);
       if (controller.signal.aborted) return;
-      setView({ query, result });
+      setView((previous) => {
+        if (!append || !previous) return { query, result };
+        const loaded = previous.loadedTasks ?? previous.result.tasks;
+        const unique = new Map([...loaded, ...result.tasks].map((task) => [task.id, task]));
+        return { query, result, loadedTasks: [...unique.values()] };
+      });
       if (download && result.tasks.length)
         downloadText('report-task-page.csv', reportQuestionCSV(result.tasks));
     } catch (err) {
-      if (!controller.signal.aborted) setError(reportQuestionError(err));
+      if (!controller.signal.aborted) {
+        if (append && err instanceof ApiError && [401, 403, 404, 409].includes(err.status)) clear();
+        setError(reportQuestionError(err));
+      }
     } finally {
+      if (job.current === controller) job.current = undefined;
       if (!controller.signal.aborted) setBusy(false);
     }
   }
@@ -605,6 +636,7 @@ export default function ReportQuestions({
 
   if (!options.length) return null;
   const result = view?.result;
+  const taskRows = view?.loadedTasks ?? result?.tasks ?? [];
   const print = () => window.print();
   return (
     <div className="page-content report-questions">
@@ -889,10 +921,14 @@ export default function ReportQuestions({
               )}
               <ReportQuestionSummary result={result} />
               {result.detail && <TaskReportDetail result={result} onSource={openSource} />}
-              {!result.detail && result.tasks.length > 0 && (
-                <TaskReportTable rows={result.tasks} onSource={openSource} />
+              {!result.detail && taskRows.length > 0 && (
+                <TaskReportTable
+                  rows={taskRows}
+                  onSource={openSource}
+                  serverPaged={view.query.intent === 'task_list'}
+                />
               )}
-              {!result.tasks.length &&
+              {!taskRows.length &&
                 !result.workload &&
                 !result.historical &&
                 !result.project && (
@@ -903,7 +939,8 @@ export default function ReportQuestions({
                 )}
               {result.tasks.length > 0 && (
                 <p>
-                  Page coverage: {result.coverage.undatedTasks} undated ·{' '}
+                  {view.loadedTasks ? 'Latest page coverage' : 'Page coverage'}:{' '}
+                  {result.coverage.undatedTasks} undated ·{' '}
                   {result.coverage.invalidDeadlines} invalid deadlines ·{' '}
                   {result.coverage.unknownOwners} unknown owners · {result.coverage.inactiveOwners}{' '}
                   inactive owners
@@ -912,19 +949,15 @@ export default function ReportQuestions({
               {!!result.window?.unusableDeadlines && (
                 <p>Tasks without a usable deadline: {result.window.unusableDeadlines}.</p>
               )}
-              {view.query.intent === 'task_list' && result.pagination.nextCursor && (
+              {hasNext && (
                 <Button
+                  ref={reportEnd}
                   className="button button-secondary report-question-actions"
                   type="button"
-                  onClick={() => {
-                    if (view.query.intent === 'task_list' && result.pagination.nextCursor)
-                      void read({
-                        ...view.query,
-                        filters: { ...view.query.filters, cursor: result.pagination.nextCursor },
-                      });
-                  }}
+                  disabled={busy}
+                  onClick={nextPage}
                 >
-                  Next page
+                  {busy ? 'Loading more rows…' : error ? 'Try again' : 'Next page'}
                 </Button>
               )}
               {result.sources.find((item) => item.kind === 'historical_report') && (

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { changeField, screen } from '../test/select';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import sample from '../data/sample.json';
@@ -55,6 +55,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 it('renders exact timed rates including department figures and same-date revisions', () => {
@@ -226,8 +227,16 @@ it('reauthorizes before releasing a previously cached company report', async () 
     (screen.getByRole('button', { name: 'Export report' }) as HTMLButtonElement).disabled,
   ).toBe(true);
 });
-it('shows full summary totals with only the first page until Load more is requested', async () => {
+it('keeps full report totals while scrolling requests and appends the next server page', async () => {
   state.mode = 'api';
+  let nearEnd = () => {};
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(notify: IntersectionObserverCallback) {
+      nearEnd = () => notify([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+    }
+    observe() {}
+    disconnect() {}
+  });
   const tasks = Array.from({ length: 100 }, (_, i) =>
     late({ id: 'row-' + i, title: 'Page row ' + i, status: 'blocked', completedAt: '' }),
   );
@@ -271,8 +280,11 @@ it('shows full summary totals with only the first page until Load more is reques
   expect(screen.queryByText('Explicit next page')).toBeNull();
   expect(screen.getByText('201 tasks due in range', { exact: false })).toBeTruthy();
   expect(state.request.mock.calls.filter(([path]) => path.includes('/rows?'))).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Load more report rows' }));
+  expect(screen.getByRole('button', { name: 'Load more report rows' })).toBeTruthy();
+  act(() => { nearEnd(); nearEnd(); });
   await screen.findByText('Explicit next page');
+  expect(screen.getByText('Page row 0')).toBeTruthy();
+  expect(state.request.mock.calls.filter(([path]) => path.includes('/rows?'))).toHaveLength(2);
   expect(state.request.mock.calls[2][0]).toContain('snapshot=large');
   expect(state.request.mock.calls[2][0]).toContain('cursor=next');
 });
