@@ -174,7 +174,7 @@ jobs:
         run: bun run test
       - name: Build and start production preview
         run: |
-          bun --cwd frontend run build
+          (cd frontend && bun run build)
           docker build --target api --build-arg WORKSPACE_BUILD_REVISION="$GITHUB_SHA" -t schach-ci-next-api .
           pwsh -NoProfile -File frontend/e2e/fixtures/start-baseline.ps1 -WebDist frontend/dist -ApiImage schach-ci-next-api
           docker network create schach-ci-next

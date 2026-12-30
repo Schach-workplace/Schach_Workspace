@@ -240,7 +240,7 @@
     "app": "5f699d9e7227cd1c"
   },
   "find-your-way": {
-    "web": "c9cc5e21b3ab7c55",
+    "web": "8d831e33d1a51c99",
     "app": "3ad837c17304a007"
   },
   "fix-a-guest-link": {
@@ -416,7 +416,7 @@
     "app": "e69ea40672e9f7e7"
   },
   "open-a-page-without-access": {
-    "web": "d773a4718e42025c",
+    "web": "5d71531fa3c60ccd",
     "app": "a8a01b75f97cb8ce"
   },
   "open-a-task-again": {
@@ -523,7 +523,7 @@
     "app": "6bd5792b00e02eb7"
   },
   "search-everything": {
-    "web": "7a58f5c221d0a728",
+    "web": "696b60a170c088a5",
     "app": "831320a15f9c8b66"
   },
   "see-deadlines-in-the-calendar": {
@@ -620,15 +620,15 @@
     "app": "042f27d564ccbbc4"
   },
   "sign-in-to-workplace": {
-    "web": "7a58f5c221d0a728",
+    "web": "696b60a170c088a5",
     "app": "eafedcfcd83fe33e"
   },
   "sign-in-with-a-code": {
-    "web": "7a58f5c221d0a728",
+    "web": "696b60a170c088a5",
     "app": "15ec0d80a7ec2c91"
   },
   "sign-out": {
-    "web": "31d13b05541036f1",
+    "web": "251fd9f7df54521f",
     "app": "87376dbfbf60e6ed"
   },
   "sign-out-a-lost-device": {
@@ -656,7 +656,7 @@
     "app": "5f043ce529af82a7"
   },
   "switch-company": {
-    "web": "7a58f5c221d0a728",
+    "web": "696b60a170c088a5",
     "app": "e182ff1a5b272808"
   },
   "take-notes-in-a-meeting": {
