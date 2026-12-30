@@ -49,6 +49,8 @@ export const tasksHelp: readonly HelpArticle[] = [
         "Open **All tasks** in the menu on the left.",
         "Write a word of the title, a tag or the number of the task in **Search tasks**.",
         "Choose a status or a department. Press **Filters** for the owner, the project, the priority and the deadline.",
+        "Read **Assigned by** to see who last assigned a task.",
+        "The list opens grouped by assignment date. In **Group by**, choose **None** for a single list.",
         "Choose the order in **Sort by**. Press **Board** to see the tasks in columns, one for each status.",
         "Press **Clear filters** to see everything again.",
         "Press **Export** to save the tasks that you see now as a table.",
