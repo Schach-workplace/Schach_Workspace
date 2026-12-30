@@ -12,7 +12,13 @@ import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select'
 import { Label } from '@/components/ui/label';
 import { Card } from '@/components/ui/card';
 import ExecutionRecovery from '../components/ExecutionRecovery';
-import { compareTasks, emptyTaskFilters, filterTaskList, taskSortOptions, type TaskSort } from '../../../shared/taskFilters';
+import {
+  compareTasks,
+  emptyTaskFilters,
+  filterTaskList,
+  taskSortOptions,
+  type TaskSort,
+} from '../../../shared/taskFilters';
 import CompletedTaskStatusDialog from '../components/CompletedTaskStatusDialog';
 import { clearAttemptScope } from '../data/businessAttempts';
 import { ApiError } from '../data/api';
@@ -43,7 +49,9 @@ import {
 import { useWorkspace } from '../store';
 import type { CreateTaskInput, Task, TaskFilters, TaskStatus, WorkspaceData } from '../types';
 import { createTaskCSVTemplate, exportTasksCSV, parseTaskCSV } from '../data/imports';
+import { todayInTimezone } from '../data/metrics';
 import {
+  addDays,
   Avatar,
   canEditTask,
   cx,
@@ -68,11 +76,47 @@ export function filterTasks(tasks: Task[], filters: TaskFilters, date: string) {
   return filterTaskList(tasks, filters, date);
 }
 
+function assignmentLabel(assignment: Task['assignment']) {
+  switch (assignment?.kind) {
+    case 'self_created':
+      return 'Self-created';
+    case 'self_assigned':
+      return 'Self-assigned';
+    case 'automation':
+      return 'Workspace automation';
+    case 'person':
+      return assignment.byName || 'Name unavailable';
+    default:
+      return 'Assignment not recorded';
+  }
+}
+
+function assignmentDateGroups<T extends Pick<Task, 'assignment'>>(tasks: T[], timezone: string) {
+  const groups = new Map<string, T[]>();
+  for (const task of tasks) {
+    const timestamp = Date.parse(task.assignment?.at ?? '');
+    const date = Number.isFinite(timestamp) ? todayInTimezone(timezone, new Date(timestamp)) : '';
+    const rows = groups.get(date);
+    if (rows) rows.push(task);
+    else groups.set(date, [task]);
+  }
+  return [...groups].sort(([a], [b]) => b.localeCompare(a));
+}
+
+function assignmentDateLabel(date: string, current: string) {
+  if (!date) return 'Assignment date not recorded';
+  if (date === current) return `Today · ${dateLabel(date)}`;
+  if (date === addDays(current, -1)) return `Yesterday · ${dateLabel(date)}`;
+  return dateLabel(date, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 export function TaskTable({
   tasks,
   data,
   onTask,
   compact = false,
+  showAssignment = false,
+  groupByAssignmentDate = false,
 }: {
   tasks: Pick<
     Task,
@@ -81,6 +125,7 @@ export function TaskTable({
     | 'title'
     | 'status'
     | 'ownerId'
+    | 'assignment'
     | 'projectId'
     | 'departmentId'
     | 'dueDate'
@@ -92,8 +137,13 @@ export function TaskTable({
   data: WorkspaceData;
   onTask: (id: string) => void;
   compact?: boolean;
+  showAssignment?: boolean;
+  groupByAssignmentDate?: boolean;
 }) {
   const date = today(data.company.timezone);
+  const groups = groupByAssignmentDate
+    ? assignmentDateGroups(tasks, data.company.timezone)
+    : [['', tasks] as const];
   return tasks.length === 0 ? (
     <EmptyState
       icon={<CheckCheck size={25} />}
@@ -102,12 +152,19 @@ export function TaskTable({
     />
   ) : (
     <div className="table-scroll">
-      <Table className={cx('task-table', compact && 'compact-table')}>
+      <Table
+        className={cx(
+          'task-table',
+          compact && 'compact-table',
+          showAssignment && 'assignment-table',
+        )}
+      >
         <TableHeader>
           <TableRow>
             <TableHead>Task</TableHead>
             <TableHead>Status</TableHead>
             <TableHead>Owner</TableHead>
+            {showAssignment && <TableHead>Assigned by</TableHead>}
             <TableHead>Due date</TableHead>
             {!compact && (
               <>
@@ -117,60 +174,78 @@ export function TaskTable({
             )}
           </TableRow>
         </TableHeader>
-        <TableBody>
-          {tasks.map((t) => (
-            <TableRow key={t.id}>
-              <TableCell className="task-name-cell">
-                <Button className="task-open" onClick={() => onTask(t.id)}>
-                  <span className={cx('task-check', t.status === 'done' && 'completed')}>
-                    {t.status === 'done' && <Check size={11} />}
-                  </span>
-                  <span>
-                    <strong>{t.title}</strong>
-                    <span className="task-meta">
-                      <span>{t.code}</span>
-                      <span className="dot-separator">·</span>
-                      {data.projects.find((p) => p.id === t.projectId)?.name ||
-                        data.departments.find((d) => d.id === t.departmentId)?.name ||
-                        'Independent task'}
+        {groups.map(([groupDate, rows]) => (
+          <TableBody key={groupDate}>
+            {groupByAssignmentDate && (
+              <TableRow className="task-assignment-group">
+                <TableHead
+                  scope="rowgroup"
+                  colSpan={4 + (compact ? 0 : 2) + Number(showAssignment)}
+                >
+                  {assignmentDateLabel(groupDate, date)}
+                </TableHead>
+              </TableRow>
+            )}
+            {rows.map((t) => (
+              <TableRow key={t.id}>
+                <TableCell className="task-name-cell">
+                  <Button className="task-open" onClick={() => onTask(t.id)}>
+                    <span className={cx('task-check', t.status === 'done' && 'completed')}>
+                      {t.status === 'done' && <Check size={11} />}
                     </span>
+                    <span>
+                      <strong>{t.title}</strong>
+                      <span className="task-meta">
+                        <span>{t.code}</span>
+                        <span className="dot-separator">·</span>
+                        {data.projects.find((p) => p.id === t.projectId)?.name ||
+                          data.departments.find((d) => d.id === t.departmentId)?.name ||
+                          'Independent task'}
+                      </span>
+                    </span>
+                  </Button>
+                </TableCell>
+                <TableCell data-label="Status">
+                  <StatusBadge status={t.status} />
+                </TableCell>
+                <TableCell data-label="Owner">
+                  <span className="person-cell">
+                    <Avatar person={data.people.find((p) => p.id === t.ownerId)} size="xs" />
+                    <span>{personName(data, t.ownerId).split(' ')[0]}</span>
                   </span>
-                </Button>
-              </TableCell>
-              <TableCell data-label="Status">
-                <StatusBadge status={t.status} />
-              </TableCell>
-              <TableCell data-label="Owner">
-                <span className="person-cell">
-                  <Avatar person={data.people.find((p) => p.id === t.ownerId)} size="xs" />
-                  <span>{personName(data, t.ownerId).split(' ')[0]}</span>
-                </span>
-              </TableCell>
-              <TableCell data-label="Due date">
-                <span className={cx('due-date', isOverdue(t, date) && 'overdue')}>
-                  <CalendarDays size={13} />
-                  {t.dueDate === date ? 'Today' : dateLabel(t.dueDate)}
-                </span>
-              </TableCell>
-              {!compact && (
-                <>
-                  <TableCell data-label="Priority">
-                    <PriorityBadge priority={t.priority} />
+                </TableCell>
+                {showAssignment && (
+                  <TableCell className="task-assignment-cell" data-label="Assigned by">
+                    <span className="task-assignment-mobile-label">Assigned by</span>
+                    <span>{assignmentLabel(t.assignment)}</span>
                   </TableCell>
-                  <TableCell data-label="Progress">
-                    <div className="table-progress">
-                      <ProgressBar
-                        value={t.progress}
-                        color={t.status === 'done' ? 'green' : 'slate'}
-                      />
-                      <span>{t.progress}%</span>
-                    </div>
-                  </TableCell>
-                </>
-              )}
-            </TableRow>
-          ))}
-        </TableBody>
+                )}
+                <TableCell data-label="Due date">
+                  <span className={cx('due-date', isOverdue(t, date) && 'overdue')}>
+                    <CalendarDays size={13} />
+                    {t.dueDate === date ? 'Today' : dateLabel(t.dueDate)}
+                  </span>
+                </TableCell>
+                {!compact && (
+                  <>
+                    <TableCell data-label="Priority">
+                      <PriorityBadge priority={t.priority} />
+                    </TableCell>
+                    <TableCell data-label="Progress">
+                      <div className="table-progress">
+                        <ProgressBar
+                          value={t.progress}
+                          color={t.status === 'done' ? 'green' : 'slate'}
+                        />
+                        <span>{t.progress}%</span>
+                      </div>
+                    </TableCell>
+                  </>
+                )}
+              </TableRow>
+            ))}
+          </TableBody>
+        ))}
       </Table>
     </div>
   );
@@ -193,6 +268,7 @@ export default function TasksPage({
   const data = store.data!;
   const [layout, setLayout] = useState('list');
   const [sort, setSort] = useState<TaskSort>('deadline');
+  const [groupByAssignmentDate, setGroupByAssignmentDate] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [rows, setRows] = useState<CreateTaskInput[]>(() => business.attempt?.payload.rows ?? []);
@@ -452,30 +528,53 @@ export default function TasksPage({
           </div>
         )}
       </div>
-      <div className="list-heading">
+      <div className={cx('list-heading', mine && layout === 'list' && 'task-list-grouping')}>
         <span>
           <strong>{shown.length}</strong> {mine ? 'personal' : 'total'} tasks
         </span>
-        <Label>
-          Sort by{' '}
-          <WorkspaceSelect
-            aria-label="Sort tasks"
-            value={sort}
-            onValueChange={(value) => {
-              const choice = taskSortOptions.find((entry) => entry.value === value);
-              if (choice) setSort(choice.value);
-            }}
-          >
-            {taskSortOptions.map(({ value, label }) => (
-              <SelectOption key={value} value={value}>{label}</SelectOption>
-            ))}
-          </WorkspaceSelect>
-        </Label>
+        <div className="task-list-order">
+          {mine && layout === 'list' && (
+            <Label>
+              Group by{' '}
+              <WorkspaceSelect
+                aria-label="Group tasks"
+                value={groupByAssignmentDate ? 'assignment-date' : 'none'}
+                onValueChange={(value) => setGroupByAssignmentDate(value === 'assignment-date')}
+              >
+                <SelectOption value="none">None</SelectOption>
+                <SelectOption value="assignment-date">Assignment date</SelectOption>
+              </WorkspaceSelect>
+            </Label>
+          )}
+          <Label>
+            Sort by{' '}
+            <WorkspaceSelect
+              aria-label="Sort tasks"
+              value={sort}
+              onValueChange={(value) => {
+                const choice = taskSortOptions.find((entry) => entry.value === value);
+                if (choice) setSort(choice.value);
+              }}
+            >
+              {taskSortOptions.map(({ value, label }) => (
+                <SelectOption key={value} value={value}>
+                  {label}
+                </SelectOption>
+              ))}
+            </WorkspaceSelect>
+          </Label>
+        </div>
       </div>
       <ErrorMessage error={moveError} />
       {layout === 'list' ? (
         <Card className="panel">
-          <TaskTable tasks={shown} data={data} onTask={onTask} />
+          <TaskTable
+            tasks={shown}
+            data={data}
+            onTask={onTask}
+            showAssignment={mine}
+            groupByAssignmentDate={mine && groupByAssignmentDate}
+          />
         </Card>
       ) : (
         <div className="board" aria-label="Task board">

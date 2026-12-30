@@ -327,7 +327,11 @@ function Store({ children }: { children: ReactNode }) {
     enabled: MODE === 'api' && authorized,
     staleTime: 0,
     queryFn: ({ signal }) =>
-      readPages<Task>(`/companies/${encodeURIComponent(companyId)}/tasks`, 'tasks', signal),
+      readPages<Task>(
+        `/companies/${encodeURIComponent(companyId)}/tasks?includeAssignment=1`,
+        'tasks',
+        signal,
+      ),
     refetchInterval: 30000,
   });
   const finance = useQuery({

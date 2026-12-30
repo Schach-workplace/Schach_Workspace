@@ -2190,7 +2190,13 @@ small,
   font-weight: 500;
   color: #626e80;
 }
-.list-heading > label {
+.task-list-order {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 16px;
+}
+.task-list-order > label {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2216,6 +2222,23 @@ small,
 }
 .task-table th {
   white-space: nowrap;
+}
+.assignment-table .task-name-cell {
+  width: 35%;
+}
+.task-table .task-assignment-cell {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.task-assignment-mobile-label {
+  display: none;
+}
+.task-table .task-assignment-group th {
+  background: var(--subtle);
+  color: var(--ink);
+  font-weight: 600;
+  white-space: normal;
 }
 .table-progress {
   display: flex;
@@ -5735,6 +5758,14 @@ small,
     font-size: 10px;
     margin-top: -4px;
   }
+  .task-list-grouping {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .task-list-grouping .task-list-order {
+    justify-content: flex-start;
+  }
   .task-table {
     display: block;
     width: 100%;
@@ -5805,6 +5836,23 @@ small,
     gap: 7px;
     flex-wrap: wrap;
     align-content: center;
+  }
+  .task-table .task-assignment-group {
+    display: block;
+    padding: 0;
+  }
+  .task-table .task-assignment-group th {
+    display: block;
+    width: 100%;
+  }
+  .task-table td.task-assignment-cell {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    color: var(--muted);
+  }
+  .task-assignment-mobile-label {
+    display: inline;
+    font-weight: 600;
   }
   .task-table .status-badge,
   .compact-table .status-badge {

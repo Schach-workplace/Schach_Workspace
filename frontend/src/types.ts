@@ -123,6 +123,11 @@ export interface Task {
   description: string;
   ownerId: string;
   createdBy: string;
+  assignment?: {
+    kind: 'person' | 'self_created' | 'self_assigned' | 'automation';
+    byName?: string;
+    at: string;
+  };
   reviewerId: string;
   status: TaskStatus;
   priority: Priority;

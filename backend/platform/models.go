@@ -136,6 +136,7 @@ type Task struct {
 	CreatedAt            string             `json:"createdAt"`
 	UpdatedAt            string             `json:"updatedAt"`
 	Version              int64              `json:"version"`
+	Assignment           *TaskAssignment    `json:"assignment,omitempty" gorm:"-"`
 	Comments             []Comment          `json:"comments" gorm:"foreignKey:TaskID;references:ID"`
 	TimeEntries          []TimeEntry        `json:"timeEntries" gorm:"foreignKey:TaskID;references:ID"`
 	Attachments          []Attachment       `json:"attachments" gorm:"foreignKey:TaskID;references:ID"`

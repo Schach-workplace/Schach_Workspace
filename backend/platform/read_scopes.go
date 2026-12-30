@@ -205,6 +205,11 @@ func (s *Server) taskList(w http.ResponseWriter, r *http.Request) error {
 	if e = pruneTaskLinks(db, a, rows); e != nil {
 		return e
 	}
+	if q.Get("includeAssignment") == "1" {
+		if e = loadTaskAssignments(db, a, rows); e != nil {
+			return e
+		}
+	}
 	cursor := ""
 	if more {
 		t := rows[len(rows)-1]
