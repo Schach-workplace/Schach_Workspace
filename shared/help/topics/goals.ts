@@ -277,6 +277,7 @@ export const goalsHelp: readonly HelpArticle[] = [
         "To see less, choose a **Report department**, a **Report person** or a **Report project**.",
         "Read the numbers, **Accepted work over time**, **Commitments at a glance** and **Department delivery**.",
         "Below, press **Due in period**, **Accepted in period** or **Needs attention** to see the tasks.",
+        "Scroll down to load more task rows. You can also press **Load more report rows** when it appears.",
       ],
     },
     app: {
@@ -482,6 +483,7 @@ export const goalsHelp: readonly HelpArticle[] = [
         "Open **Reports** and press **Ask about tasks**.",
         "Write your question in **Type a question** and press **Ask**.",
         "Or choose a question in **Report**, choose the filters and press **Run report**.",
+        "If the answer has more task rows, scroll to the end of the table or press **Next page**.",
         "Press **Print report** for paper, or **Download page CSV** for a table.",
       ],
     },

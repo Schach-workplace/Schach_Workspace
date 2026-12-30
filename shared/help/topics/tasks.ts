@@ -14,6 +14,7 @@ export const tasksHelp: readonly HelpArticle[] = [
         "Open **My work** in the menu on the left.",
         "Press **Open tasks** to see everything that you still have to do.",
         "Press **Due today** for the work of today, or **In review** for work that waits for a check.",
+        "The list opens grouped by assignment date. In **Group by**, choose **None** for a single list.",
         "Press the name of a task to open it.",
       ],
     },
@@ -23,11 +24,14 @@ export const tasksHelp: readonly HelpArticle[] = [
       steps: [
         "Open **More** and press **My tasks**. You can also press **Tasks** below and choose **My tasks**.",
         "Press **Late only** to see what is late.",
+        "Open **Filters** and choose **Standard view** to switch back to the regular list.",
         "Press a task to open it.",
       ],
     },
     tips: [
       "Your list has the tasks that you own, and also the tasks where you are the reviewer.",
+      "Use the Assigned by column on the website to see who last assigned the task. In My tasks in the app, this appears under the task name.",
+      "Self-created means the owner created the task for themselves. When assignment details are missing, the list says so.",
       "In the app, finished and cancelled tasks are at the end of the list.",
     ],
     related: ["find-a-task", "change-the-status-of-a-task", "review-a-task"],
@@ -64,7 +68,8 @@ export const tasksHelp: readonly HelpArticle[] = [
     },
     tips: [
       "You see only tasks that you may see: your own, tasks that you created, check or help with, and the tasks of your department or your people when you lead them.",
-      "The file has only the tasks that the list shows. Set the filters first.",
+      "On the website, scroll to the end of the list to see more tasks.",
+      "The file has all tasks that match the filters. Set the filters first.",
     ],
     problems: [
       { problem: "A task is not in the list.", answer: "Clear all filters first. If it is still missing, you may not have access. Ask the owner of the task or your manager." },

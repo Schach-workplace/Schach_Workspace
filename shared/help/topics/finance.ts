@@ -61,7 +61,7 @@ export const financeHelp: readonly HelpArticle[] = [
       steps: [
         "Open **Finance** in the menu on the left.",
         "If you see the switch, press **My expenses**.",
-        "Go to **Expense ledger**. The status of each expense is in the list.",
+        "Go to **Expense ledger**. The status of each expense is in the list. Scroll down to see more expenses.",
         "To find one expense, write its title, vendor or invoice number in **Search expenses**.",
         "Press the expense. **Expense history** shows each step, with the name and the reason.",
       ],
