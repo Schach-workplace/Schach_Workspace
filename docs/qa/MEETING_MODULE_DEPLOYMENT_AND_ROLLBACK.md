@@ -38,6 +38,8 @@ The generated Android project pins Gradle 9.4.1. The NDK required by the generat
 "C:\Android\SDK\cmdline-tools\latest\bin\sdkmanager.bat" "--sdk_root=D:\SchachMeetingPhase3SDK" "ndk;27.1.12297006" "platforms;android-37" "build-tools;37.0.0" "cmake;3.22.1"
 ```
 
+The successful local Windows assembly used a short checkout, `D:/p3native`, and an isolated Android SDK. For the generated scratch project only, it set the app’s `externalNativeBuild.cmake.buildStagingDirectory` to `D:/p3c` and passed `-DCMAKE_OBJECT_PATH_MAX=250` in `defaultConfig.externalNativeBuild.cmake.arguments`. The Windows checkout path and the temporary Gradle settings were kept out of the repository. The app resolved the AndroidX Core 1.18.0 artifacts through its configured repositories. The local debug-signed staging APK passed `apksigner verify` and `adb install` on Android 16 with an intentionally non-resolving staging URL. For connected QA, supply the disposable HTTPS endpoint at build time. [Android native build configuration](https://developer.android.com/studio/projects/gradle-external-native-builds) and [CMake object path limit](https://cmake.org/cmake/help/latest/variable/CMAKE_OBJECT_PATH_MAX.html).
+
 Use valid Expo project access, internal distribution and an EAS preview environment already configured for the disposable HTTPS origin. The staging profile uses an Android APK. For iOS, use a registered testing device and the team's internal-distribution provisioning, or use the repository's staging configuration on an authorized Mac with Xcode and a simulator.
 
 ```sh
