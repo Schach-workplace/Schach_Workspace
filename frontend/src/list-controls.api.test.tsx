@@ -45,7 +45,14 @@ async function setup(page: 'tasks' | 'my-work' | 'finance') {
             ownerId: data.me.id,
             assignment: { kind: 'self_created' as const, at: '2026-10-09T18:35:00Z' },
           }
-        : {}),
+        : {
+            ownerId: data.people.find((person) => person.id !== data.me.id)!.id,
+            assignment: {
+              kind: 'person' as const,
+              byName: 'Aditi Rao',
+              at: '2026-10-09T18:35:00Z',
+            },
+          }),
     },
   ];
   data.expenses = [
@@ -118,12 +125,19 @@ async function setup(page: 'tasks' | 'my-work' | 'finance') {
   });
   return { data, downloads };
 }
-it('opens My work grouped by assignment date with the deadline column still visible', async () => {
-  await setup('my-work');
-  expect(await screen.findByRole('rowheader', { name: 'Today · 10 Oct' })).toBeTruthy();
-  expect(screen.getByRole('columnheader', { name: 'Due date' })).toBeTruthy();
-  expect(screen.getByText('Self-created')).toBeTruthy();
-});
+it.each([
+  ['my-work', 'Self-created'],
+  ['tasks', 'Aditi Rao'],
+] as const)(
+  'opens %s grouped by assignment date and shows who assigned the task',
+  async (page, assigner) => {
+    await setup(page);
+    expect(await screen.findByRole('rowheader', { name: 'Today · 10 Oct' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Assigned by' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Due date' })).toBeTruthy();
+    expect(screen.getByText(assigner)).toBeTruthy();
+  },
+);
 it('API task description search, blocked preview and CSV retain description, blocker and exact deadline business fields', async () => {
   const { data, downloads } = await setup('tasks');
   fireEvent.click(screen.getByRole('button', { name: 'Board' }));

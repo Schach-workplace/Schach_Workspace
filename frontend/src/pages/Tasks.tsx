@@ -510,12 +510,12 @@ export default function TasksPage({
           </div>
         )}
       </div>
-      <div className={cx('list-heading', mine && layout === 'list' && 'task-list-grouping')}>
+      <div className={cx('list-heading', layout === 'list' && 'task-list-grouping')}>
         <span>
           <strong>{shown.length}</strong> {mine ? 'personal' : 'total'} tasks
         </span>
         <div className="task-list-order">
-          {mine && layout === 'list' && (
+          {layout === 'list' && (
             <Label>
               Group by{' '}
               <WorkspaceSelect
@@ -554,9 +554,9 @@ export default function TasksPage({
             tasks={shown}
             data={data}
             onTask={onTask}
-            showAssignment={mine}
-            groupByAssignmentDate={mine && groupByAssignmentDate}
-            paginationKey={JSON.stringify([scope, filters, sort, mine && groupByAssignmentDate])}
+            showAssignment
+            groupByAssignmentDate={groupByAssignmentDate}
+            paginationKey={JSON.stringify([scope, filters, sort, groupByAssignmentDate])}
           />
         </Card>
       ) : (
