@@ -10,6 +10,7 @@ import (
 	"runtime/metrics"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -51,10 +52,10 @@ func TestMeetingPhase3MixedWorkload(t *testing.T) {
 		opts.ReplayCursorKey = []byte(newID("cursor"))
 	}
 	type metricGroup struct {
-		counts                             map[int]int
-		elapsed, queue, transaction, locks []time.Duration
-		queries                            int
-		queueDepth                         int
+		counts                                  map[int]int
+		elapsed, queue, transaction, locks, sql []time.Duration
+		queries                                 int
+		queueDepth                              int
 	}
 	endpointMetrics := map[string]*metricGroup{}
 	var mu sync.Mutex
@@ -68,6 +69,10 @@ func TestMeetingPhase3MixedWorkload(t *testing.T) {
 		}
 		g.counts[m.Status]++
 		g.queries += m.Queries
+		g.sql = append(g.sql, m.QueryDuration)
+		if m.Status >= 400 {
+			t.Logf("endpoint=%s status=%d code=%s test_canceled=%t", m.Endpoint, m.Status, m.ErrorCode, t.Context().Err() != nil)
+		}
 		g.elapsed = append(g.elapsed, m.Duration)
 		if m.GuestQueueDepth != 0 {
 			g.queue = append(g.queue, m.GuestQueueWait)
@@ -139,12 +144,15 @@ func TestMeetingPhase3MixedWorkload(t *testing.T) {
 					case <-workCtx.Done():
 						return
 					case <-timer.C:
-						w := phase3Request(workCtx, get(i+round), item.addr, "GET", snapshot, nil, item.cookie)
-						if workCtx.Err() == nil {
-							snapshots.Add(1)
-							if w.Code != 200 {
-								pollErrors.Add(1)
-							}
+						// Stop scheduling at the cutoff, but account for every
+						// active request through completion before sampling the pool.
+						if workCtx.Err() != nil {
+							return
+						}
+						w := phase3Request(ctx, get(i+round), item.addr, "GET", snapshot, nil, item.cookie)
+						snapshots.Add(1)
+						if w.Code != 200 {
+							pollErrors.Add(1)
 						}
 						timer.Reset(6 * time.Second)
 					}
@@ -161,22 +169,26 @@ func TestMeetingPhase3MixedWorkload(t *testing.T) {
 			case <-workCtx.Done():
 				return
 			case <-timer.C:
-				w := phase3Request(workCtx, get(i), office(7), "POST", preview, map[string]any{"token": previewToken}, nil)
-				if workCtx.Err() == nil && w.Code != 200 {
+				if workCtx.Err() != nil {
+					return
+				}
+				w := phase3Request(ctx, get(i), office(7), "POST", preview, map[string]any{"token": previewToken}, nil)
+				if w.Code != 200 {
 					siteErrors.Add(1)
 				}
 				peakInUse = max(peakInUse, pool.Stats().InUse)
 				var lockWaiters int
-				if err := f.s.db.WithContext(workCtx).Raw("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'").Scan(&lockWaiters).Error; err == nil {
+				if err := f.s.db.WithContext(ctx).Raw("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'").Scan(&lockWaiters).Error; err == nil {
 					peakLocks = max(peakLocks, lockWaiters)
 				}
 				for _, route := range []string{f.root + "/connect/v2/search/meetings?q=Mixed", f.root + "/tasks?limit=20", adminFixture.guestsPath()} {
-					w := phase3Request(workCtx, get(i), office(6), "GET", route, nil, f.ownerC)
-					if workCtx.Err() == nil {
-						siteOps.Add(1)
-						if w.Code != 200 {
-							siteErrors.Add(1)
-						}
+					if workCtx.Err() != nil {
+						return
+					}
+					w := phase3Request(ctx, get(i), office(6), "GET", route, nil, f.ownerC)
+					siteOps.Add(1)
+					if w.Code != 200 {
+						siteErrors.Add(1)
 					}
 				}
 			}
@@ -184,6 +196,7 @@ func TestMeetingPhase3MixedWorkload(t *testing.T) {
 	})
 	// Abort any workers before leaving an early failed fixture.
 	defer func() { stop(); polls.Wait() }()
+	uat := os.Getenv("TEST_MEETING_MIXED_UAT") == "1"
 	for index, size := range cohorts {
 		room := newConversation(t, f.s, f.ownerC, f.cid, []string{f.owner, f.alice}, "group")
 		item := makeMeeting(fmt.Sprintf("Mixed workload group %d", size), room)
@@ -197,6 +210,7 @@ func TestMeetingPhase3MixedWorkload(t *testing.T) {
 		var group sync.WaitGroup
 		start := make(chan struct{})
 		results := make([]result, size)
+		firstGuest := make(chan string, 1)
 		cohortGuests := make([]activeGuest, size)
 		for i := range size {
 			group.Go(func() {
@@ -224,6 +238,15 @@ func TestMeetingPhase3MixedWorkload(t *testing.T) {
 				}
 				results[i].last = last.Code
 				if last.Code == 200 {
+					if uat {
+						var reply struct{ Guest struct{ ID string } }
+						if json.Unmarshal(last.Body.Bytes(), &reply) == nil && reply.Guest.ID != "" {
+							select {
+							case firstGuest <- reply.Guest.ID:
+							default:
+							}
+						}
+					}
 					for _, cookie := range last.Result().Cookies() {
 						if cookie.Name == guestCookieName {
 							results[i].cookie = cookie
@@ -234,18 +257,36 @@ func TestMeetingPhase3MixedWorkload(t *testing.T) {
 		}
 		begin := time.Now()
 		close(start)
+		if uat {
+			// Make a real decision on this occurrence during the initial burst.
+			// Always drain requests before tearing down a failed fixture.
+			select {
+			case id := <-firstGuest:
+				base, _ := strings.CutSuffix(item.guestsPath(), "?occurrenceId="+item.occurrence)
+				started := time.Now()
+				w := phase3Request(ctx, get(index+1), office(9), "POST", base+"/"+id+"/admit", map[string]any{"expectedVersion": 1}, f.ownerC)
+				t.Logf("same_meeting=%d host_ms=%d status=%d", size, time.Since(started).Milliseconds(), w.Code)
+				if w.Code != 200 {
+					t.Errorf("same-room approval failed for %d", size)
+				}
+			case <-time.After(guestEntryWait):
+				t.Errorf("no timely visitor for %d", size)
+			}
+		}
 		group.Wait()
 		var successfulLatencies []time.Duration
 		firstCounts, lastCounts := map[int]int{}, map[int]int{}
+		sessions := make(map[string]bool, size)
 		for i, r := range results {
 			firstCounts[r.first]++
 			lastCounts[r.last]++
 			if r.first == 200 {
 				successfulLatencies = append(successfulLatencies, r.firstElapsed)
 			}
-			if r.cookie == nil {
-				continue
+			if r.cookie == nil || sessions[r.cookie.Value] {
+				t.Fatalf("cohort %d missing or duplicate guest session", size)
 			}
+			sessions[r.cookie.Value] = true
 			cohortGuests[i] = activeGuest{address, r.cookie}
 		}
 		target := 5 * time.Second
@@ -261,6 +302,16 @@ func TestMeetingPhase3MixedWorkload(t *testing.T) {
 		if t.Failed() || lastCounts[200] != size || item.linkUses(link) != size {
 			t.Fatalf("cohort %d lost a guest or changed quota", size)
 		}
+		if uat {
+			var rows, admitted int64
+			q := f.s.db.Model(&ConnectMeetingGuest{}).Where("company_id=? AND occurrence_id=?", f.cid, item.occurrence)
+			if err := q.Count(&rows).Error; err != nil || rows != int64(size) {
+				t.Fatalf("unexpected number of guest records for %d: %d, %v", size, rows, err)
+			}
+			if err := q.Where("state=?", guestAdmitted).Count(&admitted).Error; err != nil || admitted != 1 {
+				t.Fatalf("same-room decision lost for %d: %d, %v", size, admitted, err)
+			}
+		}
 		poll(cohortGuests)
 		guests = append(guests, cohortGuests...)
 	}
@@ -273,7 +324,11 @@ func TestMeetingPhase3MixedWorkload(t *testing.T) {
 	startCPU := cpuSample[0].Value.Float64()
 	begin := time.Now()
 	var controlRounds int
-	additional := time.NewTicker(10 * time.Second)
+	interval := 10 * time.Second
+	if uat {
+		interval = 2 * time.Second
+	}
+	additional := time.NewTicker(interval)
 	defer additional.Stop()
 	restart := time.NewTimer(duration / 2)
 	defer restart.Stop()
@@ -311,10 +366,17 @@ loop:
 			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &received) != nil || received.Guest.ID == "" {
 				t.Fatalf("background redemption returned %d", w.Code)
 			}
+			action, expected := "/admit", guestAdmitted
+			if uat && index%2 == 1 {
+				action, expected = "/remove", guestRemoved
+			}
 			decision := adminFixture.guestsPath()
-			decision = decision[:len(decision)-len("?occurrenceId="+adminFixture.occurrence)] + "/" + received.Guest.ID + "/admit"
+			decision = decision[:len(decision)-len("?occurrenceId="+adminFixture.occurrence)] + "/" + received.Guest.ID + action
 			if w := phase3Request(ctx, get(index+1), office(9), "POST", decision, map[string]any{"expectedVersion": 1}, f.ownerC); w.Code != 200 {
-				t.Fatalf("background admission returned %d", w.Code)
+				t.Fatalf("background %s returned %d", action, w.Code)
+			}
+			if row := adminFixture.guestRow(received.Guest.ID); row.State != expected || row.OccurrenceID != adminFixture.occurrence {
+				t.Fatalf("accepted %s did not persist for the intended occurrence", action)
 			}
 			if w := phase3Request(ctx, s, office(9), "POST", adminFixture.linksPath()+"/"+link+"/revoke", nil, f.ownerC); w.Code != 200 {
 				t.Fatalf("background revoke returned %d", w.Code)
@@ -337,8 +399,8 @@ loop:
 	slices.Sort(paths)
 	for _, path := range paths {
 		g := endpointMetrics[path]
-		t.Logf("endpoint=%s statuses=%v SQL=%d p50=%v p95=%v p99=%v queue_p95=%v depth=%d transaction_p95=%v lock_acquisition_p95=%v",
-			path, g.counts, g.queries, p95(g.elapsed, 50), p95(g.elapsed, 95), p95(g.elapsed, 99), p95(g.queue, 95), g.queueDepth, p95(g.transaction, 95), p95(g.locks, 95))
+		t.Logf("endpoint=%s statuses=%v SQL=%d p50=%v p95=%v p99=%v queue_p95=%v depth=%d transaction_p95=%v lock_acquisition_p95=%v sql_p95=%v",
+			path, g.counts, g.queries, p95(g.elapsed, 50), p95(g.elapsed, 95), p95(g.elapsed, 99), p95(g.queue, 95), g.queueDepth, p95(g.transaction, 95), p95(g.locks, 95), p95(g.sql, 95))
 	}
 	if snapshots.Load() == 0 || pollErrors.Load() != 0 || siteErrors.Load() != 0 || after.InUse != 0 {
 		t.Fatal("mixed workload recorded an unexpected result")

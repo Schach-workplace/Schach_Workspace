@@ -243,6 +243,7 @@ type Server struct {
 	guestEntryGate      *callJoinGate
 	guestEntryQueue     chan struct{}
 	guestEntryByAddress guestAddressQueue
+	guestEntryByLink    guestLinkQueue
 	// meetingReactions rate-limits and briefly buffers meeting reactions
 	// (T040; per replica, never stored).
 	meetingReactions *meetingReactionHub

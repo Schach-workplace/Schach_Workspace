@@ -1310,7 +1310,8 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	address := s.clientAddress(r)
-	release, err := s.enterGuestEntry(w, r, address)
+	hash, tokenValid := parseMeetingGuestToken(guestInvitePrefix, input.Token)
+	release, err := s.enterGuestRedemption(w, r, address, hash)
 	if err != nil {
 		return err
 	}
@@ -1334,8 +1335,7 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return invalid("Enter a company name of up to 80 characters, or leave it empty.")
 	}
-	hash, ok := parseMeetingGuestToken(guestInvitePrefix, input.Token)
-	if !ok {
+	if !tokenValid {
 		return guestLinkUnavailable()
 	}
 	// A browser that already holds a guest session gives it up: the cookie is

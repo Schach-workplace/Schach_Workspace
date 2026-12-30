@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -31,6 +33,58 @@ func TestMeetingPhase3GuestOfficeBacklog(t *testing.T) {
 	q.release("192.0.2.2")
 	if len(q.pending) != 0 {
 		t.Fatal("empty queue kept addresses")
+	}
+}
+
+func TestMeetingGuestLinkIsolation(t *testing.T) {
+	s := &Server{guestEntryGate: newCallJoinGate(), guestEntryQueue: make(chan struct{}, callCapacityMax+callTotalSlots)}
+	join := func(ctx context.Context, address, link string) (func(), error) {
+		req := httptest.NewRequestWithContext(ctx, "POST", "/api/meeting-guest/redeem", nil)
+		return s.enterGuestRedemption(httptest.NewRecorder(), req, address, link)
+	}
+	first, err := join(t.Context(), "office", "popular")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var group sync.WaitGroup
+	for i := range guestAddressBacklog - 1 {
+		group.Go(func() {
+			release, err := join(ctx, fmt.Sprintf("office-%d", i%3), "popular")
+			if release != nil {
+				release()
+			}
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("unexpected waiter result: %v", err)
+			}
+		})
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for len(s.guestEntryQueue) < guestAddressBacklog && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if len(s.guestEntryQueue) != guestAddressBacklog || len(s.guestEntryGate.total) != 1 {
+		t.Fatal("one invitation monopolized admission workers")
+	}
+	if release, err := join(t.Context(), "fourth", "popular"); err == nil {
+		release()
+		t.Fatal("one invitation occupied reserved backlog")
+	}
+	for _, office := range []string{"office", "another"} {
+		limited, stop := context.WithTimeout(t.Context(), time.Second)
+		release, err := join(limited, office, "independent")
+		stop()
+		if err != nil {
+			t.Fatalf("independent meeting blocked: %v", err)
+		}
+		release()
+	}
+	cancel()
+	group.Wait()
+	first()
+	if len(s.guestEntryQueue) != 0 || len(s.guestEntryGate.total) != 0 || len(s.guestEntryByLink.links) != 0 || len(s.guestEntryByAddress.pending) != 0 {
+		t.Fatal("canceled arrivals retained pending entries or workers")
 	}
 }
 

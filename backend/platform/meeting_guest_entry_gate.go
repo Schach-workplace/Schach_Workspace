@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"sync"
@@ -43,10 +44,47 @@ func (q *guestAddressQueue) release(address string) {
 	}
 }
 
+// Writers on one invitation must already serialize in SQL. Wait before
+// taking a worker or connection. Other invitations can use the same office.
+// Keys are invite digests only and disappear with the last waiter.
+type guestLinkQueue struct {
+	mu    sync.Mutex
+	links map[string]*callRoomGate
+}
+
+func (q *guestLinkQueue) reserve(key string) (chan struct{}, func()) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.links == nil {
+		q.links = make(map[string]*callRoomGate)
+	}
+	lane := q.links[key]
+	if lane == nil {
+		lane = &callRoomGate{slots: make(chan struct{}, 1)}
+		q.links[key] = lane
+	}
+	if lane.users >= guestAddressBacklog {
+		return nil, nil
+	}
+	lane.users++
+	return lane.slots, func() {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		lane.users--
+		if lane.users == 0 {
+			delete(q.links, key)
+		}
+	}
+}
+
 // Admission joins the bounded queue before it opens a database transaction or
 // reserves a failed-attempt slot. This keeps one office burst from using the
 // database pool or prematurely spending the office's failure budget.
 func (s *Server) enterGuestEntry(w http.ResponseWriter, r *http.Request, address string) (func(), error) {
+	return s.enterGuestRedemption(w, r, address, "")
+}
+
+func (s *Server) enterGuestRedemption(w http.ResponseWriter, r *http.Request, address, linkHash string) (func(), error) {
 	busy := func() (func(), error) {
 		w.Header().Set("Retry-After", "1")
 		return nil, &apiError{503, "guest_entry_busy", "Many people are trying to enter. Try again in a moment.", nil}
@@ -60,18 +98,50 @@ func (s *Server) enterGuestEntry(w http.ResponseWriter, r *http.Request, address
 	if !s.guestEntryByAddress.claim(address) {
 		return busy()
 	}
+	var slot chan struct{}
+	var forget func()
+	if linkHash != "" {
+		slot, forget = s.guestEntryByLink.reserve(linkHash)
+		if slot == nil {
+			s.guestEntryByAddress.release(address)
+			return busy()
+		}
+	}
+	leaveBacklog := func() {
+		if forget != nil {
+			forget()
+		}
+		s.guestEntryByAddress.release(address)
+	}
 	select {
 	case s.guestEntryQueue <- struct{}{}:
 		depth = len(s.guestEntryQueue)
 	default:
-		s.guestEntryByAddress.release(address)
+		leaveBacklog()
 		return busy()
 	}
-	leaveQueue := func() {
-		<-s.guestEntryQueue
-		s.guestEntryByAddress.release(address)
+	ctx, cancel := context.WithTimeout(r.Context(), guestEntryWait)
+	defer cancel()
+	if slot != nil {
+		select {
+		case slot <- struct{}{}:
+		case <-ctx.Done():
+			<-s.guestEntryQueue
+			leaveBacklog()
+			if err := r.Context().Err(); err != nil {
+				return nil, err
+			}
+			return busy()
+		}
 	}
-	release, ok := s.guestEntryGate.enter(r.Context(), address, guestEntryWait)
+	leaveQueue := func() {
+		if slot != nil {
+			<-slot
+		}
+		<-s.guestEntryQueue
+		leaveBacklog()
+	}
+	release, ok := s.guestEntryGate.enter(ctx, address, guestEntryWait)
 	if !ok {
 		leaveQueue()
 		if err := r.Context().Err(); err != nil {
