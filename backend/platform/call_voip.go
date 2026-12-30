@@ -142,8 +142,8 @@ func (p VoIPPush) Payload() map[string]any {
 // VoIPSender delivers one VoIP push to one PushKit token. It returns
 // ErrPushDeviceGone for a token the provider reports unregistered (410),
 // ErrVoIPBadDeviceToken for a token the provider calls invalid for the
-// environment it was sent to, and ErrPushExpired when the ring ended before
-// the send.
+// environment it was sent to, errVoIPTopicRejected for an explicit rejection
+// of the VoIP topic, and ErrPushExpired when the ring ended before the send.
 type VoIPSender interface {
 	SendVoIP(ctx context.Context, token CommunicationVoIPToken, push VoIPPush) error
 }
@@ -152,6 +152,8 @@ type VoIPSender interface {
 // was sent to the wrong environment (sandbox vs production), so it never
 // deletes a token on first sight.
 var ErrVoIPBadDeviceToken = errors.New("VoIP push token rejected for this environment")
+
+var errVoIPTopicRejected = errors.New("APNs rejected the VoIP topic")
 
 // voipEnvironments is implemented by senders that know which APNs
 // environments they can reach; the worker retries a BadDeviceToken once
@@ -306,17 +308,54 @@ func revokeVoIPTokens(tx *gorm.DB, userID string, hashes []string) error {
 	return tx.Where("user_id=? AND session_hash IN ?", userID, hashes).Delete(&CommunicationVoIPToken{}).Error
 }
 
-// voipRingsDevice reports whether device rings through CallKit: VoIP sending
-// is configured and the device holds an active VoIP token of its current
-// session. Its ordinary call alert is then superseded (one ringing surface per
-// device). A suspect token (one BadDeviceToken) keeps the ordinary alert.
-func (s *Server) voipRingsDevice(tx *gorm.DB, device CommunicationDevice) (bool, error) {
+// ordinaryVoIPCallAlert waits for the durable VoIP decision before allowing
+// an ordinary APNs call alert. A registration alone is not provider acceptance.
+// An ambiguous delivery failure can still have rung the phone, so only a
+// definite rejection without an earlier attempt allows fallback.
+func (s *Server) ordinaryVoIPCallAlert(tx *gorm.DB, device CommunicationDevice, hint PushHint, now time.Time) (outcome string, pending bool, err error) {
 	if s.opts.VoIPSender == nil || device.Platform != "ios" {
-		return false, nil
+		return "", false, nil
 	}
-	var n int64
-	e := tx.Model(&CommunicationVoIPToken{}).Where("device_id=? AND user_id=? AND session_hash=? AND status=?", device.ID, device.UserID, device.SessionHash, voipTokenActive).Count(&n).Error
-	return n > 0, e
+	var ring CommunicationCallVoIPPush
+	err = tx.Select("ring_outcome", "ring_attempts").First(&ring, "call_id=? AND device_id=? AND company_id=? AND user_id=?", hint.CallID, device.ID, hint.CompanyID, device.UserID).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		var tokens int64
+		err := tx.Model(&CommunicationVoIPToken{}).
+			Where("device_id=? AND user_id=? AND session_hash=? AND status<>?", device.ID, device.UserID, device.SessionHash, voipTokenRetired).
+			Count(&tokens).Error
+		if err != nil || tokens != 0 {
+			return "", tokens != 0, err
+		}
+		// If the phone registers its first VoIP token during this call, the
+		// native worker must not add a ring after the ordinary alert was chosen.
+		res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&CommunicationCallVoIPPush{
+			CallID: hint.CallID, DeviceID: device.ID, CompanyID: hint.CompanyID, UserID: device.UserID,
+			ExpiresAt: hint.callExpires, RingOutcome: voipOutcomeUnavailable, CreatedAt: now,
+		})
+		return "", res.RowsAffected == 0, res.Error
+	case err != nil:
+		return "", false, err
+	}
+	switch ring.RingOutcome {
+	case "":
+		return "", true, nil
+	case voipOutcomeAccepted:
+		return pushOutcomeSuperseded, false, nil
+	case voipOutcomeGone, voipOutcomeUnavailable:
+		if ring.RingAttempts <= 1 {
+			return "", false, nil
+		}
+	case voipOutcomeDenied:
+		return pushOutcomeDenied, false, nil
+	case voipOutcomeDND:
+		return pushOutcomeDND, false, nil
+	case voipOutcomePolicy, voipOutcomeQuiet:
+		return pushOutcomePolicy, false, nil
+	case voipOutcomeExpired:
+		return pushOutcomeExpired, false, nil
+	}
+	return pushOutcomeUnavailable, false, nil
 }
 
 // RunCallVoIPPush queues and sends VoIP rings for ringing calls, sends the
@@ -437,11 +476,13 @@ func (s *Server) sendVoIPRings(ctx context.Context, now time.Time) (int, error) 
 			failures = append(failures, s.retireVoIPToken(ctx, send.token), s.finishVoIPRing(ctx, job, lease, voipOutcomeGone))
 		case errors.Is(e, ErrVoIPBadDeviceToken):
 			retired, markErr := s.markVoIPTokenBad(ctx, send.token)
-			outcome := voipOutcomeFailed
+			outcome := voipOutcomeUnavailable
 			if retired {
 				outcome = voipOutcomeGone
 			}
 			failures = append(failures, markErr, s.finishVoIPRing(ctx, job, lease, outcome))
+		case errors.Is(e, errVoIPTopicRejected):
+			failures = append(failures, e, s.finishVoIPRing(ctx, job, lease, voipOutcomeUnavailable))
 		case errors.Is(e, ErrPushExpired):
 			failures = append(failures, s.finishVoIPRing(ctx, job, lease, voipOutcomeExpired))
 		default:

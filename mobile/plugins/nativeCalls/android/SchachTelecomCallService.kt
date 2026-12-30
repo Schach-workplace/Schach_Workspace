@@ -33,7 +33,10 @@ class SchachTelecomCallService : Service() {
     when (intent?.action) {
       // Started with startForegroundService: startForeground comes first on
       // every path, even when the call is already gone (then stop at once).
-      ACTION_RING -> if (call != null) start(NativeCallEngine.ringingNotification(this, call), withMicrophone = false) else stopPlaceholder()
+      ACTION_RING -> if (call != null) {
+        start(NativeCallEngine.ringingNotification(this, call), withMicrophone = false)
+        NativeCallEngine.finishInitialRing(this, call)
+      } else stopPlaceholder()
       ACTION_CONNECTING -> if (call != null) start(NativeCallEngine.connectingNotification(this, call), withMicrophone = false) else stopPlaceholder()
       ACTION_ONGOING -> if (call != null) start(NativeCallEngine.ongoingNotification(this, call, microphoneBlocked = false), withMicrophone = false) else stopPlaceholder()
       // A plain start (the service already runs in the foreground).
@@ -69,6 +72,8 @@ class SchachTelecomCallService : Service() {
       try {
         NotificationManagerCompat.from(this).notify(notification.first, notification.second)
       } catch (_: SecurityException) {
+      } catch (_: IllegalArgumentException) {
+        // Some devices require CallStyle to be attached to the service.
       }
       if (!foreground) stopSelf()
       false
@@ -182,7 +187,10 @@ class SchachTelecomCallService : Service() {
         try {
           NotificationManagerCompat.from(context).notify(NativeCallEngine.notificationId(callId), NativeCallEngine.ringingNotification(context, call).second)
         } catch (_: SecurityException) {
+        } catch (_: IllegalArgumentException) {
+          // The platform rejected the standalone CallStyle notification.
         }
+        NativeCallEngine.finishInitialRing(context, call)
       }
     }
 

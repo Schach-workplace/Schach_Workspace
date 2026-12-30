@@ -200,21 +200,32 @@ object NativeCallEngine {
   // ---- incoming ----------------------------------------------------------
 
   /** A pushed invitation: ring provisionally and ask the app to re-validate. */
-  fun incoming(source: Context, call: NativeCall) {
-    // Telecom callbacks outlive the FCM service: keep the application context.
+  fun incoming(source: Context, call: NativeCall, onRingPosted: () -> Unit): Boolean {
     val context = source.applicationContext
     val now = System.currentTimeMillis()
-    if (!NativeCallStore.armed(context) || call.expiresAt <= now) return
+    if (!NativeCallStore.armed(context) || call.expiresAt <= now) return false
     // Notifications off: nothing native could be seen; the in-app ring (T028)
     // takes the call in the foreground and history shows it as missed.
-    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
-    if (NativeCallStore.get(call.callId) != null || NativeCallStore.wasEnded(context, call.callId, now)) return
+    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+    if (NativeCallStore.get(call.callId) != null || NativeCallStore.wasEnded(context, call.callId, now)) return false
     // One call at a time: a second invitation while talking is left to the in-app list.
-    if (NativeCallStore.all().any { it.state == "active" || it.state == "answering" || it.state == "connecting" }) return
+    if (NativeCallStore.all().any { it.state == "active" || it.state == "answering" || it.state == "connecting" }) return false
+    call.initialRingComplete = onRingPosted
     NativeCallStore.put(call)
-    SchachTelecomCallService.ring(context, call.callId)
-    addTelecomCall(context, call, incoming = true)
     scheduleExpiry(context, call)
+    SchachTelecomCallService.ring(context, call.callId)
+    return true
+  }
+
+  /** Once the native notice is posted, release the FCM worker and start validation. */
+  fun finishInitialRing(source: Context, call: NativeCall) {
+    val complete = call.initialRingComplete ?: return
+    call.initialRingComplete = null
+    complete()
+    if (call.state != "provisional") return
+    // Telecom callbacks outlive the service, so keep the application context.
+    val context = source.applicationContext
+    addTelecomCall(context, call, incoming = true)
     SchachCallTaskService.start(context, action("validate", call))
   }
 
@@ -810,6 +821,7 @@ object NativeCallEngine {
       .setPublicVersion(public)
       .setOngoing(true)
       .setAutoCancel(false)
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       // Confirming the caller re-posts the ring: do not restart the alert.
       .setOnlyAlertOnce(true)
       .setTimeoutAfter(maxOf(1_000L, call.expiresAt - System.currentTimeMillis()))

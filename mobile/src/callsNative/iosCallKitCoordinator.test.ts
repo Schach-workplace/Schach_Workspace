@@ -444,6 +444,9 @@ describe("VoIP token lifecycle and sign-out (T031.01)", () => {
     t.coordinator.start();
     await t.coordinator.registerVoip("dev_phone");
     expect(iosCallKitSnapshot().mode).toBe(false);
+    await t.coordinator.registerVoip("dev_phone");
+    expect(t.api.registerVoip).toHaveBeenCalledTimes(2);
+    expect(iosCallKitSnapshot().mode).toBe(true);
   });
 
   it("removes the registration when PushKit invalidates the token", async () => {
@@ -451,10 +454,76 @@ describe("VoIP token lifecycle and sign-out (T031.01)", () => {
     t.native.setRegistration({ token: "a".repeat(64), environment: "production" });
     t.coordinator.start();
     await t.coordinator.registerVoip("dev_phone");
+    t.native.setRegistration(null);
     t.native.emit("voipTokenInvalidated", {});
     await t.flush();
     expect(t.api.unregisterVoip).toHaveBeenCalledWith("dev_phone");
     expect(iosCallKitSnapshot().mode).toBe(false);
+  });
+
+  it("ignores a registration acknowledgement that arrives after sign-out", async () => {
+    const t = setup();
+    t.native.setRegistration({ token: "a".repeat(64), environment: "production" });
+    let acknowledge!: (value: { enabled: boolean }) => void;
+    t.api.registerVoip.mockImplementationOnce(() => new Promise((resolve) => { acknowledge = resolve; }));
+    t.coordinator.start();
+    const pending = t.coordinator.registerVoip("dev_phone", "bob");
+    await t.flush();
+    expect(t.api.registerVoip).toHaveBeenCalledTimes(1);
+
+    t.coordinator.signOut();
+    acknowledge({ enabled: true });
+    await pending;
+    expect(iosCallKitSnapshot().mode).toBe(false);
+  });
+
+  it("ignores an old token rejection and registers its replacement after the first write", async () => {
+    const t = setup();
+    const first = { token: "a".repeat(64), environment: "production" };
+    const replacement = { token: "b".repeat(64), environment: "sandbox" };
+    t.native.setRegistration(first);
+    let reject!: (reason: unknown) => void;
+    t.api.registerVoip.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+    t.coordinator.start();
+    const pending = t.coordinator.registerVoip("dev_phone", "bob");
+    await t.flush();
+    t.native.setRegistration(replacement);
+    t.native.emit("voipToken", replacement);
+    await t.flush();
+    expect(t.api.registerVoip).toHaveBeenCalledTimes(1);
+
+    reject({ status: 410, code: "voip_token_retired" });
+    await pending;
+    await t.flush();
+    expect(t.native.refreshVoIP).not.toHaveBeenCalled();
+    expect(t.api.registerVoip).toHaveBeenNthCalledWith(2, "dev_phone", replacement.token, replacement.environment);
+    expect(iosCallKitSnapshot().mode).toBe(true);
+  });
+
+  it("finishes an invalidation before registering the next PushKit token", async () => {
+    const t = setup();
+    const first = { token: "a".repeat(64), environment: "production" };
+    const replacement = { token: "b".repeat(64), environment: "production" };
+    t.native.setRegistration(first);
+    t.coordinator.start();
+    await t.coordinator.registerVoip("dev_phone", "bob");
+    let acknowledge!: (value: object) => void;
+    t.api.unregisterVoip.mockImplementationOnce(() => new Promise((resolve) => { acknowledge = resolve; }));
+
+    t.native.setRegistration(null);
+    t.native.emit("voipTokenInvalidated", {});
+    await t.flush();
+    expect(t.api.unregisterVoip).toHaveBeenCalledWith("dev_phone");
+    expect(iosCallKitSnapshot().mode).toBe(false);
+    t.native.setRegistration(replacement);
+    t.native.emit("voipToken", replacement);
+    await t.flush();
+    expect(t.api.registerVoip).toHaveBeenCalledTimes(1);
+
+    acknowledge({});
+    await t.flush();
+    expect(t.api.registerVoip).toHaveBeenNthCalledWith(2, "dev_phone", replacement.token, replacement.environment);
+    expect(iosCallKitSnapshot().mode).toBe(true);
   });
 
   it("sign-out (scope reset) ends CallKit and stops VoIP; a company switch does not", async () => {
@@ -568,7 +637,7 @@ describe("fix round 1: answer outcome, release, audio engine, VoIP registration"
     expect(t.coordinator.ownsAudio("call_5")).toBe(false);
   });
 
-  it("stops registering for the session on 404 (older server), and starts again on a new sign-in", async () => {
+  it("retries a 404 on return to foreground and rebinds the same user after sign-in", async () => {
     const t = setup();
     t.native.setRegistration({ token: "a".repeat(64), environment: "production" });
     t.api.registerVoip.mockRejectedValueOnce({ status: 404, code: "" });
@@ -577,12 +646,11 @@ describe("fix round 1: answer outcome, release, audio engine, VoIP registration"
     await t.coordinator.registerVoip("dev_phone", "bob");
     expect(iosCallKitSnapshot().mode).toBe(false);
     await t.coordinator.registerVoip("dev_phone", "bob");
-    t.native.emit("voipToken", { token: "a".repeat(64), environment: "production" });
-    await t.flush();
-    expect(t.api.registerVoip).toHaveBeenCalledTimes(1);
-    await t.coordinator.registerVoip("dev_phone", "carol");
     expect(t.api.registerVoip).toHaveBeenCalledTimes(2);
     expect(iosCallKitSnapshot().mode).toBe(true);
+    t.hooks.sessionKey.mockReturnValue("session_2");
+    await t.coordinator.registerVoip("dev_phone", "bob");
+    expect(t.api.registerVoip).toHaveBeenCalledTimes(3);
   });
 
   it("asks PushKit for its current token when the server retired the registered one", async () => {

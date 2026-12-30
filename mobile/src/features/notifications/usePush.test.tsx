@@ -28,6 +28,8 @@ const env = vi.hoisted(() => ({
   asked: 0,
   remembered: [] as string[],
   native: undefined as undefined | Record<string, (...given: never[]) => Promise<unknown>>,
+  nativeDelivery: undefined as string | undefined,
+  savedDevice: null as string | null,
   opened: "",
   tapped: () => {},
   appState: (() => {}) as (state: string) => void,
@@ -37,7 +39,10 @@ const env = vi.hoisted(() => ({
   noToken: "",
 }));
 vi.mock("expo", () => ({ isRunningInExpoGo: () => env.go }));
-vi.mock("expo-secure-store", () => ({ getItemAsync: async () => null, setItemAsync: async () => {} }));
+vi.mock("expo-secure-store", () => ({
+  getItemAsync: async () => env.savedDevice,
+  setItemAsync: async (_key: string, id: string) => { env.savedDevice = id; },
+}));
 vi.mock("expo-router", () => ({
   router: { push: (to: unknown) => env.push.push(to) },
   usePathname: () => env.address,
@@ -63,7 +68,7 @@ vi.mock("../../client", () => ({
 }));
 vi.mock("../../callsNative/bridge", () => ({
   ANDROID_TELECOM_DELIVERY: "android_telecom_v1",
-  nativeCallDelivery: async () => undefined,
+  nativeCallDelivery: async () => env.nativeDelivery,
   nativeCalls: () => env.native,
   onNativeAlertOpened: (listener: () => void) => {
     env.tapped = listener;
@@ -154,7 +159,7 @@ beforeEach(async () => {
   Object.assign(env, {
     go: false, platform: "android", granted: true, canAskAgain: true, resume: false, address: "/home", push: [],
     handler: null, removed: 0, last: null, asked: 0, remembered: [], native: undefined, opened: "", phone: [],
-    state: "active", categories: [], noToken: "",
+    state: "active", categories: [], noToken: "", nativeDelivery: undefined, savedDevice: null,
   });
   onButtonResult = undefined;
   env.channels.clear();
@@ -182,6 +187,34 @@ it("attaches the token again after a sign-in when the person wanted alerts befor
   await show();
   await act(async () => vi.waitFor(() => expect(devices()).not.toHaveLength(0), patient));
   expect(devices()).toEqual([expect.objectContaining({ pushProvider: "fcm", pushToken: "token-1" })]);
+});
+
+it("saves the new Android device and arms the receiver before advertising native calls", async () => {
+  env.resume = true;
+  env.nativeDelivery = "android_telecom_v1";
+  const arm = vi.fn(async () => {
+    expect(env.savedDevice).toBe("device");
+    expect(devices()).toEqual([{ platform: "android", name: "Workspace mobile" }]);
+  });
+  env.native = { arm };
+  await show();
+  await act(async () => vi.waitFor(() => expect(push.device).toBe("device"), patient));
+  expect(arm).toHaveBeenCalledOnce();
+  expect(devices()[1]).toMatchObject({
+    deviceId: "device", callDelivery: "android_telecom_v1", pushProvider: "fcm", pushToken: "token-1",
+  });
+});
+
+it("registers ordinary Android notifications when the saved device cannot arm for calls", async () => {
+  env.resume = true;
+  env.nativeDelivery = "android_telecom_v1";
+  env.savedDevice = "device";
+  env.native = { arm: async () => { throw new Error("Call service unavailable"); } };
+  await show();
+  await act(async () => vi.waitFor(() => expect(push.device).toBe("device"), patient));
+  expect(devices()).toEqual([expect.objectContaining({
+    deviceId: "device", callDelivery: "", pushProvider: "fcm", pushToken: "token-1",
+  })]);
 });
 
 it("makes exactly five groups, and the old names are gone", async () => {

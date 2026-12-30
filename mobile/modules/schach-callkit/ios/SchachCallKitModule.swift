@@ -11,18 +11,14 @@ public class SchachCallKitModule: Module {
       "answer", "end", "mute", "audioActivated", "audioDeactivated", "reportFailed"
     )
 
-    OnStartObserving {
-      SchachCallKitController.shared.attach { [weak self] name, body in
-        self?.sendEvent(name, body)
-      }
-    }
-
     OnStopObserving {
       SchachCallKitController.shared.detach()
     }
 
-    Function("takePendingEvents") { () -> [[String: Any]] in
-      SchachCallKitController.shared.takePendingEvents()
+    Function("takePendingEvents") { [weak self] () -> [[String: Any]] in
+      SchachCallKitController.shared.takePendingEvents { [weak self] name, body in
+        self?.sendEvent(name, body)
+      }
     }
 
     Function("enableVoIP") {

@@ -6,10 +6,18 @@ package __PACKAGE__
 // every other message, and the token callbacks, go to expo-notifications
 // unchanged, so the finished alerts of an older server still show.
 
+import android.os.Looper
+import android.os.SystemClock
 import com.google.firebase.messaging.RemoteMessage
 import expo.modules.notifications.service.ExpoFirebaseMessagingService
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class SchachCallMessagingService : ExpoFirebaseMessagingService() {
+  companion object {
+    private const val RING_POST_WAIT_MS = 2_000L
+  }
+
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
     val data = remoteMessage.data
     if (SchachAlerts.isAlert(data)) {
@@ -20,24 +28,33 @@ class SchachCallMessagingService : ExpoFirebaseMessagingService() {
       super.onMessageReceived(remoteMessage)
       return
     }
-    // A malformed call message is dropped: it never becomes a notification.
-    NativeCallEngine.onMain { handle(data) }
-  }
-
-  private fun handle(data: Map<String, String>) {
     NativeCallPush.invite(data)?.let {
-      NativeCallEngine.incoming(this, it)
+      val posted = CountDownLatch(1)
+      val deadline = SystemClock.elapsedRealtime() + RING_POST_WAIT_MS
+      NativeCallEngine.onMain {
+        if (!NativeCallEngine.incoming(this, it, posted::countDown)) posted.countDown()
+      }
+      // Keep the FCM handler active until the service has posted the ring.
+      // Never wait on the main thread or extend the deadline during JS start.
+      val remaining = deadline - SystemClock.elapsedRealtime()
+      if (remaining > 0 && Looper.myLooper() != Looper.getMainLooper()) {
+        posted.await(remaining, TimeUnit.MILLISECONDS)
+      }
       return
     }
-    NativeCallPush.cancel(data)?.let { (callId, reason) ->
-      val known = NativeCallStore.get(callId)
-      if (known == null) {
-        // The stop overtook its invitation: never ring for this call later.
-        NativeCallStore.rememberEnded(this, callId, System.currentTimeMillis() + 120_000)
-      } else if (known.state == "provisional" || known.state == "ringing") {
-        NativeCallEngine.dismiss(this, callId, reason)
-      }
-      // answering/active: the call room on this device decides (T028).
+    // A malformed call message is dropped: it never becomes a notification.
+    val cancel = NativeCallPush.cancel(data) ?: return
+    NativeCallEngine.onMain { handleCancellation(cancel.first, cancel.second) }
+  }
+
+  private fun handleCancellation(callId: String, reason: String) {
+    val known = NativeCallStore.get(callId)
+    if (known == null) {
+      // The stop overtook its invitation: never ring for this call later.
+      NativeCallStore.rememberEnded(this, callId, System.currentTimeMillis() + 120_000)
+    } else if (known.state == "provisional" || known.state == "ringing") {
+      NativeCallEngine.dismiss(this, callId, reason)
     }
+    // answering/active: the call room on this device decides (T028).
   }
 }

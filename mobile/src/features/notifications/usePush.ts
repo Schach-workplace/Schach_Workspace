@@ -137,30 +137,52 @@ export function usePush(options: PushOptions) {
     // the first acknowledged device ID for the next request in this session.
     const next = mine.pending.catch(() => {}).then(async () => {
       if (!current()) return;
-      const id = mine.id || (await SecureStore.getItemAsync("schach.device." + userId));
+      const deviceKey = "schach.device." + userId;
+      let id = mine.id || (await SecureStore.getItemAsync(deviceKey));
       if (!current()) return;
       // T030: the native call capability of this build (omitted where none exists).
-      const callDelivery = await nativeCallDelivery();
+      let callDelivery = await nativeCallDelivery();
       if (!current()) return;
-      const register = (own: boolean) =>
+      const register = (own: boolean, delivery: string | undefined, sendToken = true) =>
         client.request<{ id: string }>("/devices", "POST", {
           ...(id ? { deviceId: id } : {}),
           platform,
           name: "Workspace mobile",
-          ...(token ? { pushProvider: platform === "ios" ? "apns" : "fcm", pushToken: pushData } : {}),
-          ...(callDelivery !== undefined ? { callDelivery } : {}),
+          ...(sendToken && token ? { pushProvider: platform === "ios" ? "apns" : "fcm", pushToken: pushData } : {}),
+          ...(delivery !== undefined ? { callDelivery: delivery } : {}),
           ...(own ? { alertDelivery: PREVIEW_DELIVERY } : {}),
         });
+      if (callDelivery === ANDROID_TELECOM_DELIVERY) {
+        // A push can arrive as soon as the server saves the capability. The
+        // headless task must already be able to restore this device ID, and
+        // the native receiver must already be armed. On a fresh install,
+        // reserve the ID first without supplying a push token.
+        if (!id) {
+          const initial = await register(false, undefined, false);
+          if (!current()) return;
+          id = mine.id = initial.id;
+        }
+        try {
+          await SecureStore.setItemAsync(deviceKey, id);
+          if (!current()) return;
+          const surface = nativeCalls();
+          if (surface) await surface.arm();
+          else callDelivery = "";
+        } catch {
+          // Keep ordinary notifications available if native setup fails.
+          callDelivery = "";
+        }
+        if (!current()) return;
+      }
       // iPhone: the helper of plugins/withAlertContent adds the words; without it the general text stays.
       let ownAlerts = platform === "ios" || typeof nativeCalls()?.armAlerts === "function";
-      const result = await register(ownAlerts).catch((e: { status?: number }) => {
+      const result = await register(ownAlerts, callDelivery).catch((e: { status?: number }) => {
         // An older server refuses a field that it does not know: its alerts come as before.
         if (!ownAlerts || e.status !== 400 || !current()) throw e;
         ownAlerts = false;
-        return register(false);
+        return register(false, callDelivery);
       });
       if (!current()) return;
-      if (callDelivery === ANDROID_TELECOM_DELIVERY) await nativeCalls()?.arm().catch(() => {});
       if (ownAlerts) await nativeCalls()?.armAlerts?.().catch(() => {});
       mine.id = result.id;
       if (push && token) {
@@ -168,7 +190,7 @@ export function usePush(options: PushOptions) {
         await rememberPushEnabled(userId);
       }
       setDevice(result.id);
-      await SecureStore.setItemAsync("schach.device." + userId, result.id);
+      if (callDelivery !== ANDROID_TELECOM_DELIVERY || result.id !== id) await SecureStore.setItemAsync(deviceKey, result.id);
     });
     mine.pending = next;
     await next;
