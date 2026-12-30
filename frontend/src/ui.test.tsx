@@ -136,11 +136,11 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     await user().click(screen.getByRole('button', { name: /^Overdue tasks/ }));
     await screen.findByRole('heading', { name: 'All tasks' });
     const table = screen.getByRole('table');
-    expect(within(table).getAllByRole('row').length).toBe(overdue.length + 1);
+    expect(within(table).getAllByRole('button')).toHaveLength(overdue.length);
     for (const task of overdue) expect(within(table).getByText(task.title)).toBeTruthy();
     await user().click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(within(screen.getByRole('table')).getAllByRole('row').length).toBe(
-      data.tasks.length + 1,
+    expect(within(screen.getByRole('table')).getAllByRole('button')).toHaveLength(
+      data.tasks.length,
     );
   });
 
@@ -459,8 +459,8 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     await screen.findByRole('heading', { name: 'Your business, in focus.' });
     await actor.click(screen.getByRole('button', { name: 'All tasks' }));
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
-    expect(within(screen.getByRole('table')).getAllByRole('row').length).toBe(
-      (await demo.readDemoWorkspace('c-meridian', 'u-founder')).tasks.length + 1,
+    expect(within(screen.getByRole('table')).getAllByRole('button')).toHaveLength(
+      (await demo.readDemoWorkspace('c-meridian', 'u-founder')).tasks.length,
     );
   });
 
