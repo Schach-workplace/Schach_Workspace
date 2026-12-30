@@ -38,6 +38,7 @@ test('E02 opens an explicit legacy workspace task over the remembered tenant', a
     await page.keyboard.press('Escape');
     await expect(page).toHaveURL(/\/w\/c-schach\/tasks$/);
 
+    await page.getByRole('textbox', { name: 'Search tasks', exact: true }).fill(taskTitle);
     await page.locator('.task-open').filter({ hasText: taskTitle }).click();
     await expect(page).toHaveURL(new RegExp(path + '$'));
     await expect(page.getByRole('dialog')).toContainText(taskTitle);
