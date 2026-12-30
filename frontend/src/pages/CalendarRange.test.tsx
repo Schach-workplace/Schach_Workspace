@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import { CalendarPage } from './CalendarWorkload';
@@ -47,11 +47,26 @@ const tasks = Array.from({ length: 109 }, (_, i) => ({
   dueTimezone: i === 106 ? 'Asia/Kolkata' : '',
   version: 1,
 }));
+let nearAgendaEnd = () => {};
+function scrollThroughAgenda() {
+  act(() => nearAgendaEnd());
+  act(() => nearAgendaEnd());
+}
+
 beforeEach(() => {
   clearAllDrafts();
   s.urls = [];
   s.hold = false;
   s.release = undefined;
+  nearAgendaEnd = () => {};
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(notify: IntersectionObserverCallback) {
+      nearAgendaEnd = () =>
+        notify([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+    }
+    observe() {}
+    disconnect() {}
+  });
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-10-11T06:00:00Z'));
   s.w = {
@@ -114,16 +129,19 @@ const mount = (onTask: (id: string) => void = () => {}) =>
 it('shows complete >100 current range including the older and company-local timed task, then includes accepted and closed', async () => {
   mount();
   await waitFor(() => expect(screen.getByText('107 deadlines on this day')).toBeTruthy());
+  expect(screen.queryByText('Older beyond first100')).toBeNull();
+  scrollThroughAgenda();
   expect(screen.getByText('Older beyond first100')).toBeTruthy();
   expect(screen.getByText('Timed local midnight')).toBeTruthy();
   expect(s.urls[0]).toContain('/planning/calendar?');
   expect(s.urls[0]).toContain('openOnly=true');
   fireEvent.click(screen.getByLabelText('Open work only'));
   await waitFor(() => expect(screen.getByText('109 deadlines on this day')).toBeTruthy());
+  scrollThroughAgenda();
   expect(screen.getByText('Accepted older')).toBeTruthy();
   expect(s.urls.at(-1)).toContain('openOnly=false');
 });
-it('brings the full agenda into view from the overflow count even when the date is already selected', async () => {
+it('brings the agenda into view from the overflow count and opens a task after scrolling', async () => {
   const onTask = vi.fn();
   mount(onTask);
   const more = await screen.findByRole('button', { name: '+105 more' });
@@ -135,6 +153,7 @@ it('brings the full agenda into view from the overflow count even when the date 
     fireEvent.click(more);
     expect(document.activeElement).toBe(agenda);
     expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' });
+    scrollThroughAgenda();
     fireEvent.click(screen.getByRole('button', { name: /Older beyond first100/ }));
     expect(onTask).toHaveBeenCalledWith('cal-105');
   } finally {
@@ -277,6 +296,7 @@ it('uses the complete response company-date projection when bootstrap timezone i
   s.w.data.company.timezone = 'UTC';
   mount();
   await waitFor(() => expect(screen.getByText('107 deadlines on this day')).toBeTruthy());
+  scrollThroughAgenda();
   expect(screen.getByText('Timed local midnight')).toBeTruthy();
   expect(screen.getByText(/^Deadlines in Kolkata/)).toBeTruthy();
 });

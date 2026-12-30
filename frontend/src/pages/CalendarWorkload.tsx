@@ -405,7 +405,15 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
           roomKind={instantMeeting.callKind} title={instantMeeting.title ?? 'Meeting'} onClose={() => setInstantMeeting(null)} />
       )}
       <Card className="panel">
-        {complete && <TaskTable tasks={selectedTasks} data={data} onTask={onTask} compact />}
+        {complete && (
+          <TaskTable
+            tasks={selectedTasks}
+            data={data}
+            onTask={onTask}
+            compact
+            paginationKey={JSON.stringify([companyId, userId, data.readBasis, selected, department, owner, openOnly])}
+          />
+        )}
         {!complete && agenda.error && (
           <Button
             className="button button-secondary calendar-retry"

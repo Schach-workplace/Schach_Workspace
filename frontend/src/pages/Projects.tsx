@@ -212,7 +212,7 @@ export default function Projects({
           </div>
           {schedule && <ScheduleReview tasks={tasks} onDone={() => setSchedule(false)} />}
           <Card as="section" className="panel">
-            <TaskTable data={data} tasks={tasks} onTask={onTask} />
+            <TaskTable data={data} tasks={tasks} onTask={onTask} paginationKey={current.data!.project.id} />
           </Card>
         </>
       ) : (
