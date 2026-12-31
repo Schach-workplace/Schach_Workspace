@@ -3,15 +3,16 @@
 import { useEffect, useState } from "react";
 import { useReduceMotion } from "../../ui/useMotion";
 import { phoneValues } from "../shell/lastCompany";
+import type { CompanyLook } from "../look/companyLook";
 import { PRODUCTS } from "./ProductPicture";
 
 export const PICTURE_MS = 5000;
 export const picturesKey = (userId: string) => "schach.home-pictures." + userId;
 
-export function usePictures(userId: string, visible: boolean) {
+export function usePictures(userId: string, visible: boolean, look: CompanyLook = "schach") {
   const reduceMotion = useReduceMotion();
   const [choice, setChoice] = useState<{ userId: string; paused: boolean } | null>(null);
-  const [shown, setShown] = useState(0); // 0 is Mivan: the opening ends with it
+  const [shown, setShown] = useState(0); // 0: the opening ends with this picture
   const known = choice?.userId === userId;
   const paused = known && choice.paused;
 
@@ -38,7 +39,7 @@ export function usePictures(userId: string, visible: boolean) {
   }, [moves]);
 
   return {
-    product: PRODUCTS[shown % PRODUCTS.length],
+    product: PRODUCTS[look][shown % PRODUCTS[look].length],
     /** A picture was there before this one, so it fades in. */
     changed: shown > 0,
     paused,

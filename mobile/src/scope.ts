@@ -9,6 +9,7 @@ import { installNativeCallSurface } from "./callsNative/bridge";
 import { resetIosCallKit } from "./callsNative/iosCallKitState";
 import { savedData } from "./features/shell/savedData";
 import { keptForms } from "./features/shell/keepForm";
+import { keepLook } from "./features/look/companyLook";
 import { openedRecently } from "./features/search/openedRecently";
 
 export {
@@ -28,6 +29,11 @@ registerScopeReset("saved_data", () => void savedData.reset());
 registerScopeReset("kept_forms", () => keptForms.clear());
 // M3-T04: the kind and ID of the records the person opened last.
 registerScopeReset("opened_recently", () => void openedRecently.clear());
+
+// The look of the company for the next start. After a sign-out the phone shows both companies again.
+registerScopeReset("company_look", (reason) => {
+  if (reason === "logout") void keepLook(null);
+});
 
 // Shared sockets are keyed by sign-in generation and company. A hard denial
 // keeps them for still-mounted views (the server already revoked the

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android keeps the name of the chosen style until it is changed. So these names must never change. -->
+<resources>
+  <style name="SchachSplashLook" parent="android:Theme.DeviceDefault.NoActionBar">
+    <item name="android:windowSplashScreenBackground">#222527</item>
+  </style>
+  <style name="SchachSplashLook.Schach">
+    <item name="android:windowSplashScreenAnimatedIcon">@drawable/schach_splash_look_schach</item>
+  </style>
+  <style name="SchachSplashLook.Karotrip">
+    <item name="android:windowSplashScreenAnimatedIcon">@drawable/schach_splash_look_karotrip</item>
+  </style>
+</resources>

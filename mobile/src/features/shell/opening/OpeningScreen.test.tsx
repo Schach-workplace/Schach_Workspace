@@ -4,6 +4,7 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Text } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LOOK_KEY } from "../../look/companyLook";
 import { OPENING_DAY_KEY, openingDay } from "./openingRule";
 import { OpeningScreen, type OpeningScreenProps } from "./OpeningScreen";
 import { BUILDING_HOLD_MS, BUILDING_MS, FULL_TIMES, LEAVE_PACE, SHORT_TIMES, TO_HOME, TO_SIGN_IN } from "./timeline";
@@ -109,6 +110,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ now: NOW });
   Object.assign(phone, { storage: true, link: null, notification: null, reduceMotion: false });
   phone.stored.clear();
+  phone.stored.set(LOOK_KEY, "schach"); // the company of the last time
   tryAgain.mockClear();
   props = { signedIn: true, ready: true, offline: false, onTryAgain: tryAgain };
   host = document.createElement("div");
@@ -286,9 +288,13 @@ describe("slow and no internet", () => {
 
   it("does not wait for a phone that gives no answer", async () => {
     phone.storage = false;
-    await open();
+    await open({ signedIn: null, ready: false });
     await pass(500);
-    expect(building()).toBe(true);
+    // The company is not known then, so both are there; the app opens as soon as it can
+    expect(host.querySelector('[data-testid="both-marks"]')).not.toBeNull();
+    await change({ signedIn: true, ready: true });
+    await pass(SHORT_TIMES.end + 40);
+    expect(isOpen()).toBe(false);
   });
 });
 
@@ -325,5 +331,43 @@ describe("reduce motion", () => {
     expect(Number(people.style.opacity)).toBe(1);
     await change({ ready: true });
     expect(isOpen()).toBe(false);
+  });
+});
+
+describe("the look of the company", () => {
+  const has = (id: string) => !!host.querySelector(`[data-testid="${id}"]`);
+
+  it("flies for KaroTrip and ends with the first picture of its Home", async () => {
+    phone.stored.set(LOOK_KEY, "karotrip");
+    await open({ pieces: { fixed: 4, next: true } });
+    expect([building(), has("opening-flight"), has("mark-karotrip"), has("building-crane")]).toEqual([true, true, true, false]);
+    expect(find("KaroTrip. Opening Workplace")).not.toBeNull();
+    expect(host.textContent).not.toContain("safety");
+    await pass(STANDS + BUILDING_HOLD_MS + 40);
+    expect(has("home-picture-flights-4")).toBe(true);
+    await pass((TO_HOME.home.start + TO_HOME.home.length) * LEAVE_PACE);
+    expect(isOpen()).toBe(false);
+  });
+
+  it("shows both companies and no building while nobody is signed in", async () => {
+    phone.stored.set(LOOK_KEY, "none");
+    await open({ signedIn: false, ready: false });
+    expect([building(), has("both-marks"), has("opening-flight")]).toEqual([false, true, false]);
+    await pass(SHORT_TIMES.leave + 40);
+    expect(has("both-logos")).toBe(true);
+    await pass(TO_SIGN_IN.form.start + TO_SIGN_IN.form.length);
+    expect(isOpen()).toBe(false);
+  });
+
+  it("still has words and Try again when the company is not known", async () => {
+    phone.stored.delete(LOOK_KEY);
+    await open({ signedIn: null, ready: false, offline: true });
+    await pass(3000);
+    expect(host.textContent).toContain(SLOW);
+    await pass(10_000);
+    expect(host.textContent).toContain(OFFLINE);
+    await press("Try again");
+    expect(tryAgain).toHaveBeenCalledTimes(1);
+    expect(building()).toBe(false);
   });
 });

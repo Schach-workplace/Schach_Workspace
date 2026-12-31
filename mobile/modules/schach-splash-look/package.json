@@ -1,0 +1,9 @@
+{
+  "name": "schach-splash-look",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Android 12 and newer shows the mark of the open company at the next start of the app.",
+  "license": "UNLICENSED",
+  "author": "Schach Engineers",
+  "homepage": "https://schachengineers.com"
+}

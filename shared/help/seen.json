@@ -327,7 +327,7 @@
   },
   "join-with-an-invitation": {
     "web": "b56e730dde547573",
-    "app": "d9c2239d9ede6ef3"
+    "app": "2d48fa02f564762f"
   },
   "keep-a-call-in-a-small-window": {
     "app": "35195033b2da775b"
@@ -500,7 +500,7 @@
   },
   "reset-forgotten-password": {
     "web": "ac33fa637b5eec5b",
-    "app": "9aa92eda3d00d7d1"
+    "app": "1a522ee44f570604"
   },
   "review-a-milestone": {
     "web": "c378a7fad29077e6",
@@ -621,7 +621,7 @@
   },
   "sign-in-to-workplace": {
     "web": "696b60a170c088a5",
-    "app": "eafedcfcd83fe33e"
+    "app": "847dd2e5d70ecc56"
   },
   "sign-in-with-a-code": {
     "web": "696b60a170c088a5",

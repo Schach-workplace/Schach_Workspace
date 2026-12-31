@@ -27,14 +27,16 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
-import Svg, { Path, Rect } from "react-native-svg";
 import { BEND, BuildingPicture, FRONT_PIECES, partOf } from "../../../ui/BuildingPicture";
 import { Button } from "../../../ui/Button";
 import { icons } from "../../../ui/icons";
 import { color, radius, space, text } from "../../../ui/theme";
-import { BrandMark } from "../../home/BrandMark";
+import { BothLogos, BothMarks, CompanyMark, LogoLetters } from "../../look/CompanyMark";
+import { LOOK_NAMES, readLook, type CompanyLook } from "../../look/companyLook";
+import { keepsSplashLook } from "../../look/splashLook";
 import type { Pieces } from "../../home/monthNumber";
 import { pictureView, ProductPicture, PRODUCTS } from "../../home/ProductPicture";
+import { FlightPicture } from "./FlightPicture";
 import {
   FULL_ONCE_A_DAY,
   nextOpeningChange,
@@ -51,6 +53,7 @@ import {
 } from "./openingRule";
 import {
   BUILDING_MS,
+  FLIGHT_SCALE,
   FRAME,
   FULL_TIMES,
   LEAVE_PACE,
@@ -81,6 +84,8 @@ const CALM_WAIT_MS = 2500;
 /** The app never waits longer than this for the building, whatever happens. */
 const BUILDING_LIMIT_MS = 15_000;
 /** The building of the opening: ten panels, and the orange one is next. */
+/** Both marks give way to the mark of the company, where the phone cannot keep its first picture. */
+const SWAP_MS = 260;
 const DRAWN_PIECES: Pieces = { fixed: FRONT_PIECES, next: true };
 
 export type OpeningScreenProps = {
@@ -150,18 +155,21 @@ async function rememberDay(day: string) {
   else await setItemAsync(OPENING_DAY_KEY, day);
 }
 
-type Plan = { opening: Opening; reduceMotion: boolean };
+/** look: the company of the last time. null: nobody is signed in, so the opening shows both and no building. */
+type Plan = { opening: Opening; reduceMotion: boolean; look: CompanyLook | null };
 
 async function makePlan(onceADay: boolean): Promise<Plan> {
   const now = new Date();
-  const [day, openedBy, reduceMotion] = await Promise.all([
+  const [day, openedBy, reduceMotion, look] = await Promise.all([
     within(lastFullDay, null),
     whatOpenedTheApp(),
     within(() => AccessibilityInfo.isReduceMotionEnabled(), true), // no answer: keep still
+    within(readLook, null),
   ]);
   const opening = openingFor({ now, lastFullDay: day, openedBy, onceADay });
+  if (!look) return { opening: opening === "full" ? "short" : opening, reduceMotion, look };
   if (opening === "full") void rememberDay(openingDay(now)).catch(() => undefined);
-  return { opening, reduceMotion };
+  return { opening, reduceMotion, look };
 }
 
 const isLeaving = (step: OpeningStep) => step === "toHome" || step === "toSignIn";
@@ -186,9 +194,12 @@ function Picture({
   const phone = useWindowDimensions();
   const [measured, setMeasured] = useState<{ width: number; height: number } | null>(null);
   const { width, height } = measured ?? phone;
-  const at = useMemo(() => openingLayout({ width, height, top: insets.top }), [width, height, insets.top]);
-
   const [plan, setPlan] = useState<Plan | null>(null);
+  const look = plan?.look ?? null;
+  const at = useMemo(
+    () => openingLayout({ width, height, top: insets.top }, look ?? "schach"),
+    [width, height, insets.top, look],
+  );
   const [step, setStep] = useState<OpeningStep>("play");
   const [words, setWords] = useState<string | null>(null);
   const [slow, setSlow] = useState(false); // it was slow once, so the building stands on the screen
@@ -202,7 +213,8 @@ function Picture({
   const leave = useSharedValue(0);
 
   const leaving = isLeaving(step);
-  const building = plan?.opening === "full" || slow;
+  const panel = plan?.opening === "full" || slow; // the words have their place
+  const building = panel && !!look; // the picture of the company, for KaroTrip its flight
   const done = useEffectEvent(onDone);
 
   useEffect(() => {
@@ -219,7 +231,7 @@ function Picture({
   }, []);
 
   // Which step it is now, and when to look again
-  const look = useEffectEvent((made: Plan): number | null => {
+  const lookAgain = useEffectEvent((made: Plan): number | null => {
     const now = Date.now();
     const facts: OpeningFacts = {
       opening: made.opening,
@@ -244,7 +256,7 @@ function Picture({
     if (!plan || leaving) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const run = () => {
-      const wait = look(plan);
+      const wait = lookAgain(plan);
       if (wait !== null) timer = setTimeout(run, wait);
     };
     run();
@@ -334,6 +346,17 @@ function Picture({
     };
   });
 
+  // The phone began with both marks, and now the company is known
+  const swap = useSharedValue(0);
+  const swaps = !!look && !still && !keepsSplashLook();
+  useEffect(() => {
+    if (look) swap.set(swaps ? withTiming(1, { duration: SWAP_MS, easing: Easing.linear }) : 1);
+  }, [look, swaps, swap]);
+  const leavesBoth = !look && (toHome || toSignIn);
+  const bothStyle = useAnimatedStyle(() => ({
+    opacity: leavesBoth ? 1 - hide(partOf(leave.get(), TO_SIGN_IN.building.start, TO_SIGN_IN.building.length)) : 1 - swap.get(),
+  }));
+
   const homePictureStyle = useAnimatedStyle(() => ({
     opacity: show(partOf(leave.get(), TO_HOME.building.start, TO_HOME.building.length)),
   }));
@@ -345,6 +368,7 @@ function Picture({
     const atHome = toHome ? BEND.B(partOf(leave.get(), markMove.start, markMove.length)) : 0;
     const tall = mix(mix(markFirst.height, mark.height, inLogo), markHome.height, atHome);
     return {
+      opacity: swap.get(),
       transform: [
         { translateX: mix(mix(markFirst.x, mark.x, inLogo), markHome.x, atHome) },
         { translateY: mix(mix(markFirst.y, mark.y, inLogo), markHome.y, atHome) },
@@ -384,7 +408,11 @@ function Picture({
       <StatusBar style="light" />
       {building ? (
         <Animated.View style={[styles.corner, buildingStyle]}>
-          <BuildingPicture step={clock} size={OPENING_SCALE} swing={step === "slow" && !still} />
+          {look === "karotrip" ? (
+            <FlightPicture step={clock} size={FLIGHT_SCALE} waits={step === "slow" && !still} />
+          ) : (
+            <BuildingPicture step={clock} size={OPENING_SCALE} swing={step === "slow" && !still} />
+          )}
           {/* The first picture of Home, with the real number of pieces. It lies exactly over the building
               and appears while both move, so at the end nothing is left to change */}
           {toHome ? (
@@ -392,11 +420,17 @@ function Picture({
               testID="opening-home-picture"
               style={[
                 styles.homePicture,
-                { left: -home.x * OPENING_SCALE, top: -FRAME.y * OPENING_SCALE },
+                look === "karotrip"
+                  ? { left: -home.x * FLIGHT_SCALE, top: 0 }
+                  : { left: -home.x * OPENING_SCALE, top: -FRAME.y * OPENING_SCALE },
                 homePictureStyle,
               ]}
             >
-              <ProductPicture product={PRODUCTS[0].id} pieces={pieces} view={pictureView(width, OPENING_SCALE)} />
+              <ProductPicture
+                product={PRODUCTS[look ?? "schach"][0].id}
+                pieces={pieces}
+                view={pictureView(width, look === "karotrip" ? FLIGHT_SCALE : OPENING_SCALE)}
+              />
             </Animated.View>
           ) : null}
         </Animated.View>
@@ -404,26 +438,39 @@ function Picture({
       {building && toHome ? (
         <Animated.View style={[styles.sheet, { height: at.sheetFrom - at.sheetTo }, sheetStyle]} />
       ) : null}
-      {building || toSignIn ? (
+      {look && (building || toSignIn) ? (
         <Animated.View style={[styles.letters, { left: at.logo.x, top: at.logo.y }, lettersStyle]}>
-          <Letters width={at.logo.width} />
+          <LogoLetters look={look} width={at.logo.width} />
         </Animated.View>
       ) : null}
-      <Animated.View style={[styles.corner, markStyle]} onLayout={() => SplashScreen.hide()}>
-        <BrandMark height={markFirst.height} />
-      </Animated.View>
+      {/* The picture of the phone stays until it is known which marks come next */}
+      {look ? (
+        <Animated.View style={[styles.corner, markStyle]} onLayout={() => SplashScreen.hide()}>
+          <CompanyMark look={look} width={markFirst.width} />
+        </Animated.View>
+      ) : null}
+      {plan && (!look || swaps) ? (
+        <Animated.View style={[styles.both, bothStyle]} onLayout={() => SplashScreen.hide()}>
+          <BothMarks />
+        </Animated.View>
+      ) : null}
+      {!look && toSignIn ? (
+        <Animated.View style={[styles.bothLogos, { top: at.logo.y }, lettersStyle]}>
+          <BothLogos />
+        </Animated.View>
+      ) : null}
       {step === "play" && !tapped ? (
         // The whole screen ends the opening. It is also the one thing that a screen reader finds here.
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={() => setTapped(true)}
           accessibilityRole="button"
-          accessibilityLabel="Schach Engineers. Opening Workplace"
+          accessibilityLabel={look ? `${LOOK_NAMES[look]}. Opening Workplace` : "Opening Workplace"}
           accessibilityHint="Ends the animation"
           testID="opening-skip"
         />
       ) : null}
-      {building ? (
+      {panel ? (
         <Animated.View
           style={[styles.line, { left: at.safetyLine.x, top: at.safetyLine.y, width: at.safetyLine.width }, lineStyle]}
           aria-hidden={!said}
@@ -448,9 +495,9 @@ function Picture({
                 />
               ) : null}
             </>
-          ) : (
+          ) : look === "schach" ? (
             <Text style={styles.safety}>{SAFETY_LINE.text}</Text>
-          )}
+          ) : null}
         </Animated.View>
       ) : null}
     </Animated.View>
@@ -486,34 +533,6 @@ function Dot({ time, n, still }: { time: SharedValue<number>; n: number; still: 
   return <Animated.View style={[styles.dot, style]} />;
 }
 
-// The letters of assets/brand/logo-on-charcoal.svg of the skill. The mark is in BrandMark.tsx
-const NAME =
-  "M738 27H775V109H862V27H900V217H862V142H775V217H738zM1310 27H1347V109H1430V27H1468V217H1430V142H1347V217H1310zM1001 27H1034L1115 217H1077L1059 181H973L955 217H917zM1016 75L985 148H1047z";
-const NAME_ROUND =
-  "M695 62A79.5 79.5 0 1 0 695 180M1268 62A79.5 79.5 0 1 0 1268 180M499 62C486 48 466 42 446 42C412 42 389 58 389 82C389 108 415 115 447 121C485 128 501 138 501 160C501 187 476 202 445 202C412 202 388 188 374 170";
-const ENGINEERS =
-  "M279.3 62.5L278.8 63.7L278.7 65.5L279.2 67L280.4 68.1L282.7 68.9L290.2 68.8L291 69.3L291.1 69.8L290.5 70.6L289.4 70.8L281 70.7L280 71.3L278.7 73.1L278.6 73.6L278.9 73.9L279.4 74L291.5 74L292.9 73.6L294.2 72.7L294.7 72.1L295.3 70.4L295.1 69L294.6 67.7L293.2 66.5L291.9 66L283.5 66L283 65.8L282.6 65.2L282.8 64.5L283.5 64L292.8 64L293.6 63.5L294 62.7L294.9 61.9L295 60.9L294.7 60.5L283.5 60.5L280.9 61.1z" +
-  "M249.6 60.9L249.4 63.3L249.9 64L250.5 64.1L261.1 64L261.8 64.3L262.5 65.2L262.5 65.8L261.7 66.8L261.1 67L250.4 67L249.7 67.3L249.5 67.6L249.4 73.3L249.8 73.9L250.2 74L252.5 74L253.1 73.9L253.6 73L253.6 71.3L254.1 70.7L254.8 70.5L258.4 70.5L259.3 70.7L262.1 73.8L262.7 74L266.5 74L267 73.7L266.9 73.2L265 71.2L264.2 70L264.4 69.4L266 68.2L266.6 67L267 65.8L266.6 63.9L265.9 62.5L265.4 62L264 61.1L261.5 60.5L250.3 60.5z" +
-  "M223.6 60.7L223.2 61.5L223.2 73.4L223.5 73.8L224.3 74L235.5 74L236.2 73.8L236.8 73.2L238 71.5L237.8 70.9L237.5 70.7L228.5 70.8L227.7 70.3L227.5 69.5L228 69L228.8 68.8L235.5 68.8L237.3 66.7L237.3 65.9L236.9 65.7L228.5 65.9L227.7 65.4L227.5 64.8L227.9 64.2L228.6 64L236.5 64L238.5 61.7L238.6 61.1L238.3 60.6L237.1 60.5L224.6 60.5z" +
-  "M212 60.8L211.6 60.5L209.3 60.5L197.8 60.5L197.5 60.7L197 61.5L197 73.4L197.2 73.7L197.8 74L209.5 74L210.3 73.6L211.7 71.6L211.7 71L211.4 70.7L202.5 70.8L201.8 70.5L201.4 70.1L201.3 69.4L201.8 69L202.5 68.8L208.7 68.9L209.5 68.7L211 67L211.2 66.5L211 65.9L210.7 65.7L202.4 65.9L201.9 65.7L201.4 65.2L201.3 64.7L201.6 64.2L202.4 64L209.5 64L210.1 63.9L210.7 63.5L212 61.5z" +
-  "M154.9 60.5L154.1 61L153.9 61.6L154 73.4L154.3 73.9L154.7 74L157.5 74L158.2 73.5L158.2 61.4L158 61L157.5 60.5z" +
-  "M126.3 63.9L125.3 66.4L125.3 68.5L126.3 70.8L128.5 73L129.8 73.6L131.5 74L141.5 74L142.2 73.6L142.4 73.2L142.2 70L142.3 66.6L141.8 66L134.6 66L133.5 66.2L132.3 68L132.3 68.6L132.6 68.9L136.3 68.8L137.5 69L137.8 69.4L137.7 70.2L137.4 70.5L136.5 70.8L132.4 70.6L130.6 69.7L129.9 68.8L129.6 68L129.6 66.7L130 65.7L131.5 64.4L132.6 64L140.2 64L140.9 63.5L142.4 61.4L142.4 60.7L142.2 60.5L132.7 60.5L130.5 60.9L129.3 61.3L127.9 62.2z" +
-  "M98.1 61L97.9 61.8L98 73.5L98.3 73.9L98.7 74L101.4 74L102 73.6L102 67.6L102.4 66.9L103.1 67L110 73.8L110.5 74L112.5 74.1L113.2 74L113.8 73.7L114 73L114 61.4L113.7 60.7L113.4 60.5L110.6 60.5L110.1 60.9L109.9 61.7L110 66.7L109.7 67.4L109.4 67.5L108.5 67L102.1 61L100.6 60.5L98.7 60.5z" +
-  "M72.1 60.7L71.7 61.4L71.6 73.1L71.8 73.6L72.5 74L84.4 74L84.9 73.8L86.5 71.6L86.5 71L86.1 70.7L77.1 70.8L76.5 70.6L76 70.2L75.9 69.5L76.3 69L76.8 68.8L83.7 68.9L84.3 68.7L85.8 66.8L85.8 66L85.5 65.8L76.8 65.9L76.1 65.5L76 64.7L76.5 64L84.7 64L85.6 63.2L86.8 61.7L86.8 60.9L86.4 60.5L72.7 60.5z" +
-  "M185.7 61L185.2 60.6L182.5 60.4L182 60.8L181.7 61.5L181.8 67.4L181.2 67.7L180.5 67.3L174 61L172.8 60.5L170.4 60.5L169.9 61.4L170 69.4L169.8 73.3L170 73.7L170.5 74L173.3 74L173.9 73.7L174 73.4L173.9 67.5L174.2 67L174.6 67L180.5 72.6L182 73.9L182.5 74L185.2 74L185.5 73.9L185.9 73.4L185.9 61.5z";
-
-/** The logo without its mark, in the frame of the whole logo. */
-function Letters({ width }: { width: number }) {
-  return (
-    <Svg width={width} height={(width * 435) / 1500} viewBox="0 0 1500 435">
-      <Path d={NAME} fill={color.onBar} fillRule="evenodd" />
-      <Path d={NAME_ROUND} fill="none" stroke={color.onBar} strokeWidth={37} />
-      <Rect x={355} y={253} width={1130} height={9.5} fill={color.onBar} />
-      <Path d={ENGINEERS} transform="scale(5)" fill={color.onBar} fillRule="evenodd" />
-    </Svg>
-  );
-}
-
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   page: { ...StyleSheet.absoluteFill, backgroundColor: color.bar, overflow: "hidden" },
@@ -521,6 +540,8 @@ const styles = StyleSheet.create({
   homePicture: { position: "absolute", backgroundColor: color.bar },
   sheet: { position: "absolute", left: 0, right: 0, top: 0, backgroundColor: color.card },
   letters: { position: "absolute", pointerEvents: "none" },
+  both: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", pointerEvents: "none" },
+  bothLogos: { position: "absolute", left: 0, right: 0, pointerEvents: "none" },
   line: { position: "absolute", pointerEvents: "box-none" },
   safety: { ...text.noteStrong, color: color.onBarSub, textAlign: "center" },
   words: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", columnGap: space.sm },

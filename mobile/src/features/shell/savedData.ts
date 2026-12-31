@@ -80,7 +80,7 @@ export interface SavedMessage {
 /** What each page keeps. Lists of Home (tasks, meetings, inbox) have own pages. */
 export interface SavedPages {
   home: {
-    company: { id: string; name?: string; timezone?: string };
+    company: { id: string; name?: string; slug?: string; timezone?: string };
     me: SavedPerson;
     people?: SavedPerson[];
     departments?: { id: string; name: string }[];
@@ -123,7 +123,7 @@ const person: FieldsShape = { must: text("id name"), may: { ...text("role depart
 
 const PAGES: Record<SavedPage, FieldsShape> = {
   home: {
-    must: { company: { must: text("id"), may: text("name timezone") }, me: person },
+    must: { company: { must: text("id"), may: text("name slug timezone") }, me: person },
     may: {
       people: { list: person },
       departments: rows(text("id name")),

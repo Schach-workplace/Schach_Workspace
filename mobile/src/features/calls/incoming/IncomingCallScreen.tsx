@@ -9,16 +9,18 @@ import { icons } from "../../../ui/icons";
 import { Notice } from "../../../ui/Notice";
 import { color, space, text } from "../../../ui/theme";
 import { useTextSize } from "../../../ui/useMotion";
-import { BrandMark } from "../../home/BrandMark";
+import { CompanyMark } from "../../look/CompanyMark";
+import type { CompanyLook } from "../../look/companyLook";
 import { CallPage } from "../parts/CallSurface";
 import { firstName } from "../parts/callTime";
 import { AnswerButton } from "./AnswerButton";
 import type { Invitation } from "./useIncomingCalls";
 
-const MARK = { height: 21, box: 30 };
+const MARK = { height: 21, box: 30, karotrip: 60 };
 
 export type IncomingCallScreenProps = {
   call: Invitation;
+  look?: CompanyLook; // of the company that is open
   busy: "" | "answer" | "decline";
   error?: string;
   onAnswer: () => void;
@@ -35,7 +37,7 @@ export function ringingWords({ kind, callerName, conversationName }: Invitation)
     : `Incoming ${what}`;
 }
 
-export function IncomingCallScreen({ call, busy, error, onAnswer, onDecline, onReply, children }: IncomingCallScreenProps) {
+export function IncomingCallScreen({ call, look = "schach", busy, error, onAnswer, onDecline, onReply, children }: IncomingCallScreenProps) {
   const { top, bottom } = useSafeAreaInsets();
   const { large } = useTextSize();
   const group = !!call.conversationName;
@@ -52,7 +54,7 @@ export function IncomingCallScreen({ call, busy, error, onAnswer, onDecline, onR
         <ScrollView style={styles.fill} contentContainerStyle={styles.upper}>
           <View style={[styles.brand, large && styles.largeBrand]}>
             <View style={styles.mark}>
-              <BrandMark height={MARK.height} />
+              {look === "schach" ? <CompanyMark look={look} height={MARK.height} /> : <CompanyMark look={look} width={MARK.karotrip} />}
             </View>
             <Text style={styles.brandWord}>Workplace</Text>
           </View>
@@ -116,7 +118,7 @@ const styles = StyleSheet.create({
     marginBottom: space.xxl * 2 + space.xs, // 60 in the design
   },
   largeBrand: { marginBottom: space.md }, // room for the name and the kind of call
-  mark: { width: MARK.box, height: MARK.box, alignItems: "center", justifyContent: "center" },
+  mark: { minWidth: MARK.box, height: MARK.box, alignItems: "center", justifyContent: "center" },
   brandWord: { ...text.rowTitle, color: color.white },
   lower: { gap: space.xxl + space.xxs }, // 30 in the design
   reply: { alignSelf: "center" },

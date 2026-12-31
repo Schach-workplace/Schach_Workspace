@@ -23,6 +23,7 @@ The design is finished and approved. The job is to build it faithfully on top of
 Each has a reason; keep the reason in mind for cases not covered here.
 
 - **Orange `#F88918` means "you can act here".** One main action on a screen is orange. If everything is orange, nothing stands out. Text and icons on orange are charcoal `#222527`, never white: white on orange is too weak to read (about 2.4 to 1).
+- **The company gives the look, not the colours.** Logo, opening and Home pictures follow the open company (Schach Engineers or KaroTrip, `mobile/src/features/look`). Buttons, states and layout are the same for both. See `references/opening.md`.
 - **Light mode only.** There is no dark mode in this app. Set `userInterfaceStyle: "light"`. Top bar, tab bar, calls and messages are charcoal; content is white and light grey.
 - **Never colour alone.** Every status has its own shape, colour and word. Some people cannot see the red.
 - **Slim buttons.** 46 high, round ends, only as wide as their words. Full-width slabs were tried and rejected by the owner as bulky. The only full-width button is Sign in.

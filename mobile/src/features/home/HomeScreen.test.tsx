@@ -77,7 +77,7 @@ const work = (role: string) => ({
 });
 const workspace = (role = "founder", more: object = {}) => ({
   company: "c",
-  session: { user: { id: "u", name: "Asha Verma" } },
+  session: { user: { id: "u", name: "Asha Verma" }, companies: [] as { id: string; name: string }[] },
   foreground: true,
   appActive: true,
   saved: null,
@@ -225,7 +225,7 @@ describe("whose data it is", () => {
 
   it.each([
     ["another company", { company: "d" }],
-    ["another person", { session: { user: { id: "other", name: "Ravi" } } }],
+    ["another person", { session: { user: { id: "other", name: "Ravi" }, companies: [] } }],
   ])("shows nothing of %s", async (_name, more) => {
     env.w = workspace("founder", more);
     await show();

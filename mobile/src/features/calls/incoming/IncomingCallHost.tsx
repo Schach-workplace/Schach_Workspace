@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { supportsNativeCalls } from "../../../CallRuntime";
 import { useIosCallKitPresentsCalls } from "../../../callsNative/iosCallKitState";
 import { conversationRights } from "../../chat/logic/conversationRights";
+import { useCompanyLook } from "../../look/useCompanyLook";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { ConsentSheet } from "./ConsentSheet";
 import { IncomingCallScreen } from "./IncomingCallScreen";
@@ -18,6 +19,7 @@ export function IncomingCallHost() {
 
 function IncomingCall() {
   const w = useWorkspace();
+  const look = useCompanyLook();
   const { ring, busy, failure, consent, respond } = useIncomingCalls();
   if (!ring) return null;
 
@@ -41,6 +43,7 @@ function IncomingCall() {
   return (
     <IncomingCallScreen
       call={ring}
+      look={look}
       busy={busy}
       error={failure}
       onAnswer={() => void respond(ring, true)}

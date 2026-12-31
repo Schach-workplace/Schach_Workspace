@@ -55,10 +55,10 @@ const splash: NonNullable<ExpoConfig["plugins"]> = installed(
       [
         "expo-splash-screen",
         {
-          // The orange mark, 88 x 130, in the middle of a square picture. The plugin fits a
-          // picture into a square of imageWidth, so the width here is the height of the mark.
-          image: "./assets/opening/splash-mark.png",
-          imageWidth: 130,
+          // The marks of both companies, as BothMarks in features/look draws them, in a square picture of 160.
+          // Android 12 and newer changes it to the open company (modules/schach-splash-look).
+          image: "./assets/look/splash-both.png",
+          imageWidth: 160,
           resizeMode: "contain",
           backgroundColor: charcoal,
         },

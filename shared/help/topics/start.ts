@@ -388,6 +388,7 @@ export const startHelp: readonly HelpArticle[] = [
     tips: [
       "In the app, a change of the company clears forms that you did not save, and it ends your call. The app asks you first.",
       "Tasks, chats and people are separate in every company. Your role can be different too.",
+      "The app opens in the company that you used last. Schach Engineers and KaroTrip have their own logo and pictures, so you see at once where you are.",
     ],
     problems: [
       { problem: "The company is not in the list.", answer: "You did not accept the invitation yet, or your access has ended. Ask the admin of that company." },
