@@ -135,7 +135,8 @@ function Opening({ children }: { children: ReactNode }) {
   }, [interrupted]);
   return (
     <OpeningScreen
-      signedIn={session ? true : looking ? null : false}
+      // The opening leaves only when the page that comes next is there. Else a white page shows between them
+      signedIn={session ? true : looking || pathname !== "/login" ? null : false}
       ready={!!session?.passwordChangeRequired || noCompany || !!work || !!saved}
       offline={isOffline(strip) && !strip?.server}
       noServer={!!strip?.server || (!!error && !work)}

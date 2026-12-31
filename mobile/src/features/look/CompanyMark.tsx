@@ -24,25 +24,35 @@ export function markBox(look: CompanyLook, helmet: number): { width: number; hei
 }
 
 /** Silent: the place that shows it says the name. */
-export function CompanyMark({ look, ...size }: { look: CompanyLook } & ({ height: number } | { width: number })) {
+export function CompanyMark({ look, onDrawn, ...size }: {
+  look: CompanyLook;
+  /** A picture from a file is there a moment later than its place. */
+  onDrawn?: () => void;
+} & ({ height: number } | { width: number })) {
   // With a height both companies get the weight of a helmet of that height; with a width exactly that width.
   const box =
     "height" in size
       ? markBox(look, size.height)
       : { width: size.width, height: size.width / (look === "schach" ? HELMET_RATIO : KAROTRIP_RATIO) };
-  if (look === "schach") return <BrandMark height={box.height} />;
-  return <Image source={KAROTRIP_MARK} style={box} fadeDuration={0} testID="mark-karotrip" />;
+  if (look === "schach")
+    return (
+      <View onLayout={onDrawn}>
+        <BrandMark height={box.height} />
+      </View>
+    );
+  return <Image source={KAROTRIP_MARK} style={box} fadeDuration={0} onLoad={onDrawn} testID="mark-karotrip" />;
 }
 
 /** Both marks side by side: the first picture of the phone before a company is known (splash-both.png). */
 export const BOTH_MARKS = { helmet: 40, karotrip: 96, gap: 16 } as const;
-export function BothMarks() {
+export function BothMarks({ onDrawn }: { onDrawn?: () => void }) {
   return (
     <View style={styles.marks} testID="both-marks">
       <BrandMark height={BOTH_MARKS.helmet / HELMET_RATIO} />
       <Image
         source={KAROTRIP_MARK}
         fadeDuration={0}
+        onLoad={onDrawn}
         style={{ width: BOTH_MARKS.karotrip, height: BOTH_MARKS.karotrip / KAROTRIP_RATIO }}
       />
     </View>

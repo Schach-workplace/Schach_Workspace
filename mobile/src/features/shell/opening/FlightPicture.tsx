@@ -36,6 +36,8 @@ export type FlightPictureProps = {
   size: number;
   /** Loading takes long: the plane goes gently up and down. */
   waits: boolean;
+  /** Milliseconds of the way to Home. There the plane stands at the real number, so this one goes first. */
+  leave: SharedValue<number>;
 };
 
 function Part({ cut: [x, y, width, height], size, children }: { cut: Cut; size: number; children: ReactNode }) {
@@ -93,7 +95,7 @@ function Passed({ n, step, size }: { n: number; step: SharedValue<number>; size:
   );
 }
 
-export function FlightPicture({ step, size, waits }: FlightPictureProps) {
+export function FlightPicture({ step, size, waits, leave }: FlightPictureProps) {
   const drift = useSharedValue(0);
   useEffect(() => {
     if (waits) drift.set(withRepeat(withTiming(-4, { duration: 1100, easing: Easing.inOut(Easing.quad) }), -1, true));
@@ -104,7 +106,7 @@ export function FlightPicture({ step, size, waits }: FlightPictureProps) {
     const ms = step.get();
     const { x, y, turn } = stopAt(flown(ms));
     return {
-      opacity: partOf(ms, FLIGHT.plane.start - 100, 160),
+      opacity: partOf(ms, FLIGHT.plane.start - 100, 160) * (1 - partOf(leave.get(), 0, 120)),
       transform: [
         { translateX: (x - PLANE_HALF) * size },
         { translateY: (y - PLANE_HALF + drift.get()) * size },

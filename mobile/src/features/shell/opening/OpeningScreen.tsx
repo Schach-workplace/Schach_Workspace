@@ -86,6 +86,7 @@ const BUILDING_LIMIT_MS = 15_000;
 /** The building of the opening: ten panels, and the orange one is next. */
 /** Both marks give way to the mark of the company, where the phone cannot keep its first picture. */
 const SWAP_MS = 260;
+const DRAWN_LIMIT_MS = 600;
 const DRAWN_PIECES: Pieces = { fixed: FRONT_PIECES, next: true };
 
 export type OpeningScreenProps = {
@@ -348,10 +349,25 @@ function Picture({
 
   // The phone began with both marks, and now the company is known
   const swap = useSharedValue(0);
+  const [begun, setBegun] = useState(false);
+  const drawn = () => {
+    SplashScreen.hide();
+    setBegun(true);
+  };
+  useEffect(() => {
+    if (!plan) return;
+    // A picture that does not come must not keep the first picture of the phone for ever
+    const timer = setTimeout(() => {
+      SplashScreen.hide();
+      setBegun(true);
+    }, DRAWN_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [plan]);
   const swaps = !!look && !still && !keepsSplashLook();
   useEffect(() => {
-    if (look) swap.set(swaps ? withTiming(1, { duration: SWAP_MS, easing: Easing.linear }) : 1);
-  }, [look, swaps, swap]);
+    if (look && !swaps) swap.set(1);
+    else if (look && begun) swap.set(withTiming(1, { duration: SWAP_MS, easing: Easing.linear }));
+  }, [look, swaps, begun, swap]);
   const leavesBoth = !look && (toHome || toSignIn);
   const bothStyle = useAnimatedStyle(() => ({
     opacity: leavesBoth ? 1 - hide(partOf(leave.get(), TO_SIGN_IN.building.start, TO_SIGN_IN.building.length)) : 1 - swap.get(),
@@ -409,7 +425,7 @@ function Picture({
       {building ? (
         <Animated.View style={[styles.corner, buildingStyle]}>
           {look === "karotrip" ? (
-            <FlightPicture step={clock} size={FLIGHT_SCALE} waits={step === "slow" && !still} />
+            <FlightPicture step={clock} size={FLIGHT_SCALE} waits={step === "slow" && !still} leave={leave} />
           ) : (
             <BuildingPicture step={clock} size={OPENING_SCALE} swing={step === "slow" && !still} />
           )}
@@ -445,13 +461,13 @@ function Picture({
       ) : null}
       {/* The picture of the phone stays until it is known which marks come next */}
       {look ? (
-        <Animated.View style={[styles.corner, markStyle]} onLayout={() => SplashScreen.hide()}>
-          <CompanyMark look={look} width={markFirst.width} />
+        <Animated.View style={[styles.corner, markStyle]}>
+          <CompanyMark look={look} width={markFirst.width} onDrawn={swaps ? undefined : drawn} />
         </Animated.View>
       ) : null}
       {plan && (!look || swaps) ? (
-        <Animated.View style={[styles.both, bothStyle]} onLayout={() => SplashScreen.hide()}>
-          <BothMarks />
+        <Animated.View style={[styles.both, bothStyle]}>
+          <BothMarks onDrawn={drawn} />
         </Animated.View>
       ) : null}
       {!look && toSignIn ? (

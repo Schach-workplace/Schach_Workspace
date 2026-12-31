@@ -178,37 +178,40 @@ export function Hotels({ fixed, next }: Pieces) {
   return (
     <>
       <Rect x={-240} y={284} width={880} height={22} fill={ink.missing} />
-      <Path fill={ink.stoneDark} d="M178 108H372V284H178z" />
-      <Path fill={ink.stone} d="M178 108H360V284H178z" />
-      <Path fill={ink.light} d="M172 102H378V110H172zM178 156H372V159H178zM178 198H372V201H178zM178 240H372V243H178z" />
-      <Path fill={ink.dark} d="M226 80H324V102H226z" />
-      {[245, 260, 275, 290, 305].map((x) => (
-        <Path key={x} fill={ink.lamp} d={`M${x} 84.5l1.9 4 4.3.5-3.2 3 .9 4.3-3.9-2.2-3.9 2.2.9-4.3-3.2-3 4.3-.5z`} />
-      ))}
-      {upTo(ALL_PIECES).map((n) => (
-        <Rect
-          key={n}
-          x={ROOM.x + ROOM.across * (n % ROOM.inRow)}
-          y={ROOM.y + ROOM.down * Math.floor(n / ROOM.inRow)}
-          width={19}
-          height={28}
-          rx={1.5}
-          fill={n < fixed ? ink.lamp : next && n === fixed ? ink.orange : ink.missing}
-          stroke={ink.dark}
-          strokeWidth={1.5}
+      {/* On a phone of 360 the picture ends at 375 */}
+      <G transform="translate(-12 0)">
+        <Path fill={ink.stoneDark} d="M178 108H372V284H178z" />
+        <Path fill={ink.stone} d="M178 108H360V284H178z" />
+        <Path fill={ink.light} d="M172 102H378V110H172zM178 156H372V159H178zM178 198H372V201H178zM178 240H372V243H178z" />
+        <Path fill={ink.dark} d="M226 80H324V102H226z" />
+        {[245, 260, 275, 290, 305].map((x) => (
+          <Path key={x} fill={ink.lamp} d={`M${x} 84.5l1.9 4 4.3.5-3.2 3 .9 4.3-3.9-2.2-3.9 2.2.9-4.3-3.2-3 4.3-.5z`} />
+        ))}
+        {upTo(ALL_PIECES).map((n) => (
+          <Rect
+            key={n}
+            x={ROOM.x + ROOM.across * (n % ROOM.inRow)}
+            y={ROOM.y + ROOM.down * Math.floor(n / ROOM.inRow)}
+            width={19}
+            height={28}
+            rx={1.5}
+            fill={n < fixed ? ink.lamp : next && n === fixed ? ink.orange : ink.missing}
+            stroke={ink.dark}
+            strokeWidth={1.5}
+          />
+        ))}
+        <Path fill={ink.missing} d="M258 250H292V284H258z" />
+        <Path fill={ink.light} d="M250 246H300L306 254H244z" />
+        <Path stroke={ink.light} strokeWidth={1.5} d="M275 254V284" />
+        <Path stroke={ink.dark} strokeWidth={4} strokeLinecap="round" fill="none" d="M158 286Q152 262 157 238" />
+        <Path
+          stroke={ink.leaf}
+          strokeWidth={5}
+          strokeLinecap="round"
+          fill="none"
+          d="M157 238Q144 226 133 238M157 238Q148 220 137 220M157 238Q160 219 172 220M157 238Q170 228 179 241"
         />
-      ))}
-      <Path fill={ink.missing} d="M258 250H292V284H258z" />
-      <Path fill={ink.light} d="M250 246H300L306 254H244z" />
-      <Path stroke={ink.light} strokeWidth={1.5} d="M275 254V284" />
-      <Path stroke={ink.dark} strokeWidth={4} strokeLinecap="round" fill="none" d="M158 286Q152 262 157 238" />
-      <Path
-        stroke={ink.leaf}
-        strokeWidth={5}
-        strokeLinecap="round"
-        fill="none"
-        d="M157 238Q144 226 133 238M157 238Q148 220 137 220M157 238Q160 219 172 220M157 238Q170 228 179 241"
-      />
+      </G>
     </>
   );
 }
@@ -218,7 +221,7 @@ const SLOT = { across: 29, down: 38, inRow: 3 } as const;
 /** An open passport: a stamp for every finished piece. */
 export function Visas({ fixed, next }: Pieces) {
   return (
-    <G transform="rotate(-7 280 200)">
+    <G transform="translate(-6 6) rotate(-7 280 200) scale(0.96)">
       <Rect x={168} y={112} width={222} height={164} rx={9} fill={ink.cover} stroke={ink.coverEdge} strokeWidth={2} />
       <Rect x={175} y={118} width={104} height={152} rx={4} fill={ink.paper} />
       <Rect x={279} y={118} width={104} height={152} rx={4} fill={ink.light} />
