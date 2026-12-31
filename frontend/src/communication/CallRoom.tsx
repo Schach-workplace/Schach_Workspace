@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   LiveKitRoom,
   RoomAudioRenderer,
@@ -810,8 +810,10 @@ export default function CallRoom({
   });
   // Read by the room's events: on a slow computer they come before the next drawing.
   const mediaReconnecting = useRef(false);
+  const linkLostAt = useRef<number | undefined>(undefined);
   const onMediaState = useCallback((next: CallMediaState) => {
     mediaReconnecting.current = next.reconnecting;
+    linkLostAt.current = next.reconnecting ? (linkLostAt.current ?? Date.now()) : undefined;
     setMediaState(next);
   }, []);
   const failed = !!mediaState.failure;
@@ -1015,6 +1017,28 @@ export default function CallRoom({
       )}
     </div>
   );
+  // LiveKitRoom connects again for a new handler, and that stops a repair of
+  // the link that is under way. So it gets one function for the whole call.
+  const latestError = useRef<(e: Error) => void>(() => {});
+  useLayoutEffect(() => {
+    latestError.current = (e) => {
+      // T033: a renewed grant that cannot connect is the same drop.
+      if (awaitingRef.current) return;
+      // T039: no failed-join screen while joining again, nor for a token
+      // the server refused as outdated (the disconnect rejoins).
+      if (rejoiningRef.current || (mayRejoin() && /call_token_outdated|call_seat_lapsed/.test(e.message))) return;
+      const reconnector = reconnectorRef.current;
+      // A microphone or camera that cannot be opened is not a failed join.
+      if (reconnector?.state === 'rejoining' && !isLocalMediaError(e)) {
+        if (reconnector.dropped(CALL_DISCONNECT_REASON.JOIN_FAILURE) === 'renew') awaitGrant(true);
+        return;
+      }
+      mediaControl.current?.connectError(e);
+      setError(e.message);
+    };
+  });
+  const onRoomError = useCallback((e: Error) => latestError.current(e), []);
+
   return (
     <><Modal
       open
@@ -1127,7 +1151,7 @@ export default function CallRoom({
           // T033: after a connection, a provider drop renews the grant on
           // the same reservation instead of leaving the call.
           const reconnector = reconnectorRef.current;
-          if (everConnected.current && reconnector && reconnector.dropped(reason) === 'renew') {
+          if (everConnected.current && reconnector && reconnector.dropped(reason, linkLostAt.current) === 'renew') {
             awaitGrant(true);
             return;
           }
@@ -1142,21 +1166,7 @@ export default function CallRoom({
           leave('disconnected');
           onDisconnected?.();
         }}
-        onError={(e) => {
-          // T033: a renewed grant that cannot connect is the same drop.
-          if (awaitingRef.current) return;
-          // T039: no failed-join screen while joining again, nor for a token
-          // the server refused as outdated (the disconnect rejoins).
-          if (rejoiningRef.current || (mayRejoin() && /call_token_outdated|call_seat_lapsed/.test(e.message))) return;
-          const reconnector = reconnectorRef.current;
-          // A microphone or camera that cannot be opened is not a failed join.
-          if (reconnector?.state === 'rejoining' && !isLocalMediaError(e)) {
-            if (reconnector.dropped(CALL_DISCONNECT_REASON.JOIN_FAILURE) === 'renew') awaitGrant(true);
-            return;
-          }
-          mediaControl.current?.connectError(e);
-          setError(e.message);
-        }}
+        onError={onRoomError}
       >
         <CallMediaMonitor
           kind={connection.call.kind}
