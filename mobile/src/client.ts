@@ -29,7 +29,7 @@ function vaultSet(name: string, value: string) {
 /** How long sign-out waits for the server before signing out locally. */
 export const logoutWaitMs = 5000;
 export const companyNetworkMessage =
-  "Could not reach Workplace. Check Wi-Fi or mobile data, then try again.";
+  "Could not reach Workspace. Check Wi-Fi or mobile data, then try again.";
 export interface Session {
   user: { id: string; name: string; email?: string; isPlatformAdmin?: boolean };
   passwordChangeRequired?: boolean;
@@ -162,7 +162,7 @@ export class NativeClient {
     const configured = this.configuredOrigin();
     if (configured && configured !== origin)
       throw new Error(
-        isStagingBuild() ? "Use the configured staging server." : "Open Expo Go with the Workplace server you want to use.",
+        isStagingBuild() ? "Use the configured staging server." : "Open Expo Go with the Workspace server you want to use.",
       );
     return origin;
   }
@@ -414,7 +414,7 @@ export class NativeClient {
   async requestCallKit<T>(path: string, method = "GET", body?: unknown): Promise<T> {
     if (!callKitPath.test(path)) throw Error("Choose a CallKit path.");
     const { token, endpoint } = this;
-    if (!token) throw new NativeApiError(401, "unauthenticated", "Sign in to Workplace to answer calls.");
+    if (!token) throw new NativeApiError(401, "unauthenticated", "Sign in to Workspace to answer calls.");
     const abort = new AbortController();
     this.callKitRequests.add(abort);
     const timer = setTimeout(() => abort.abort(), callKitRequestMs);
@@ -748,7 +748,7 @@ export class NativeClient {
     try {
       const { fetch: send } = await import("expo/fetch");
       // The file can hold anything, so the line between the parts is random
-      const boundary = "----Workplace" + Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10)).join("");
+      const boundary = "----Workspace" + Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10)).join("");
       const { body, contentType } = await multipartFile(file, name, boundary);
       if (abort.signal.aborted || endpoint !== this.endpoint || token !== this.token)
         throw Error("Company changed during evidence upload.");

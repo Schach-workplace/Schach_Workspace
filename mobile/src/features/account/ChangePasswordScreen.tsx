@@ -63,7 +63,7 @@ function PasswordPage({ company }: { company: string }) {
             <View style={styles.answer}>
               <Notice
                 kind="red"
-                text={unreachable ? "We cannot reach Workplace. Check your internet, then try again." : formError}
+                text={unreachable ? "We cannot reach Workspace. Check your internet, then try again." : formError}
                 action={{
                   label: "Try again",
                   spokenLabel: "Try again. Change password",

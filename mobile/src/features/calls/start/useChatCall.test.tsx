@@ -111,7 +111,7 @@ it("says why when the server has no calls or this app cannot call", async () => 
   expect(card().action).toBeUndefined();
   env.native = false;
   await call();
-  expect(card().detail).toBe("Update Workplace to make calls.");
+  expect(card().detail).toBe("Update Workspace to make calls.");
   expect(env.start).not.toHaveBeenCalled();
 });
 

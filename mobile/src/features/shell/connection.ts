@@ -148,7 +148,7 @@ export function connectionStep(state: ConnectionState, event: ConnectionEvent): 
 
 export interface ConnectionView {
   kind: StripKind;
-  /** With kind "off": the phone is connected, but Workplace does not answer. */
+  /** With kind "off": the phone is connected, but Workspace does not answer. */
   server?: true;
 }
 
@@ -163,7 +163,7 @@ function cause(s: ConnectionState): ConnectionView {
 
 /**
  * May something be sent? Only the phone itself without internet stops it. After one lost answer the strip says
- * "We cannot reach Workplace", but then only a new try can show whether it works again.
+ * "We cannot reach Workspace", but then only a new try can show whether it works again.
  */
 export const phoneOffline = (strip: { state: StripKind; server?: true } | null) => {
   if (!strip || strip.server) return false;
@@ -232,7 +232,7 @@ export function stripText(view: ConnectionView, facts: StripFacts): StripText | 
   switch (view.kind) {
     case "off":
       return view.server
-        ? { title: "We cannot reach Workplace", ...detail, action: TRY_AGAIN }
+        ? { title: "We cannot reach Workspace", ...detail, action: TRY_AGAIN }
         : { title: "No internet", ...detail, ...settings };
     case "noSignal":
       return {

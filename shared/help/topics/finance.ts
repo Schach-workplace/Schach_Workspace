@@ -205,7 +205,7 @@ export const financeHelp: readonly HelpArticle[] = [
     id: "mark-an-expense-as-paid",
     topic: "finance",
     title: "Mark an expense as paid",
-    summary: "Write down that the money was paid. Workplace itself sends no money.",
+    summary: "Write down that the money was paid. Workspace itself sends no money.",
     words: ["pay", "payment", "UPI", "bank transfer", "cash", "reference", "reimburse", "settle"],
     who: "Founder, CEO, company admin and finance",
     web: {
@@ -360,7 +360,7 @@ export const financeHelp: readonly HelpArticle[] = [
     id: "read-a-receipt",
     topic: "finance",
     title: "Let the system read a receipt",
-    summary: "Workplace takes the vendor, the amount and the date out of a photo. You check each one.",
+    summary: "Workspace takes the vendor, the amount and the date out of a photo. You check each one.",
     words: ["scan", "OCR", "extract", "photo", "automatic", "bill", "read receipt"],
     who: "Everybody except viewers",
     web: {
@@ -405,7 +405,7 @@ export const financeHelp: readonly HelpArticle[] = [
     id: "check-possible-duplicates",
     topic: "finance",
     title: "Check if an expense was handed in twice",
-    summary: "Workplace shows expenses that look the same. You decide if it is the same purchase.",
+    summary: "Workspace shows expenses that look the same. You decide if it is the same purchase.",
     words: ["duplicate", "double", "same bill", "twice", "fraud", "same invoice"],
     who: "Everybody except viewers, for the expenses that they may see",
     web: {
@@ -476,7 +476,7 @@ export const financeHelp: readonly HelpArticle[] = [
       "If you bring in the same file again, the same lines can be there twice. You must write why.",
     ],
     problems: [
-      { problem: "It says that bank files are not switched on or not available.", answer: "Ask the person who manages your Workplace server." },
+      { problem: "It says that bank files are not switched on or not available.", answer: "Ask the person who manages your Workspace server." },
     ],
     related: ["match-bank-lines", "mark-an-expense-as-paid"],
   },

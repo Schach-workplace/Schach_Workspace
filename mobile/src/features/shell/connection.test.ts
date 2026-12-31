@@ -39,12 +39,12 @@ describe("cause", () => {
       ["android", deadWifi, true, "Wi-Fi has no internet"],
       // The phone doubts the Wi-Fi, but the server answers: no strip.
       ["android", deadWifi, false, ""],
-      ["android", wifi, true, "We cannot reach Workplace"],
-      ["android", mobile, true, "We cannot reach Workplace"],
+      ["android", wifi, true, "We cannot reach Workspace"],
+      ["android", mobile, true, "We cannot reach Workspace"],
       ["android", { ...mobile, isInternetReachable: false }, true, "No internet"],
-      ["ios", wifi, true, "We cannot reach Workplace"],
-      ["ios", mobile, true, "We cannot reach Workplace"],
-      ["ios", {}, true, "We cannot reach Workplace"],
+      ["ios", wifi, true, "We cannot reach Workspace"],
+      ["ios", mobile, true, "We cannot reach Workspace"],
+      ["ios", {}, true, "We cannot reach Workspace"],
       ["ios", wifi, false, ""],
     ];
     for (const [platform, state, failed, text] of cases) {
@@ -119,7 +119,7 @@ describe("live connection", () => {
 
   it("does not hide a server that does not answer", () => {
     const s = run("ios", noAnswer(0), { type: "liveLost", at: 10 }, { type: "liveBack", at: 20 });
-    expect(title(s, 5000)).toBe("We cannot reach Workplace");
+    expect(title(s, 5000)).toBe("We cannot reach Workspace");
   });
 });
 
@@ -201,7 +201,7 @@ describe("the person was in another app", () => {
   it("tells it some seconds after the return when it still does not work", () => {
     const back = run("android", phone(0, wifi), noAnswer(3000), awake(60_000, 59_000));
     expect(title(back, 62_900)).toBe("");
-    expect(title(back, 63_000)).toBe("We cannot reach Workplace");
+    expect(title(back, 63_000)).toBe("We cannot reach Workspace");
   });
   it("still shows trouble that the person had seen before", () => {
     const s = run("android", phone(0, nothing), awake(60_000, 50_000));
@@ -220,7 +220,7 @@ describe("may something be sent", () => {
   });
   it("lets the person try again when only the server gave no answer", () => {
     const lost = run("android", phone(0, wifi), noAnswer(0));
-    expect(title(lost, 5000)).toBe("We cannot reach Workplace");
+    expect(title(lost, 5000)).toBe("We cannot reach Workspace");
     expect(off(lost, 5000)).toBe(false);
   });
   it("does not stop on a slow network, on a new try or without a strip", () => {

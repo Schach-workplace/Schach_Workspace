@@ -69,7 +69,7 @@ const splash: NonNullable<ExpoConfig["plugins"]> = installed(
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   // The visible name only (D-NOTIF-05). The identifiers keep the old word, so updates keep working.
-  name: staging ? "Workplace Staging" : "Workplace",
+  name: staging ? "Workspace Staging" : "Workspace",
   slug: "workspace",
   owner: "nishantjaiswals-team",
   extra: {

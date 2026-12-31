@@ -40,7 +40,7 @@ export const iosAlertCategories: readonly Category[] = [
   { id: "meeting_invitation", general: INVITED, actions: ["details"] },
   // Nobody lets a person in without seeing the name: a tap opens the waiting list.
   { id: "meeting_lobby", general: WAITING, actions: [] },
-  { id: "work", general: "New in Workplace", actions: [] },
+  { id: "work", general: "New in Workspace", actions: [] },
 ];
 
 const titles: Readonly<Record<Button, string>> = {

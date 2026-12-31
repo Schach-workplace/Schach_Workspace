@@ -56,7 +56,7 @@ export function IncomingCallScreen({ call, look = "schach", busy, error, onAnswe
             <View style={styles.mark}>
               {look === "schach" ? <CompanyMark look={look} height={MARK.height} /> : <CompanyMark look={look} width={MARK.karotrip} />}
             </View>
-            <Text style={styles.brandWord}>Workplace</Text>
+            <Text style={styles.brandWord}>Workspace</Text>
           </View>
           <CallerCard
             kind="incoming"

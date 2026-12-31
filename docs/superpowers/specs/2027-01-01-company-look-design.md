@@ -1,6 +1,6 @@
 # The app in the look of the company
 
-Owner, 1 January 2027: the look follows the tenant, KaroTrip for KaroTrip and Schach Engineers for Schach. One app, one icon, the name stays Workplace.
+Owner, 1 January 2027: the look follows the tenant, KaroTrip for KaroTrip and Schach Engineers for Schach. One app, one icon, the name stays Workspace.
 
 ## Which look
 - `lookOf(company)` in `mobile/src/features/look/companyLook.ts` is the only place that decides. KaroTrip: the letters of the name or of the short name begin with "karotrip". Every other company has the look of Schach Engineers, as before.
@@ -10,10 +10,10 @@ Owner, 1 January 2027: the look follows the tenant, KaroTrip for KaroTrip and Sc
 ## What changes with the look
 | Place | Schach Engineers | KaroTrip | Not known (signed out) |
 |---|---|---|---|
-| First picture of the phone | helmet | KaroTrip plate | both marks |
+| First picture of the phone | helmet | whole KaroTrip name | both marks |
 | Opening | building goes up | plane flies its route over the globe | only the marks, short |
 | Line in the opening | safety line | none, "dare to dream" is in the logo | none |
-| Sign in, code page | - | - | both logos |
+| Sign in, code page | - | - | the word Workspace (owner, 1 January 2027) |
 | Home, top bar and incoming call | helmet | plate | - |
 | Home picture, 18 pieces | five products | flights, hotels, visas | - |
 | Switch company | logo of each company in the list | same | - |

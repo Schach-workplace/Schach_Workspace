@@ -264,7 +264,7 @@ object NativeCallEngine {
     val call = NativeCallStore.get(callId) ?: return null
     if (call.state != "provisional" && call.state != "ringing") return if (call.state == "answering") call else null
     if (NativeCallStore.all().any { it.callId != callId && (it.state == "answering" || it.state == "active") }) {
-      Toast.makeText(context.applicationContext, "Finish the current Workplace call first.", Toast.LENGTH_LONG).show()
+      Toast.makeText(context.applicationContext, "Finish the current Workspace call first.", Toast.LENGTH_LONG).show()
       return null
     }
     call.state = "answering"
@@ -541,7 +541,7 @@ object NativeCallEngine {
     val state = CallAudio()
     audio[call.callId] = state
     val attributes = CallAttributesCompat(
-      displayName = if (call.callerName.isNotEmpty()) call.callerName else "Workplace",
+      displayName = if (call.callerName.isNotEmpty()) call.callerName else "Workspace",
       address = Uri.parse("workspace:call/" + call.callId),
       direction = if (incoming) CallAttributesCompat.DIRECTION_INCOMING else CallAttributesCompat.DIRECTION_OUTGOING,
       callType = if (call.kind == "video") CallAttributesCompat.CALL_TYPE_VIDEO_CALL else CallAttributesCompat.CALL_TYPE_AUDIO_CALL,
@@ -762,9 +762,9 @@ object NativeCallEngine {
 
   /** Who calls. A locked phone says the name of a person (D-NOTIF-01), of a group only with "Show details". */
   fun shownName(context: Context, call: NativeCall): String = when {
-    call.state == "provisional" -> "Workplace"
-    locked(context) && phoneHidesNames(context) -> "Workplace call"
-    call.groupName.isEmpty() -> call.callerName.ifEmpty { "Workplace call" }
+    call.state == "provisional" -> "Workspace"
+    locked(context) && phoneHidesNames(context) -> "Workspace call"
+    call.groupName.isEmpty() -> call.callerName.ifEmpty { "Workspace call" }
     locked(context) && hidesGroup(call) -> "Group call"
     else -> call.groupName
   }
@@ -794,7 +794,7 @@ object NativeCallEngine {
     // For a phone that hides private words on the lock screen: fixed copy, no name.
     val public = NotificationCompat.Builder(context, RING_CHANNEL)
       .setSmallIcon(R.drawable.schach_mark)
-      .setContentTitle("Workplace")
+      .setContentTitle("Workspace")
       .setContentText(if (call.kind == "video") "Incoming video call" else "Incoming voice call")
       .build()
     val name = shownName(context, call)
@@ -829,13 +829,13 @@ object NativeCallEngine {
     val open = if (call.talkLocked) SchachLockedCallActivity.openIntent(context, call.callId, id) else SchachIncomingCallActivity.answerIntent(context, call.callId, id)
     return id to NotificationCompat.Builder(context, CONNECTING_CHANNEL)
       .setSmallIcon(R.drawable.schach_mark)
-      .setContentTitle("Connecting your Workplace call")
+      .setContentTitle("Connecting your Workspace call")
       // Fixed copy (no caller name): it can show above the keyguard.
       .setContentText(
         when {
           call.awaitingUnlock -> "Unlock your phone to join the call"
           call.talkLocked -> "Joining the call"
-          else -> "Open Workplace to continue"
+          else -> "Open Workspace to continue"
         },
       )
       .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -854,7 +854,7 @@ object NativeCallEngine {
     channels(context)
     return NOTIFICATION_BASE - 1 to NotificationCompat.Builder(context, ONGOING_CHANNEL)
       .setSmallIcon(R.drawable.schach_mark)
-      .setContentTitle("Workplace call")
+      .setContentTitle("Workspace call")
       .setOnlyAlertOnce(true)
       .build()
   }
@@ -873,7 +873,7 @@ object NativeCallEngine {
       .setContentTitle(name)
       .setContentText(
         when {
-          microphoneBlocked -> "Tap to open Workplace to enable the microphone"
+          microphoneBlocked -> "Tap to open Workspace to enable the microphone"
           call.kind == "video" -> "Video call"
           else -> "Voice call"
         },

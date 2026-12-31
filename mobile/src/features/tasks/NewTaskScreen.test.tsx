@@ -413,7 +413,7 @@ describe("the task was not sent", () => {
     await show();
     await fillIn();
     await press("Create task");
-    // Three seconds later the strip says "We cannot reach Workplace". The phone itself is online
+    // Three seconds later the strip says "We cannot reach Workspace". The phone itself is online
     env.strip = { state: "off", server: true };
     await show();
     await press("Try again");

@@ -200,8 +200,8 @@ describe("Kotlin templates agree with the JS bridge and the server payload", () 
     // D-NOTIF-01: a locked phone says who calls. Only the name of a group follows "Show details", and nothing shows
     // before the server confirmed the call.
     const name = engine.slice(engine.indexOf("fun shownName("), engine.indexOf("fun shownLine("));
-    expect(name).toContain('call.state == "provisional" -> "Workplace"');
-    expect(name).toContain('locked(context) && phoneHidesNames(context) -> "Workplace call"');
+    expect(name).toContain('call.state == "provisional" -> "Workspace"');
+    expect(name).toContain('locked(context) && phoneHidesNames(context) -> "Workspace call"');
     expect(name).toContain('locked(context) && hidesGroup(call) -> "Group call"');
     expect(engine).toContain("private fun hidesGroup(call: NativeCall) = call.groupName.isNotEmpty() && !call.showDetails");
     expect(kotlin("SchachIncomingCallActivity.kt")).toContain("NativeCallEngine.shownName(this, call)");

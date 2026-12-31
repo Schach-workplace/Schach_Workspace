@@ -110,7 +110,7 @@ export function usePush(options: PushOptions) {
       if (!permission.granted)
         throw new Error(
           permission.canAskAgain === false
-            ? "Notifications are disabled for Workplace. Enable them in device Settings."
+            ? "Notifications are disabled for Workspace. Enable them in device Settings."
             : "Notifications are disabled on this device.",
         );
       // At every start of a person who has alerts on, so a new build brings its new words. Alerts work without buttons.

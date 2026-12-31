@@ -1,4 +1,4 @@
-// A question of the phone ("Allow Workplace to record audio?") lies over the app, and the phone then reports the app as
+// A question of the phone ("Allow Workspace to record audio?") lies over the app, and the phone then reports the app as
 // not active. The person has not left it: the page and its requests must stay, or the action that asked is lost.
 let asking = 0;
 const ended = new Set<() => void>();

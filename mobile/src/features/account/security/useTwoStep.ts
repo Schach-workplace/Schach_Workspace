@@ -14,7 +14,7 @@ export const twoStepTexts = {
   tooManyTries: "Too many tries. Try again in 15 minutes.",
   notSetUp: "The server cannot check codes now. Ask your company admin.",
   changed: "Two-step sign-in was changed in the meantime. Please start again.",
-  network: "We cannot reach Workplace. Check your internet, then try again.",
+  network: "We cannot reach Workspace. Check your internet, then try again.",
 };
 
 export interface TwoStepStatus {

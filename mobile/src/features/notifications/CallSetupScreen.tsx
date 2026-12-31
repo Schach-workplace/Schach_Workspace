@@ -154,7 +154,7 @@ function Checks({ readiness, onFix }: { readiness: Readiness; onFix: (row: Readi
       </Text>
       {Platform.OS === "android" ? (
         <Text style={[styles.note, styles.more]}>
-          If calls still do not ring, allow Workplace to run in the background in your phone settings.
+          If calls still do not ring, allow Workspace to run in the background in your phone settings.
         </Text>
       ) : null}
     </>

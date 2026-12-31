@@ -96,7 +96,7 @@ it("keeps the question open with the reason when nothing answers", async () => {
   await show();
   await press("Sign out iPhone");
   await confirm();
-  expect(host.querySelector("section")?.textContent).toContain("We cannot reach Workplace.");
+  expect(host.querySelector("section")?.textContent).toContain("We cannot reach Workspace.");
   expect(rows()).toHaveLength(2);
 });
 

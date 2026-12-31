@@ -39,7 +39,7 @@ describe("withCallKit config plugin (T031)", () => {
     expect(controller).toContain(`UIImage(named: "${plugin.CALL_ICON}")`);
   });
 
-  it("shows every ring message to the iPhone, and says Workplace (M10-T10)", () => {
+  it("shows every ring message to the iPhone, and says Workspace (M10-T10)", () => {
     const from = (start: string, end: string) => {
       const at = controller.indexOf(start);
       expect(at).toBeGreaterThan(-1);
@@ -50,7 +50,7 @@ describe("withCallKit config plugin (T031)", () => {
     expect(ring.match(/reportNewIncomingCall|reportAndEnd\(/g)).toHaveLength(4);
     expect(from("func reportCancel(", "static func cancelReason").match(/reportNewIncomingCall|reportAndEnd\(/g)).toHaveLength(3);
     expect(from("private func reportAndEnd(", "private func track")).toContain("reportNewIncomingCall");
-    expect(controller).not.toMatch(/"Workspace/);
+    expect(controller).not.toMatch(/"Workplace/);
   });
 
   it("is registered in the app config", () => {

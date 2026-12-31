@@ -31,7 +31,7 @@ import { BEND, BuildingPicture, FRONT_PIECES, partOf } from "../../../ui/Buildin
 import { Button } from "../../../ui/Button";
 import { icons } from "../../../ui/icons";
 import { color, radius, space, text } from "../../../ui/theme";
-import { BothLogos, BothMarks, CompanyMark, LogoLetters } from "../../look/CompanyMark";
+import { AppName, BothMarks, CompanyMark, LogoLetters } from "../../look/CompanyMark";
 import { LOOK_NAMES, readLook, type CompanyLook } from "../../look/companyLook";
 import { keepsSplashLook } from "../../look/splashLook";
 import type { Pieces } from "../../home/monthNumber";
@@ -471,8 +471,8 @@ function Picture({
         </Animated.View>
       ) : null}
       {!look && toSignIn ? (
-        <Animated.View style={[styles.bothLogos, { top: at.logo.y }, lettersStyle]}>
-          <BothLogos />
+        <Animated.View style={[styles.appName, { top: at.logo.y }, lettersStyle]}>
+          <AppName />
         </Animated.View>
       ) : null}
       {step === "play" && !tapped ? (
@@ -481,7 +481,7 @@ function Picture({
           style={StyleSheet.absoluteFill}
           onPress={() => setTapped(true)}
           accessibilityRole="button"
-          accessibilityLabel={look ? `${LOOK_NAMES[look]}. Opening Workplace` : "Opening Workplace"}
+          accessibilityLabel={look ? `${LOOK_NAMES[look]}. Opening Workspace` : "Opening Workspace"}
           accessibilityHint="Ends the animation"
           testID="opening-skip"
         />
@@ -557,7 +557,7 @@ const styles = StyleSheet.create({
   sheet: { position: "absolute", left: 0, right: 0, top: 0, backgroundColor: color.card },
   letters: { position: "absolute", pointerEvents: "none" },
   both: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", pointerEvents: "none" },
-  bothLogos: { position: "absolute", left: 0, right: 0, pointerEvents: "none" },
+  appName: { position: "absolute", left: 0, right: 0, pointerEvents: "none" },
   line: { position: "absolute", pointerEvents: "box-none" },
   safety: { ...text.noteStrong, color: color.onBarSub, textAlign: "center" },
   words: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", columnGap: space.sm },

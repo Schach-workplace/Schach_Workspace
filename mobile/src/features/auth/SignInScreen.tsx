@@ -18,7 +18,7 @@ import { Screen } from "../../ui/Screen";
 import { TextButton } from "../../ui/TextButton";
 import { icons, type AppIcon } from "../../ui/icons";
 import { color, radius, size, space, stroke, text } from "../../ui/theme";
-import { BothLogos } from "../look/CompanyMark";
+import { AppName } from "../look/CompanyMark";
 import { useTextSize } from "../../ui/useMotion";
 import { DESIGN, openingLayout } from "../shell/opening/timeline";
 import { NoInternetSheet } from "./NoInternetSheet";
@@ -85,7 +85,7 @@ export function SignInScreen({ form, error = "" }: SignInScreenProps) {
         ]}
       >
         <Logo />
-        <Text accessibilityRole="header" accessibilityLabel="Sign in to Workplace" style={styles.title}>
+        <Text accessibilityRole="header" accessibilityLabel="Sign in to Workspace" style={styles.title}>
           Sign in
         </Text>
         <Text style={styles.lead}>Use your work email or employee ID.</Text>
@@ -204,11 +204,11 @@ function PageLink({ icon: Icon, label, onPress }: { icon: AppIcon; label: string
   );
 }
 
-// Sign in belongs to both companies: nobody is known yet. The opening ends with the same logos. Also on TwoStepCode
+// Nobody is known yet, so no company is shown. The opening ends with the same word. Also on TwoStepCode
 export function Logo() {
   return (
     <View style={styles.logo}>
-      <BothLogos />
+      <AppName />
     </View>
   );
 }

@@ -37,7 +37,7 @@
   },
   "answer-or-decline-a-call": {
     "web": "528c0eb9e811e9c0",
-    "app": "096f8fcfa1b3cae2"
+    "app": "956615e67aa69bc3"
   },
   "approve-an-expense": {
     "web": "df9e3acdff334e0e",
@@ -109,7 +109,7 @@
   },
   "change-company-details": {
     "web": "2d7e5a8ab248f4fe",
-    "app": "a075e30cde3a8046"
+    "app": "714fd74675f65a84"
   },
   "change-my-email": {
     "web": "4d25c73fbf8f8423",
@@ -117,7 +117,7 @@
   },
   "change-my-password": {
     "web": "9db90efbbb6c7bc8",
-    "app": "6d3291f89651ce5c"
+    "app": "d78380a6c3d5c00f"
   },
   "change-or-cancel-a-meeting": {
     "web": "8dab71b6b3b2967e",
@@ -145,7 +145,7 @@
   },
   "check-a-company-guide": {
     "web": "9c26a01e23f7bb64",
-    "app": "9a46c9d8a9c7afd6"
+    "app": "45990338e2f80bc1"
   },
   "check-before-joining-a-meeting": {
     "web": "8ed70c2095657494",
@@ -161,7 +161,7 @@
   },
   "choose-first-password": {
     "web": "f55bbe9350dfe7ba",
-    "app": "8b987cc01b3f1f6c"
+    "app": "e1480006966997ae"
   },
   "choose-my-notifications": {
     "web": "21bb1d6e5eda8a41",
@@ -248,7 +248,7 @@
     "app": "042f27d564ccbbc4"
   },
   "fix-a-phone-that-does-not-ring": {
-    "app": "32b11872e0ccbcb0"
+    "app": "d1bae9cf538a9e28"
   },
   "fix-microphone-camera-and-sound": {
     "web": "0e235ed039964a1d",
@@ -327,7 +327,7 @@
   },
   "join-with-an-invitation": {
     "web": "b56e730dde547573",
-    "app": "2d48fa02f564762f"
+    "app": "dada66b0ba1e5df2"
   },
   "keep-a-call-in-a-small-window": {
     "app": "35195033b2da775b"
@@ -373,7 +373,7 @@
     "app": "9ce2c56b38f4e925"
   },
   "make-this-phone-ring-for-calls": {
-    "app": "c9de2f3fe6816f34"
+    "app": "cff62502afe552a9"
   },
   "manage-departments": {
     "web": "10b4af911daafbac",
@@ -405,11 +405,11 @@
   },
   "move-dates-of-many-tasks": {
     "web": "bda3cba80eb7e357",
-    "app": "5157902268495399"
+    "app": "0b1d6d65d908a4c3"
   },
   "move-dates-of-tasks": {
     "web": "bda3cba80eb7e357",
-    "app": "ab8f65dae3b2de12"
+    "app": "2fbfb6b126ed58fb"
   },
   "mute-a-chat": {
     "web": "f0e3209efbc04791",
@@ -440,7 +440,7 @@
     "app": "0f542b640ace468f"
   },
   "prepare-my-phone-for-calls": {
-    "app": "c9de2f3fe6816f34"
+    "app": "cff62502afe552a9"
   },
   "prepare-presets-for-new-people": {
     "web": "9a8227f4cf5c9ba6",
@@ -460,7 +460,7 @@
   },
   "read-a-company-guide": {
     "web": "9c26a01e23f7bb64",
-    "app": "5f0e6296efc06fa3"
+    "app": "d9ac66ce9b9fe021"
   },
   "read-a-receipt": {
     "web": "b81f448cd5fc8e51",
@@ -500,7 +500,7 @@
   },
   "reset-forgotten-password": {
     "web": "ac33fa637b5eec5b",
-    "app": "1a522ee44f570604"
+    "app": "8571dfc34a2445d0"
   },
   "review-a-milestone": {
     "web": "c378a7fad29077e6",
@@ -520,7 +520,7 @@
   },
   "save-again-when-it-failed": {
     "web": "8a3a439ec12e1e35",
-    "app": "6bd5792b00e02eb7"
+    "app": "49a9fa4ea44f9f1c"
   },
   "search-everything": {
     "web": "696b60a170c088a5",
@@ -621,7 +621,7 @@
   },
   "sign-in-to-workplace": {
     "web": "696b60a170c088a5",
-    "app": "847dd2e5d70ecc56"
+    "app": "24535d1669c4cb9f"
   },
   "sign-in-with-a-code": {
     "web": "696b60a170c088a5",
@@ -633,7 +633,7 @@
   },
   "sign-out-a-lost-device": {
     "web": "5931f3f4c1337973",
-    "app": "45caff971bf866ce"
+    "app": "7f7190efa6d1b508"
   },
   "split-into-small-groups": {
     "web": "970e0c0df4be4804",
@@ -713,7 +713,7 @@
   },
   "work-without-internet": {
     "web": "2147590573917f27",
-    "app": "0f604b3c593e4c8a"
+    "app": "6d6900e6926632a1"
   },
   "write-a-comment-on-a-task": {
     "web": "0dd9f76995b0eacb",

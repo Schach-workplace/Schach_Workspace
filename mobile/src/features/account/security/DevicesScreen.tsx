@@ -72,7 +72,7 @@ export function DevicesScreen() {
       } else
         setProblem(
           (error as { code?: string }).code === "network"
-            ? "We cannot reach Workplace. Check your internet, then try again."
+            ? "We cannot reach Workspace. Check your internet, then try again."
             : (error as Error).message,
         );
     } finally {

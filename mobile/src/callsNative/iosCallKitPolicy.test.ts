@@ -23,7 +23,7 @@ describe("parseInvitation", () => {
   it("accepts the VoIP ring payload and bounds the caller name", () => {
     expect(parseInvitation(ring)).toEqual({ ...ring, callerName: "Alice" });
     expect(parseInvitation({ ...ring, callerName: "x".repeat(200) })?.callerName).toHaveLength(64);
-    expect(parseInvitation({ ...ring, callerName: "" })?.callerName).toBe("Workplace call");
+    expect(parseInvitation({ ...ring, callerName: "" })?.callerName).toBe("Workspace call");
     expect(parseInvitation({ ...ring, kind: "screen" })?.kind).toBe("audio");
   });
 
@@ -121,7 +121,7 @@ describe("cancel pushes and answer failures", () => {
     expect(answerFailureMessage({ status: 410, code: "call_ended" }, "Alice")).toBe("The call from Alice has ended.");
     expect(answerFailureMessage({ status: 410, code: "call_expired" }, "Alice")).toBe("The call from Alice has ended.");
     expect(answerFailureMessage({ status: 404 }, "Alice")).toBe("The call from Alice is no longer available.");
-    expect(answerFailureMessage({ status: 401 }, "Alice")).toBe("Sign in to Workplace to answer calls.");
+    expect(answerFailureMessage({ status: 401 }, "Alice")).toBe("Sign in to Workspace to answer calls.");
   });
 
   it("says in simple words that the internet is missing (M10-T10)", () => {

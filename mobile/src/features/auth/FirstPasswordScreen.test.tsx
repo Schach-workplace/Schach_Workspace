@@ -83,7 +83,7 @@ it("checks again and never sends the password twice when only the check failed",
   onSaved.mockRejectedValueOnce(Object.assign(new Error("No answer."), { code: "network" }));
   await fill("temporary", "long-enough", "long-enough");
   await press("Save password");
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("We cannot reach Workplace.");
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("We cannot reach Workspace.");
   expect(host.querySelector("input")).toBeNull();
   await press("Check again");
   expect(env.request).toHaveBeenCalledTimes(1);

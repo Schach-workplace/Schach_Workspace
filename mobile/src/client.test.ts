@@ -478,7 +478,7 @@ it("sends additive evidence as multipart file with bearer auth and its own name"
   await c.appendFile("/companies/c/tasks/t/attachments", file, 'Größe "Tor 2".txt');
   const options = send.mock.calls[0][1];
   expect(options.headers.Authorization).toBe("Bearer private-token");
-  expect(options.headers["Content-Type"]).toMatch(/^multipart\/form-data; boundary=----Workplace\w+$/);
+  expect(options.headers["Content-Type"]).toMatch(/^multipart\/form-data; boundary=----Workspace\w+$/);
   const answer = new Response(options.body, { headers: { "Content-Type": options.headers["Content-Type"] } });
   const form = (await answer.formData()) as unknown as Map<string, File>;
   const sent = form.get("file")!;

@@ -49,7 +49,7 @@ final class SchachCallKitController: NSObject {
   private static let answerTimeout: TimeInterval = 20
   private static let pendingLimit = 64
   /// Shown when the push has no usable name.
-  private static let generalName = "Workplace call"
+  private static let generalName = "Workspace call"
 
   private let provider: CXProvider
   private let controller = CXCallController()

@@ -42,7 +42,7 @@ export function openingFor({ now, lastFullDay, openedBy, onceADay }: {
  * play: the timeline runs (with reduce motion: the finished picture stands).
  * slow: finished picture, "Getting your work ready", the panel swings.
  * offline: finished picture, "No internet. Check your connection.", Try again.
- * noServer: the same picture and button, "We cannot reach Workplace. Try again."
+ * noServer: the same picture and button, "We cannot reach Workspace. Try again."
  * toHome, toSignIn: the last part of the timeline starts now. After "slow" the
  * building stands on the screen, so a short opening then ends like a full one.
  * done: show the app at once, without the last part.
@@ -105,7 +105,7 @@ export function nextOpeningChange(f: OpeningFacts): number | null {
 /** The words in place of the safety line; null: the safety line stays. */
 export function openingWords(step: OpeningStep): string | null {
   if (step === "slow") return "Getting your work ready";
-  if (step === "noServer") return "We cannot reach Workplace. Try again.";
+  if (step === "noServer") return "We cannot reach Workspace. Try again.";
   return step === "offline" ? "No internet. Check your connection." : null;
 }
 

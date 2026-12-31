@@ -96,7 +96,7 @@ vi.mock("react-native", async () => {
 
 const SLOW = "Getting your work ready";
 const OFFLINE = "No internet. Check your connection.";
-const SKIP = "Schach Engineers. Opening Workplace";
+const SKIP = "Schach Engineers. Opening Workspace";
 const NOW = new Date(2026, 11, 24, 8, 30);
 
 let root: Root;
@@ -279,7 +279,7 @@ describe("slow and no internet", () => {
     await pass(9_990);
     expect(host.textContent).toContain(SLOW);
     await pass(10);
-    expect(host.textContent).toContain("We cannot reach Workplace.");
+    expect(host.textContent).toContain("We cannot reach Workspace.");
     expect(host.textContent).not.toContain(OFFLINE);
     await press("Try again");
     expect(tryAgain).toHaveBeenCalledTimes(1);
@@ -341,7 +341,7 @@ describe("the look of the company", () => {
     phone.stored.set(LOOK_KEY, "karotrip");
     await open({ pieces: { fixed: 4, next: true } });
     expect([building(), has("opening-flight"), has("mark-karotrip"), has("building-crane")]).toEqual([true, true, true, false]);
-    expect(find("KaroTrip. Opening Workplace")).not.toBeNull();
+    expect(find("KaroTrip. Opening Workspace")).not.toBeNull();
     expect(host.textContent).not.toContain("safety");
     await pass(STANDS + BUILDING_HOLD_MS + 40);
     expect(has("home-picture-flights-4")).toBe(true);
@@ -354,7 +354,7 @@ describe("the look of the company", () => {
     await open({ signedIn: false, ready: false });
     expect([building(), has("both-marks"), has("opening-flight")]).toEqual([false, true, false]);
     await pass(SHORT_TIMES.leave + 40);
-    expect(has("both-logos")).toBe(true);
+    expect(has("app-name")).toBe(true);
     await pass(TO_SIGN_IN.form.start + TO_SIGN_IN.form.length);
     expect(isOpen()).toBe(false);
   });

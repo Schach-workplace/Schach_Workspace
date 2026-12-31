@@ -41,8 +41,8 @@ describe("callErrorText", () => {
     ["Microphone permission is required to join a call.", /Allow it in the phone settings/],
     ["No microphone was found. Connect one.", /finds no microphone/],
     ["The microphone is in use by another app or could not start.", /Another app uses the microphone/],
-    ["Install the current native development build to use calling.", /^Update Workplace/],
-    ["This build could not start the call runtime.", /^Update Workplace/],
+    ["Install the current native development build to use calling.", /^Update Workspace/],
+    ["This build could not start the call runtime.", /^Update Workspace/],
     ["The account changed during call setup.", /account changed/],
     ["The conversation changed during call setup.", /another chat/],
   ])("%s", (words, expected) => {

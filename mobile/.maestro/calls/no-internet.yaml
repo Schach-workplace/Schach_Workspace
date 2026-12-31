@@ -57,7 +57,7 @@ onFlowComplete:
 - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
 - setAirplaneMode: disabled
 - extendedWaitUntil:
-    notVisible: '(No internet|No signal here|Wi-Fi has no internet|We cannot reach Workplace|Connecting again).*'
+    notVisible: '(No internet|No signal here|Wi-Fi has no internet|We cannot reach Workspace|Connecting again).*'
     timeout: 60000
 # The one of the red card: the chat below has its own Try again for a moment
 - tapOn:

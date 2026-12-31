@@ -21,7 +21,7 @@ export type ConnectionStripProps = {
   state: StripKind; // none: nothing is drawn
   savedAt?: number | null; // time of the saved data on this page: "Showing 4:05 pm data."
   onAction?: (kind: "settings" | "tryAgain") => void;
-  server?: true; // with "off": the phone is connected, but Workplace does not answer
+  server?: true; // with "off": the phone is connected, but Workspace does not answer
   workKept?: boolean; // something really waits on this phone
   onOpenKept?: () => void; // a tap on the words shows what waits
   chat?: boolean; // in a chat: "Messages will wait."

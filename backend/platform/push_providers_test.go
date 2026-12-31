@@ -32,7 +32,7 @@ func TestGeneralAlertTexts(t *testing.T) {
 			t.Errorf("%s = %q", kind, title)
 		}
 	}
-	if generalAlertTitle("message_created", 1) != "New message" || generalAlertTitle("message_created", 3) != "3 new messages" || generalAlertBody() != "Open Workplace for details." {
+	if generalAlertTitle("message_created", 1) != "New message" || generalAlertTitle("message_created", 3) != "3 new messages" || generalAlertBody() != "Open Workspace for details." {
 		t.Error("number or name of the app")
 	}
 	for kind, want := range map[string]bool{"message_created": true, "message_mention": true, "meeting_invitation": true, eventCallMissed: false} {

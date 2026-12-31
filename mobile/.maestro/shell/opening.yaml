@@ -52,7 +52,7 @@ onFlowComplete:
 - launchApp
 # A development build first shows a list of servers
 - extendedWaitUntil:
-    visible: '(DEVELOPMENT SERVERS|Getting your work ready|We cannot reach Workplace.*)'
+    visible: '(DEVELOPMENT SERVERS|Getting your work ready|We cannot reach Workspace.*)'
     timeout: 30000
 - runFlow:
     when:
@@ -61,7 +61,7 @@ onFlowComplete:
       - openLink: ${QA_DEV_URL}
 # This phone has saved data, so Home opens with it and says so. Without saved data the picture itself says it
 - extendedWaitUntil:
-    visible: '.*We cannot reach Workplace.*'
+    visible: '.*We cannot reach Workspace.*'
     timeout: 90000
 - takeScreenshot: opening-offline
 - evalScript: '${http.delete("http://" + QA_SERVER_HOST + "/__test__/rules")}'
@@ -71,5 +71,5 @@ onFlowComplete:
       id: workspace-tab-home
     timeout: 20000
 - extendedWaitUntil:
-    notVisible: '.*We cannot reach Workplace.*'
+    notVisible: '.*We cannot reach Workspace.*'
     timeout: 20000

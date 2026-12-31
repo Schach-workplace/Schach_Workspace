@@ -31,7 +31,7 @@ export const knowledgeHelp: readonly HelpArticle[] = [
     tips: [
       "Every guide was checked by a second person before you can read it.",
       "A guide has a day for the next check. After that day it is hidden until somebody checks it again.",
-      "Somebody who gets the file keeps it, also without access to Workplace.",
+      "Somebody who gets the file keeps it, also without access to Workspace.",
     ],
     problems: [
       { problem: "I cannot find a guide that was here before.", answer: "Its day for the next check is over, it is being changed, or it is only for chosen people. Ask the person who wrote it." },
@@ -186,7 +186,7 @@ export const knowledgeHelp: readonly HelpArticle[] = [
     },
     tips: [
       "Only you and your mentor can read the plan. Your manager and the founder cannot, if they are not the mentor.",
-      "The role in the plan is only a wish. It changes no rights in Workplace.",
+      "The role in the plan is only a wish. It changes no rights in Workspace.",
       "Your mentor gets an update when you choose them.",
       "A plan has 1 to 12 skills and up to 20 steps.",
     ],

@@ -1,4 +1,4 @@
-// Workplace mobile design values. One place for every colour, size and time.
+// Workspace mobile design values. One place for every colour, size and time.
 // Light mode only: "userInterfaceStyle" is "light" in app.config.ts.
 //
 // The names of the skill (.claude/skills/workplace-mobile-ui/assets/code/theme.ts) are all here with
@@ -126,6 +126,7 @@ export const text = {
   detailName: { fontFamily: font.bold, fontSize: 22, lineHeight: 28 }, // name on a person or chat page (21 to 23)
   stateTitle: { fontFamily: font.heavy, fontSize: 29, lineHeight: 33 }, // "Call ended", "You cannot join" (28 once)
   callName: { fontFamily: font.bold, fontSize: 30, lineHeight: 33 }, // person in a running call
+  appName: { fontFamily: font.heavy, fontSize: 40, lineHeight: 46 }, // the name of the app above Sign in
   signInTitle: { fontFamily: font.heavy, fontSize: 30, lineHeight: 33 },
   callerName: { fontFamily: font.heavy, fontSize: 32, lineHeight: 35 }, // person who rings (31 on incoming calls)
 

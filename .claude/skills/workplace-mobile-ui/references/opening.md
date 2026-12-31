@@ -8,7 +8,7 @@ The idea: the building that goes up is the same picture as on Home, so the openi
 Everything below is the look of Schach Engineers. The app takes the look of the company that is open; `mobile/src/features/look/companyLook.ts` decides it, and the design is in `docs/superpowers/specs/2027-01-01-company-look-design.md`.
 
 - **KaroTrip**: its whole name is the mark, always "Karo" and "Trip" together. In the opening the globe rises and a plane flies over it with the times of the building; it ends as the first picture of its Home (Flights, then Hotels and Visas). No safety line.
-- **Nobody signed in**: both marks, no building, and Sign in shows both logos.
+- **Nobody signed in**: both marks, no building, and Sign in shows the name of the app, Workspace, and no company (owner, 1 January 2027).
 - **First picture of the phone**: both marks. Android 12 and newer keeps the mark of the last company. An iPhone cannot, so there the two marks change over in 260 ms.
 - Colours of buttons and states are the same in every look. The red of KaroTrip stays inside its logo, because red means late or failed.
 

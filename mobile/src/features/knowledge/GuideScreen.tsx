@@ -238,7 +238,7 @@ export function GuideScreen({ id }: GuideScreenProps) {
         <MenuRow
           icon={icons.share}
           label="Share as a file"
-          detail={file.busy ? "Getting the file ready…" : "Who gets the file keeps it, also without access to Workplace"}
+          detail={file.busy ? "Getting the file ready…" : "Who gets the file keeps it, also without access to Workspace"}
           testID="guide-share"
           onPress={() => void shareFile()}
         />

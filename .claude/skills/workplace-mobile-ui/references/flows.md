@@ -87,7 +87,7 @@ Pictures: `AndroidLock*.jpg`, `iPhoneLock*.jpg`, `*Banner*.jpg`, `CallRules.jpg`
 
 **Android** draws our own full screen call when locked (Decline, Answer, Reply with a message) and a call notification when the phone is in use. Build with a high priority push, `CallStyle` notification, Telecom and the full screen permission of Android 14 and later. A running call shows a green chip with the time.
 
-**iPhone** always draws the call itself. We set only name, icon and ringtone, through CallKit with a VoIP push. A VoIP push that does not report a call gets the app stopped by the system. A video call on a locked phone asks to unlock before it opens Workplace. Do not try to rebuild the iPhone screen; the pictures show what the system will look like.
+**iPhone** always draws the call itself. We set only name, icon and ringtone, through CallKit with a VoIP push. A VoIP push that does not report a call gets the app stopped by the system. A video call on a locked phone asks to unlock before it opens Workspace. Do not try to rebuild the iPhone screen; the pictures show what the system will look like.
 
 Missed calls: notification with Call back and Message. On a private phone names and words are hidden until unlocked. Answering on the lock screen never shows chats behind it.
 

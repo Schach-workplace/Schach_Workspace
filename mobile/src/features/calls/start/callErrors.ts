@@ -4,7 +4,7 @@ import type { AppMessage } from "../../shell/messages";
 
 export const CALL_OFFLINE = "You are offline. Turn on data or Wi-Fi.";
 const LATER = "Try again in a moment.";
-const UPDATE = "Update Workplace to make calls.";
+const UPDATE = "Update Workspace to make calls.";
 const JOIN_AGAIN = "The connection to the call was lost. Join again.";
 const NOT_WITHOUT_CONSENT = "You did not join. This call is recorded and needs your consent.";
 
@@ -36,7 +36,7 @@ const BY_CODE: Record<string, string> = {
   voice_room_exists: "This chat has a voice room already.",
   stage_not_started: "The stage has not started. A moderator starts it.",
   stage_full: "This stage is full. You can join when someone leaves.",
-  stage_client_unsupported: "Update Workplace to join this stage.",
+  stage_client_unsupported: "Update Workspace to join this stage.",
   recording_consent_required: NOT_WITHOUT_CONSENT,
   recording_consent_dismissed: NOT_WITHOUT_CONSENT,
   recording_declined: NOT_WITHOUT_CONSENT,
@@ -53,8 +53,8 @@ const BY_WORDS: readonly [RegExp, string][] = [
   [/offline|network request failed/i, CALL_OFFLINE],
   [/no microphone/i, "This phone finds no microphone. Connect one, then try again."],
   [/microphone.*(in use|could not start)/i, "Another app uses the microphone. Close it, then try again."],
-  [/microphone/i, "Workplace may not use the microphone. Allow it in the phone settings."],
-  [/camera/i, "Workplace may not use the camera. Allow it in the phone settings."],
+  [/microphone/i, "Workspace may not use the microphone. Allow it in the phone settings."],
+  [/camera/i, "Workspace may not use the camera. Allow it in the phone settings."],
   [/build|runtime/i, UPDATE],
   [/account changed|session changed/i, BY_CODE.account_changed],
   [/conversation changed/i, "You opened another chat, so the call did not start."],

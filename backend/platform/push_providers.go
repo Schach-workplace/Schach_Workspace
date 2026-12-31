@@ -110,7 +110,7 @@ func nativePushData(hint PushHint) (map[string]string, string) {
 
 // appName is the name of the app in every text of an alert (D-NOTIF-05). Builds
 // from before keep the texts of nativePushTitle.
-const appName = "Workplace"
+const appName = "Workspace"
 
 // alertDeliveryPreview: this build of the app asks this server for the names
 // and words of an alert (GET .../notifications/{event}/preview), so it gets the

@@ -143,7 +143,7 @@ describe("the answer of the server", () => {
     await show();
     await fill("old-one", "long-enough", "long-enough");
     await press("Change password");
-    expect(alerts().join()).toContain("We cannot reach Workplace.");
+    expect(alerts().join()).toContain("We cannot reach Workspace.");
     expect(typed()).toEqual([7, 11, 11]);
     await press("Try again. Change password");
     expect(env.request).toHaveBeenCalledTimes(2);

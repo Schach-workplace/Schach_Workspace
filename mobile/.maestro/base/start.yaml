@@ -30,7 +30,7 @@ tags: [base, now]
             all: deny
             android.permission.ACCESS_LOCAL_NETWORK: allow # asked by Android 17, and calls in the Wi-Fi need it
 - extendedWaitUntil:
-    visible: '(Don.t allow|DEVELOPMENT SERVERS|Get Started|Sign in to Workplace|Sign in|Home|Home, .*)'
+    visible: '(Don.t allow|DEVELOPMENT SERVERS|Get Started|Sign in to Workspace|Sign in|Home|Home, .*)'
     timeout: 90000 # over Wi-Fi the development build loads its code slowly
 # Since Android 17 the launcher of the development build asks for devices nearby. The real app has no launcher.
 # The questions of a development build. The release build (run.ps1 sets QA_RELEASE) opens the app directly
@@ -44,7 +44,7 @@ tags: [base, now]
           commands:
             - tapOn: Don.t allow
             - extendedWaitUntil:
-                visible: '(DEVELOPMENT SERVERS|Get Started|Sign in to Workplace|Sign in|Home|Home, .*)'
+                visible: '(DEVELOPMENT SERVERS|Get Started|Sign in to Workspace|Sign in|Home|Home, .*)'
                 timeout: 90000
       # A development build first shows a list of servers. The link opens the app from Metro.
       - runFlow:
@@ -56,7 +56,7 @@ tags: [base, now]
                 notVisible: DEVELOPMENT SERVERS
                 timeout: 30000
       - extendedWaitUntil:
-          visible: '(Get Started|Sign in to Workplace|Sign in|Home|Home, .*)'
+          visible: '(Get Started|Sign in to Workspace|Sign in|Home|Home, .*)'
           timeout: 90000
       # After its data was cleared, a development build opens its own menu over the app, a moment after the first page.
       # The real app has no such menu.

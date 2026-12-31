@@ -46,7 +46,7 @@ export const settingsHelp: readonly HelpArticle[] = [
     id: "be-reminded-later",
     topic: "settings",
     title: "Be reminded of something later",
-    summary: "You cannot do it now? Choose a time, and Workplace reminds you then.",
+    summary: "You cannot do it now? Choose a time, and Workspace reminds you then.",
     words: ["snooze", "later", "tomorrow", "remind", "postpone"],
     web: {
       where: ["Inbox", "Snooze"],
@@ -299,7 +299,7 @@ export const settingsHelp: readonly HelpArticle[] = [
       "The camera is used only when you turn it on.",
     ],
     problems: [
-      { problem: "Everything is on, but an Android phone does not ring.", answer: "Allow Workplace to run in the background in your phone settings." },
+      { problem: "Everything is on, but an Android phone does not ring.", answer: "Allow Workspace to run in the background in your phone settings." },
       { problem: "It says that with my role calls do not ring.", answer: "You are a Viewer. Calls never ring for this role." },
     ],
     related: ["fix-a-phone-that-does-not-ring", "choose-my-notifications"],
@@ -329,7 +329,7 @@ export const settingsHelp: readonly HelpArticle[] = [
       ],
     },
     tips: [
-      "Other people see Online while you use Workplace. After that they see the time when you were last online.",
+      "Other people see Online while you use Workspace. After that they see the time when you were last online.",
       "It stands under your name in a chat.",
     ],
     related: ["choose-my-notifications"],
@@ -412,7 +412,7 @@ export const settingsHelp: readonly HelpArticle[] = [
     id: "turn-on-two-step",
     topic: "settings",
     title: "Protect your account with two-step sign-in",
-    summary: "After your password, Workplace also asks for a code from an authenticator app on your phone. A stolen password is then not enough.",
+    summary: "After your password, Workspace also asks for a code from an authenticator app on your phone. A stolen password is then not enough.",
     words: ["authenticator", "two-factor", "2FA", "MFA", "security", "recovery codes", "turn off"],
     web: {
       where: ["Settings", "My account"],
