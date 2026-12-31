@@ -424,6 +424,19 @@ describe('in the meeting', () => {
     expect(screen.getByTestId('livekit')).toBeTruthy();
   });
 
+  it('gives LiveKit one error handler for the whole meeting', async () => {
+    // LiveKitRoom connects again for a new handler, and that stops a repair of the link that is under way.
+    window.history.replaceState(null, '', '/#/meet');
+    answer = (url) => (url.endsWith('/session') ? json(sessionBody('admitted', true)) : url.endsWith('/call/token') ? grant() : json({}, 404));
+    render(page());
+    await screen.findByTestId('livekit');
+    act(() => room.props.onConnected());
+    const { onError } = room.props;
+    act(() => onError(new Error('no route')));
+    expect(await screen.findByText('The connection to the meeting did not work.')).toBeTruthy();
+    expect(room.props.onError).toBe(onError);
+  });
+
   it('joins again when LiveKit itself said goodbye while it reconnected', async () => {
     window.history.replaceState(null, '', '/#/meet');
     const tokens = ['first', 'second'];

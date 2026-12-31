@@ -32,6 +32,7 @@ import { client } from "../../../client";
 import { useFeedback } from "../../../feedback";
 import { useMeetingModeration } from "../../../useMeetingModeration";
 import type { useCallBreakouts } from "../../meetings/tools/useBreakouts";
+import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import type { CallConnection } from "../../shell/workspaceTypes";
 import { useAudioRoutes } from "../sheets/useAudioRoutes";
@@ -131,11 +132,13 @@ export function useActiveCall({ connection, breakouts, setPlaceLost }: ActiveCal
   });
   // Read by the room's events: on a slow phone they come before the next drawing.
   const wasReconnecting = useRef(false);
+  const linkLostAt = useRef<number | undefined>(undefined);
   // The media session keeps the first function it gets, so this one never changes.
   const onMediaState = useCallback((next: CallMediaState) => {
     // An error from before a reconnect says nothing about the call now.
     if (wasReconnecting.current && !next.reconnecting) setError("");
     wasReconnecting.current = next.reconnecting;
+    linkLostAt.current = next.reconnecting ? (linkLostAt.current ?? Date.now()) : undefined;
     setMediaState(next);
   }, []);
 
@@ -452,7 +455,7 @@ export function useActiveCall({ connection, breakouts, setPlaceLost }: ActiveCal
     if (onStage && tryRejoin(reason)) return;
     // T033: after a connection, a provider drop renews the grant.
     const reconnector = reconnectorRef.current;
-    if (everConnected.current && reconnector && reconnector.dropped(reason) === "renew") {
+    if (everConnected.current && reconnector && reconnector.dropped(reason, linkLostAt.current) === "renew") {
       awaitGrant(true);
       return;
     }
@@ -481,6 +484,19 @@ export function useActiveCall({ connection, breakouts, setPlaceLost }: ActiveCal
     mediaControl.current?.connectError(e);
     setError(e.message);
   };
+  // LiveKitRoom connects again for a new handler, and that stops a repair of the
+  // link that is under way. So it gets one function for the whole call.
+  const latestError = useRef(onError);
+  useLayoutEffect(() => {
+    latestError.current = onError;
+  });
+  const onRoomError = useCallback((e: Error) => latestError.current(e), []);
+
+  // The phone knows at once that it has no internet, the link only after some
+  // seconds. "Wi-Fi without internet" does not count: the call may still run.
+  const { strip } = useConnection();
+  const phoneOffline = !strip?.server && (strip?.state === "off" || strip?.state === "noSignal");
+  const reconnecting = mediaState.reconnecting || renewing || (connected && phoneOffline);
 
   const mayUseMicrophone = !onStage && tokenMayPublish(sources, "microphone");
   const mayUseCamera = !onStage && tokenMayPublish(sources, "camera");
@@ -511,12 +527,12 @@ export function useActiveCall({ connection, breakouts, setPlaceLost }: ActiveCal
     breakouts,
     publish,
     connected: connected && !renewing && !reconnectEnd,
-    reconnecting: mediaState.reconnecting || renewing,
+    reconnecting,
     status: reconnectEnd
       ? callReconnectMessage(reconnectEnd)
       : callStatusLabel({
           failed: !!mediaState.failure,
-          reconnecting: mediaState.reconnecting || renewing,
+          reconnecting,
           ringing: false,
           remoteMedia: mediaState.remoteMedia,
         }),
@@ -564,7 +580,7 @@ export function useActiveCall({ connection, breakouts, setPlaceLost }: ActiveCal
       connectOptions: renewedMedia.connectOptions,
       onConnected,
       onDisconnected,
-      onError,
+      onError: onRoomError,
     },
     /** For the helpers inside the room. */
     helpers: {

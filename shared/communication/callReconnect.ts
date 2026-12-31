@@ -223,9 +223,10 @@ export interface CallReconnector {
   /**
    * The room disconnected with a provider reason. Returns what the caller
    * should do: "local" (a leave this device asked for), "end" (closed),
-   * "renew" (the reconnector took over).
+   * "renew" (the reconnector took over). `lostAt`: when the link was lost, if
+   * that was earlier; the grace counts from then, but half of it always stays.
    */
-  dropped(reason?: number): CallDisconnectAction["action"];
+  dropped(reason?: number, lostAt?: number): CallDisconnectAction["action"];
   /** The platform saw a network change: retry at once if waiting. */
   networkChanged(): void;
   /**
@@ -321,7 +322,7 @@ export function createCallReconnector<G>(options: CallReconnectorOptions<G>): Ca
       attempts = 0;
       if (wasAway) bridge.reportReconnected(options.callId);
     },
-    dropped(reason) {
+    dropped(reason, lostAt) {
       const next = callDisconnectAction(reason);
       if (terminal()) return next.action;
       if (next.action === "local") return "local";
@@ -337,7 +338,7 @@ export function createCallReconnector<G>(options: CallReconnectorOptions<G>): Ca
         return "renew";
       }
       cause = next.cause;
-      startedAt = now();
+      startedAt = Math.min(now(), Math.max(lostAt ?? now(), now() - policy.graceMs / 2));
       attempts = 0;
       bridge.reportReconnecting(options.callId);
       options.onDrop?.(cause);

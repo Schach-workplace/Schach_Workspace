@@ -198,6 +198,42 @@ export function registerCallReconnectCases(
     expect(at.length).toBe(7);
   });
 
+  it("counts the grace from the moment the link was lost, and leaves time for real tries", async () => {
+    // LiveKit tried by itself before it told us; that time is part of the 30 s.
+    for (const [lostFor, left] of [[5_000, 25_000], [29_000, 15_000], [90_000, 15_000], [-1_000, 30_000]]) {
+      let at = 1_000_000;
+      const timers: { fn: () => void; at: number }[] = [];
+      const ends: string[] = [];
+      let tries = 0;
+      const r = createCallReconnector({
+        callId: "call_1",
+        renew: async () => {
+          tries++;
+          throw { status: 0 };
+        },
+        onGrant: () => {},
+        onEnd: (end) => ends.push(end),
+        errorInfo: () => ({}),
+        now: () => at,
+        random: () => 0.5,
+        setTimer: (fn, ms) => timers.push({ fn, at: at + ms }),
+      });
+      r.connected();
+      const from = at;
+      expect(r.dropped(R.SIGNAL_CLOSE, at - lostFor)).toBe("renew");
+      while (timers.length) {
+        const timer = timers.shift()!;
+        at = timer.at;
+        timer.fn();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      expect(ends).toEqual(["expired"]);
+      expect(tries).toBeGreaterThan(3);
+      expect(at - from).toBeLessThan(left);
+      expect(at - from).toBeGreaterThan(left - CALL_RECONNECT_POLICY.maxMs);
+    }
+  });
+
   it("ends quietly as handed off when the call moved to another device", async () => {
     const c = clock();
     const b = recordingBridge();

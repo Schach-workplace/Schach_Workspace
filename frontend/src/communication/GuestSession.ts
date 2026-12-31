@@ -368,14 +368,16 @@ export function useGuestSession({ fetchImpl, apiBase }: { fetchImpl: typeof fetc
     setPhase('lobby');
   }
 
-  function failed(e: Error) {
+  // One function for the whole meeting: LiveKitRoom connects again for a new
+  // one, and that stops a repair of the link that is under way.
+  const failed = useCallback((e: Error) => {
     if (joining.current) return; // A refused token is replaced by itself.
     setError(
       /^(Not|Overconstrained)/.test(e.name)
         ? 'The microphone or camera did not start. Check the settings of this site in your browser.'
         : 'The connection to the meeting did not work.',
     );
-  }
+  }, []);
 
   // T039: the guest lifts a host's restriction on itself (consent); the
   // server answers whether the audio lock allows it.
