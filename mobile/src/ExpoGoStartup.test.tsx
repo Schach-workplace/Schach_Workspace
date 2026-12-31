@@ -224,6 +224,10 @@ it("preserves the navigator through the sign-in and shows the routes after a sig
     .filter((element) => element.textContent === "Workspace routes")
     .at(-1);
   expect(navigator).toBeDefined();
+  // The opening stays until the page Sign in is there, else a white page shows between them
+  expect(env.opening).toMatchObject({ signedIn: null, interrupted: false });
+  env.path = "/login";
+  await again();
   expect(env.opening).toMatchObject({ signedIn: false, interrupted: false });
   env.signedIn = true;
   env.work = {};
@@ -386,6 +390,9 @@ it("waits for a session that got no answer, but opens Sign in after a refused on
   expect(env.opening).toMatchObject({ signedIn: null, offline: false, noServer: true });
   expect(container.querySelector('[data-testid="opening"]')?.textContent).toBe("noServer");
   env.client.token = ""; // the workspace forgets it with 401, 403 and 404
+  await again();
+  expect(env.opening).toMatchObject({ signedIn: null });
+  env.path = "/login"; // where the app goes without a session
   await again();
   expect(env.opening).toMatchObject({ signedIn: false });
   expect(container.querySelector('[data-testid="opening"]')).toBeNull();
