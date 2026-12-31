@@ -28,7 +28,7 @@ func TestGeneralAlertTexts(t *testing.T) {
 		"notice:comment", "notice:nudge", "notice:review", "notice:finance", "notice:work_request", "notice:guide_review", "Unexpected private text"}
 	for _, kind := range kinds {
 		title := generalAlertTitle(kind, 0)
-		if title == "" || len(title) > 40 || strings.Contains(title, "Workspace") || strings.Contains(title, "private") {
+		if title == "" || len(title) > 40 || strings.Contains(title, "Workplace") || strings.Contains(title, "private") {
 			t.Errorf("%s = %q", kind, title)
 		}
 	}
