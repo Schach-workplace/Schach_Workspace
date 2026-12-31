@@ -105,13 +105,8 @@ func appendCommunicationEventTo(tx *gorm.DB, a *conversationScope, kind, mid str
 	if e := tx.Create(&event).Error; e != nil {
 		return event, e
 	}
-	if e := captureCommunicationAudience(tx, event); e != nil {
+	if e := captureCommunicationAudience(tx, event, only...); e != nil {
 		return event, e
-	}
-	if len(only) > 0 {
-		if e := tx.Where("event_id=? AND user_id NOT IN ?", event.ID, only).Delete(&CommunicationAudience{}).Error; e != nil {
-			return event, e
-		}
 	}
 	if e := tx.Create(&CommunicationOutbox{EventID: event.ID, CompanyID: a.CompanyID, ConversationID: c.ID}).Error; e != nil {
 		return event, e
@@ -353,7 +348,11 @@ func (s *Server) deliverCommunicationOutbox(ctx context.Context, row Communicati
 // conversationAccess per active company member: an active conversation member
 // row, or any active company member for a public room; history starts at the
 // member's window (1 for public rooms).
-func captureCommunicationAudience(tx *gorm.DB, event CommunicationEvent) error {
+//
+// Restrict personal notices before reading and inserting their audience. A
+// waiting guest notifies the hosts while holding the room lock. Writing a row
+// for every other member and deleting it again serializes needless work.
+func captureCommunicationAudience(tx *gorm.DB, event CommunicationEvent, only ...string) error {
 	var c Conversation
 	if e := tx.Where("company_id = ? AND id = ?", event.CompanyID, event.ConversationID).First(&c).Error; e != nil {
 		if e == gorm.ErrRecordNotFound {
@@ -362,11 +361,17 @@ func captureCommunicationAudience(tx *gorm.DB, event CommunicationEvent) error {
 		return e
 	}
 	var members []Membership
-	if e := tx.Where("company_id=? AND active=?", event.CompanyID, true).Order("user_id").Find(&members).Error; e != nil {
+	membersQuery := tx.Where("company_id=? AND active=?", event.CompanyID, true)
+	roomQuery := tx.Where("company_id = ? AND conversation_id = ? AND active = ?", event.CompanyID, event.ConversationID, true)
+	if len(only) > 0 {
+		membersQuery = membersQuery.Where("user_id IN ?", only)
+		roomQuery = roomQuery.Where("user_id IN ?", only)
+	}
+	if e := membersQuery.Order("user_id").Find(&members).Error; e != nil {
 		return e
 	}
 	var rows []ConversationMember
-	if e := tx.Where("company_id = ? AND conversation_id = ? AND active = ?", event.CompanyID, event.ConversationID, true).Find(&rows).Error; e != nil {
+	if e := roomQuery.Find(&rows).Error; e != nil {
 		return e
 	}
 	joined := map[string]ConversationMember{}

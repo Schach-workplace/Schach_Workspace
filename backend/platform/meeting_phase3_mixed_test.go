@@ -203,9 +203,10 @@ func TestMeetingPhase3MixedWorkload(t *testing.T) {
 		token, link := item.issue(map[string]any{"maxUses": size})
 		address := office(index)
 		type result struct {
-			first, last  int
-			firstElapsed time.Duration
-			cookie       *http.Cookie
+			first, last            int
+			firstElapsed, endToEnd time.Duration
+			retries                int
+			cookie                 *http.Cookie
 		}
 		var group sync.WaitGroup
 		start := make(chan struct{})
@@ -234,9 +235,11 @@ func TestMeetingPhase3MixedWorkload(t *testing.T) {
 						return
 					case <-timer.C:
 					}
+					results[i].retries++
 					last = phase3Request(ctx, get(i+attempt), address, "POST", redeem, body, nil)
 				}
 				results[i].last = last.Code
+				results[i].endToEnd = time.Since(begin)
 				if last.Code == 200 {
 					if uat {
 						var reply struct{ Guest struct{ ID string } }
@@ -274,12 +277,17 @@ func TestMeetingPhase3MixedWorkload(t *testing.T) {
 			}
 		}
 		group.Wait()
-		var successfulLatencies []time.Duration
+		var successfulLatencies, eventualLatencies []time.Duration
+		var retries int
 		firstCounts, lastCounts := map[int]int{}, map[int]int{}
 		sessions := make(map[string]bool, size)
 		for i, r := range results {
 			firstCounts[r.first]++
 			lastCounts[r.last]++
+			retries += r.retries
+			if r.last == 200 {
+				eventualLatencies = append(eventualLatencies, r.endToEnd)
+			}
 			if r.first == 200 {
 				successfulLatencies = append(successfulLatencies, r.firstElapsed)
 			}
@@ -299,6 +307,7 @@ func TestMeetingPhase3MixedWorkload(t *testing.T) {
 		lat := p95(successfulLatencies, 95)
 		t.Logf("replicas=%d arrivals=%d first=%v eventual=%v elapsed=%v first_success_p95=%v target=%v within_target=%t",
 			replicaCount, size, firstCounts, lastCounts, time.Since(begin), lat, target, lat < target && firstCounts[200] == size)
+		t.Logf("arrivals=%d guests_needing_retry=%d extra_requests=%d eventual_success_p95=%v", size, size-firstCounts[200], retries, p95(eventualLatencies, 95))
 		if t.Failed() || lastCounts[200] != size || item.linkUses(link) != size {
 			t.Fatalf("cohort %d lost a guest or changed quota", size)
 		}
