@@ -27,6 +27,7 @@ export const startHelp: readonly HelpArticle[] = [
     },
     tips: [
       "On your phone you stay signed in for up to 30 days. Then the app asks for your password again.",
+      "When you delete the app and install it again, you have to sign in again.",
       "You cannot make an account yourself. Your company adds or invites you.",
     ],
     problems: [

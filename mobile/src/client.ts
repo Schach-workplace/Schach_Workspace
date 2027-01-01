@@ -8,6 +8,8 @@ import { configuredServer, expoGoServerPinned, isStagingBuild } from "./serverCo
 import { AccessRule, provenLoss, type LossReason, type RefusalResult } from "./features/shell/accessRule";
 import { readLimit } from "./features/shell/connection";
 import { multipartFile } from "./multipart";
+import { isNewInstall, markInstalled } from "./newInstall";
+import { resetConnectScope } from "../../shared/communication/scopeStores";
 
 /**
  * T031: on iOS the session is stored readable after the first unlock (this
@@ -28,6 +30,8 @@ function vaultSet(name: string, value: string) {
 
 /** How long sign-out waits for the server before signing out locally. */
 export const logoutWaitMs = 5000;
+/** After a new install nobody waits for the end of the earlier session. */
+export const earlierSessionWaitMs = 60_000;
 export const companyNetworkMessage =
   "Could not reach Workspace. Check Wi-Fi or mobile data, then try again.";
 export interface Session {
@@ -183,12 +187,14 @@ export class NativeClient {
       SecureStore.getItemAsync(endpointKey),
       SecureStore.getItemAsync(key),
     ]);
+    const before = await isNewInstall();
     if (current !== this.generation) return;
     try {
       const configured = this.configuredOrigin();
       const stored = endpoint ? this.address(endpoint) : "";
       this.endpoint = configured || stored;
       this.token = stored && stored === this.endpoint ? (token ?? "") : "";
+      if (before) await this.endEarlierInstall();
       if (!this.token) this.userId = "";
       // T031: a session stored by an older build moves to the lock-screen
       // readable class on the first unlocked start.
@@ -198,6 +204,15 @@ export class NativeClient {
       this.endpoint = "";
       await SecureStore.deleteItemAsync(key);
     }
+    await markInstalled();
+  }
+  /** The app was deleted and installed again: like a sign-out, because another person may hold the phone now. */
+  private async endEarlierInstall() {
+    const { token, endpoint } = this;
+    this.forgetToken();
+    if (token) void this.revokeSession(endpoint, token, earlierSessionWaitMs);
+    resetConnectScope("logout");
+    await this.vault;
   }
   async login(
     endpoint: string,
@@ -262,7 +277,7 @@ export class NativeClient {
     await cleared;
     return { confirmed: await confirmed };
   }
-  private async revokeSession(endpoint: string, token: string) {
+  private async revokeSession(endpoint: string, token: string, waitMs = logoutWaitMs) {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -276,7 +291,7 @@ export class NativeClient {
         timer = setTimeout(() => {
           controller.abort();
           resolve(false);
-        }, logoutWaitMs);
+        }, waitMs);
       });
       return await Promise.race([response, deadline]);
     } catch {

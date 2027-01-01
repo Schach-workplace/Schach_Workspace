@@ -2,6 +2,7 @@
 // which look a company has. docs/superpowers/specs/2027-01-01-company-look-design.md
 import { setSplashLook } from "./splashLook";
 import { phoneValues, type PhoneValues } from "../shell/lastCompany";
+import { isNewInstall } from "../../newInstall";
 
 export type CompanyLook = "schach" | "karotrip";
 type Named = { name?: string; slug?: string };
@@ -27,6 +28,7 @@ export const lookOf = (company: Named): CompanyLook => ownLook(company) ?? "scha
 export const LOOK_KEY = "schach.look";
 
 export async function readLook(values: PhoneValues = phoneValues): Promise<CompanyLook | null> {
+  if (await isNewInstall()) return null; // kept from before the app was deleted
   const kept = await values.get(LOOK_KEY).catch(() => null);
   return kept === "schach" || kept === "karotrip" ? kept : null;
 }
