@@ -211,7 +211,7 @@ function NewTaskPage({ work, project, prefilled, onPrefilled }: NewTaskPageProps
     // What the server could not decide is shown at once, not after the first try
     if (preview.unresolved.length) {
       setTried(true);
-      setOpen((old) => (preview.unresolved.includes("reviewerId") && !old.includes("people") ? [...old, "people"] : old));
+      setOpen((old) => (preview.unresolved.includes("reviewerId") && !old.includes("review") ? [...old, "review"] : old));
     }
   }
 

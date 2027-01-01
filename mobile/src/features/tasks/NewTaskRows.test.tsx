@@ -7,7 +7,7 @@ import { clearAllBusinessAttempts } from "../../../../shared/business/attempts";
 import { keptForms } from "../shell/keepForm";
 import type { WorkData } from "../shell/workspaceTypes";
 import { NewTaskRows, type TaskErrors } from "./NewTaskRows";
-import type { TaskGroupId } from "./taskFormGroups";
+import { OPEN_ROWS, type TaskGroupId } from "./taskFormGroups";
 import { useCreateTask, type CreateTask } from "./useCreateTask";
 
 const env = vi.hoisted(() => ({
@@ -74,7 +74,9 @@ function Rows({ onForm }: { onForm: (value: CreateTask) => void }) {
       open={open}
       onToggle={(group) => setOpen((old) => (old.includes(group) ? old.filter((one) => one !== group) : [...old, group]))}
       onPlace={nothing}
-    />
+    >
+      {(rows) => <>{rows(["checklist"])}{rows(OPEN_ROWS.place)}{rows(OPEN_ROWS.start)}</>}
+    </NewTaskRows>
   );
 }
 
@@ -123,26 +125,25 @@ const sheet = () => host.querySelector('[role="dialog"]');
 const alerts = () => [...host.querySelectorAll('[role="alert"]')].map((one) => one.textContent);
 
 it("shows what is set in the line of each closed group", async () => {
-  expect(find("The work, Outcome, checklist, tags")).toBeTruthy();
-  await act(async () => form.update({ description: "Dry", tags: "Quality", estimatedHours: "3" }));
-  expect(find("The work, Outcome, Quality")).toBeTruthy();
-  expect(find("Plan and effort, To do, 3 hours")).toBeTruthy();
+  expect(find("Collaborators, repeat and tags, Who helps, repeat, tags")).toBeTruthy();
+  await act(async () => form.update({ tags: "Quality", estimatedHours: "3" }));
+  expect(find("Collaborators, repeat and tags, Quality")).toBeTruthy();
+  expect(find("Review & delivery, 3 hours")).toBeTruthy();
+  expect(host.textContent).toContain("2 of 8 filled");
   expect(find("Tags")).toBeUndefined();
 });
 
+it("has the fields that the website shows open without a tap, under the same names", async () => {
+  expect(["Checklist", "Status", "Department", "Project", "Start date"].filter((label) => !find(label))).toEqual([]);
+  for (const group of ["Review & delivery", "Related tasks", "Collaborators, repeat and tags"]) await press(group);
+  const names = ["Reviewer", "Estimated effort", "Require independent approval", "Depends on", "Parent task",
+    "Collaborators", "Repeat this task", "Tags"];
+  expect(names.filter((label) => !find(label))).toEqual([]);
+});
+
 describe("The work", () => {
-  beforeEach(() => press("The work"));
-
-  it("writes the outcome", async () => {
-    await press("Outcome and context, Nothing written");
-    await type("Outcome and context", "The podium is measured.");
-    await press("Done");
-    expect(sheet()).toBeNull();
-    expect(find("Outcome and context, The podium is measured.")).toBeTruthy();
-  });
-
   it("adds and removes checks, and Done takes the last one along", async () => {
-    await press("Checklist, No checks");
+    await press("Checklist, Add a checklist item");
     await type("Add a check", "Measure");
     await act(async () => host.querySelector<HTMLElement>('[data-testid="task-check-button"]')!.click());
     await type("Add a check", "Photo");
@@ -155,7 +156,7 @@ describe("The work", () => {
   });
 
   it("keeps a check that is too long, and says so", async () => {
-    await press("Checklist, No checks");
+    await press("Checklist, Add a checklist item");
     await type("Add a check", "क".repeat(167));
     await press("Done");
     expect(sheet()?.textContent).toContain("Make this check shorter.");
@@ -174,6 +175,7 @@ describe("The work", () => {
   });
 
   it("offers the tags of real tasks, most used first, and takes new ones once", async () => {
+    await press("Collaborators, repeat and tags");
     await press("Tags, No tags");
     expect([...sheet()!.querySelectorAll('[role="checkbox"]')].map((one) => one.getAttribute("aria-label")))
       .toEqual(["Formwork", "Quality"]);
@@ -185,7 +187,7 @@ describe("The work", () => {
 });
 
 describe("Department, project and links", () => {
-  beforeEach(() => press("Department, project and links"));
+  beforeEach(() => press("Related tasks"));
 
   it("sets the four values", async () => {
     env.client.request.mockResolvedValue({ project: { id: "p1", taskOwnerPolicy: "fixed", defaultTaskOwnerId: "aditi" } });
@@ -196,7 +198,7 @@ describe("Department, project and links", () => {
     expect(host.textContent).toContain("The project also changed the owner.");
     await press("Parent task, No parent task");
     await press("Release drawings, SCH-1");
-    await press("Dependencies, No dependencies");
+    await press("Depends on, No other task");
     expect(sheet()?.textContent).toContain("This task cannot be finished until these are finished.");
     await press("Release drawings, SCH-1");
     await type("Find a task", "SCH-2");
@@ -210,12 +212,15 @@ describe("Department, project and links", () => {
 });
 
 describe("Plan and effort", () => {
-  beforeEach(() => press("Plan and effort"));
+  beforeEach(async () => {
+    await press("Review & delivery");
+    await press("Collaborators, repeat and tags");
+  });
 
   it("sets status, start date and half hours", async () => {
     await press("Status, To do");
     await press("Backlog");
-    await press("Start date, No start date");
+    await press("Start date, Thu 24 Dec 2026");
     await press("Mon 28 Dec 2026");
     await press("Estimated effort, No estimate");
     await press("More time");
@@ -231,7 +236,7 @@ describe("Plan and effort", () => {
 
   it("shows the next date of a repeating task", async () => {
     await act(async () => form.update({ dueDate: "2027-01-31" }));
-    await press("Recurrence, Does not repeat");
+    await press("Repeat this task, Does not repeat");
     expect(sheet()?.textContent).toContain("When this task is done, the next one is made.");
     await press("Monthly, Next deadline: Sun 28 Feb 2027");
     expect(form.draft.recurrence).toBe("monthly");
@@ -241,7 +246,7 @@ describe("Plan and effort", () => {
 
   it("stays open when the deadline changes before a choice", async () => {
     await act(async () => form.update({ dueDate: "2026-12-30", deadlineMode: "timed", wallTime: "16:00" }));
-    await press("Recurrence, Does not repeat");
+    await press("Repeat this task, Does not repeat");
     await press("Change to all day");
     expect(form.draft).toMatchObject({ recurrence: "none", deadlineMode: "all_day" });
     expect(sheet()).not.toBeNull();
@@ -249,7 +254,7 @@ describe("Plan and effort", () => {
 
   it("changes a specific time only after a clear yes", async () => {
     await act(async () => form.update({ dueDate: "2026-12-30", deadlineMode: "timed", wallTime: "16:00" }));
-    await press("Recurrence, Does not repeat");
+    await press("Repeat this task, Does not repeat");
     expect(sheet()?.textContent).toContain("A repeating task needs an all day deadline.");
     await press("Weekly");
     expect(form.draft).toMatchObject({ recurrence: "none", deadlineMode: "timed" });
@@ -261,11 +266,14 @@ describe("Plan and effort", () => {
 });
 
 describe("Review and people", () => {
-  beforeEach(() => press("Review and people"));
+  beforeEach(async () => {
+    await press("Review & delivery");
+    await press("Collaborators, repeat and tags");
+  });
 
   it("needs a reviewer for an approval", async () => {
     expect(alerts()).toEqual([]);
-    await press("Independent approval");
+    await press("Require independent approval");
     expect(alerts()).toEqual(["Choose a reviewer."]);
     await press("Reviewer, No reviewer");
     // Not the owner, and not a viewer

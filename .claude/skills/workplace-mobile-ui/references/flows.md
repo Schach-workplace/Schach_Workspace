@@ -17,18 +17,20 @@ Change status is a sheet: To do, In progress, Blocked. Blocked asks "What is blo
 Review: Send back (asks what should change, required) or Accept work.
 
 ## New task
-Pictures: `NewTask*.jpg`. Three fields must be filled; the rest is folded so the form stays short.
+Pictures: `NewTask*.jpg`. Three fields must be filled.
 
+**Order and names come from the website (owner, 1 January 2027; the pictures show the older order).** People move from the website or PWA to the app, so every field stands at the same place and has the same name there and here. When one side changes, change the other in the same commit. Editing a task uses the same order.
+
+- **Open, from top to bottom**: Start from a template, Task title, Outcome & context (a text box on the page), Checklist, Accountable owner, Status (To do or Backlog), Department, Project, Priority, Start date (today is filled in), Deadline, Deadline type.
+- **Folded under More details**: Review & delivery (Reviewer, Estimated effort, Require independent approval); Related tasks (Depends on, Parent task); Collaborators, repeat and tags.
 - **Must fill**: Task title, Accountable owner, Deadline.
-- **On the same screen**: Start from a template; deadline type All day or Specific time (then time and time zone are required, India IST is the default); priority Critical, High, Medium, Low (Medium is the default).
-- **The work**: Outcome and context, Checklist, Tags.
-- **Department, project and links**: Department, Project, Parent task, Dependencies.
+- **Values**: deadline type All day or At a specific time (then time and time zone are required, India IST is the default); priority Critical, High, Medium, Low (Medium is the default).
 - **Owner and department**: Choose an eligible owner from the same company. Their department fills in. Choosing a department first filters the owners and clears a selection from another department. Choose All departments to see the full list again.
 - **Search**: Accountable owner and Department show a search field even when there are only a few choices.
-- **Plan and effort**: Status (To do or Backlog), Start date, Estimated effort, Recurrence (does not repeat, daily, weekly, monthly).
-- **Review and people**: Reviewer, Independent approval, Collaborators. Independent approval is off by default for new tasks. A project or template can specify its own approval setting.
+- **Repeat this task**: does not repeat, daily, weekly, monthly.
+- **Approval**: Require independent approval is off by default for new tasks. A project or template can specify its own approval setting.
 
-A closed group shows what is set inside it. "4 of 14 filled" counts the folded fields. Rules: past dates cannot be chosen; the start date is not after the deadline; independent approval needs a reviewer, and the reviewer is not the owner. The strip names the first missing thing. Pressing Create with something missing scrolls to it, marks it red and says how many things are missing. A template fills title, department, tags, effort and checklist; everything can be changed after. If the backend uses other names for these fields, map them; do not drop any.
+A closed group shows what is set inside it. "4 of 8 filled" counts the folded fields. Rules: past dates cannot be chosen; the start date is not after the deadline; independent approval needs a reviewer, and the reviewer is not the owner. The strip names the first missing thing. Pressing Create with something missing scrolls to it, marks it red and says how many things are missing. A template fills title, department, tags, effort and checklist; everything can be changed after. If the backend uses other names for these fields, map them; do not drop any.
 
 ## Expenses
 New: photo or file of the receipt first, then amount, what, vendor, date, department, category. "Check and send" shows a summary sheet before sending. Save draft is always possible.

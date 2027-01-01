@@ -32,7 +32,7 @@ import {
   type EditTaskValues,
 } from "./editTaskModel";
 import { EffortSheet } from "./EffortSheet";
-import { GROUP_ICON, ROWS } from "./NewTaskRows";
+import { APPROVAL, GROUP_ICON, ROWS } from "./NewTaskRows";
 import { OutcomeSheet } from "./OutcomeSheet";
 import { ProgressSheet } from "./ProgressSheet";
 import { TaskPlanningDetails, taskChoice } from "./TaskPlanningDetails";
@@ -44,10 +44,10 @@ import { DEADLINE_TYPES, PRIORITIES } from "./TaskForm";
 import {
   detailWords,
   groupLine,
+  OPEN_ROWS,
   TASK_GROUPS,
   usedTags,
   type DetailField,
-  type TaskGroup,
   type TaskGroupId,
 } from "./taskFormGroups";
 import { ErrorLine, FormGroup, FormRow, LockedField, LockedRow } from "./TaskFormParts";
@@ -73,21 +73,9 @@ const FIELD_OF: Record<RowField | "approval", EditField> = {
   collaborators: "collaborators",
 };
 
-// The status changes on the page of the task, not here
-const EDIT_GROUPS: readonly TaskGroup[] = TASK_GROUPS.map((group) =>
-  group.id === "plan"
-    ? {
-        ...group,
-        hint: "Start date, effort, recurrence",
-        fields: group.fields.filter((field) => field !== "status"),
-      }
-    : group,
-);
-
 /** The group that must open to show a field. */
 export function editGroupOf(field: EditField): TaskGroupId | undefined {
-  if (field === "progress") return "plan";
-  return EDIT_GROUPS.find(({ fields }) => fields.some((one) => FIELD_OF[one as RowField | "approval"] === field))?.id;
+  return TASK_GROUPS.find(({ fields }) => fields.some((one) => FIELD_OF[one as RowField | "approval"] === field))?.id;
 }
 
 const START_TIME = "16:00";
@@ -183,7 +171,7 @@ export function EditTaskForm({
   const approval = locks.requiresApproval ? (
     <LockedRow
       key="approval"
-      label="Independent approval"
+      label={APPROVAL}
       value={values.requiresApproval ? "Needed before it is completed" : "Not needed"}
       reason={locks.requiresApproval}
       note={note("requiresApproval")}
@@ -194,7 +182,7 @@ export function EditTaskForm({
       <OnOff
         inCard
         icon={icons.security}
-        label="Independent approval"
+        label={APPROVAL}
         detail="The reviewer must approve before this can be completed"
         value={values.requiresApproval}
         onChange={(requiresApproval) => onChange({ requiresApproval })}
@@ -244,6 +232,9 @@ export function EditTaskForm({
         {noteLine("title", start.title)}
       </View>
 
+      {/* The order of the website, as in New task. The status changes on the page of the task, not here */}
+      <Card flush>{OPEN_ROWS.work.map(row)}</Card>
+
       <View ref={(view) => onPlace("ownerId", view)} collapsable={false}>
         {locks.ownerId ? (
           <LockedField label="Accountable owner" value={ownerName} reason={locks.ownerId} testID="task-locked-owner" />
@@ -268,6 +259,27 @@ export function EditTaskForm({
         )}
         {noteLine("ownerId", nameOf(start.ownerId))}
       </View>
+
+      <Card flush>
+        {row("department")}
+        {row("project")}
+      </Card>
+
+      <View>
+        <Text style={styles.label}>Priority</Text>
+        <ChoiceSwitch<string>
+          label="Priority"
+          options={PRIORITIES}
+          value={values.priority}
+          onChange={(priority) => onChange({ priority })}
+        />
+        {noteLine("priority", taskPriorityLabel(start.priority))}
+      </View>
+
+      <Card flush>
+        {row("startDate")}
+        {progress}
+      </Card>
 
       <View ref={(view) => onPlace("dueDate", view)} collapsable={false}>
         <DateChoice
@@ -368,22 +380,11 @@ export function EditTaskForm({
         </View>
       ) : null}
 
-      <View>
-        <Text style={styles.label}>Priority</Text>
-        <ChoiceSwitch<string>
-          label="Priority"
-          options={PRIORITIES}
-          value={values.priority}
-          onChange={(priority) => onChange({ priority })}
-        />
-        {noteLine("priority", taskPriorityLabel(start.priority))}
-      </View>
-
       <View style={styles.details}>
         <Text accessibilityRole="header" style={styles.section}>
           More details
         </Text>
-        {EDIT_GROUPS.map((group) => (
+        {TASK_GROUPS.map((group) => (
           <FormGroup
             key={group.id}
             icon={GROUP_ICON[group.id]}
@@ -394,8 +395,7 @@ export function EditTaskForm({
             testID={`task-group-${group.id}`}
           >
             {group.fields.map((field) => (field === "approval" ? approval : field === "status" ? null : row(field)))}
-            {group.id === "plan" ? progress : null}
-            {group.id === "people" ? <ErrorLine error={errors.reviewerId} inside /> : null}
+            {group.id === "review" ? <ErrorLine error={errors.reviewerId} inside /> : null}
           </FormGroup>
         ))}
       </View>
@@ -490,7 +490,7 @@ export function EditTaskForm({
       />
       <TaskChoiceSheet
         open={sheet === "dependencies"}
-        title="Dependencies"
+        title="Depends on"
         intro="This task cannot be finished until these are finished."
         multiple
         search="Find a task"

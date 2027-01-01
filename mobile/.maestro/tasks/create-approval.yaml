@@ -30,15 +30,15 @@ tags: [tasks, release, android]
 - tapOn: 'In a week.*'
 - scrollUntilVisible:
     element:
-      id: task-group-people
+      id: task-group-review
     direction: DOWN
     centerElement: true
     timeout: 60000
 - tapOn:
-    id: task-group-people
+    id: task-group-review
 - scrollUntilVisible:
     element:
-      id: task-row-collaborators
+      id: task-row-reviewer
     direction: DOWN
     centerElement: true
     timeout: 60000
@@ -47,7 +47,7 @@ tags: [tasks, release, android]
 - tapOn:
     id: task-row-reviewer
 - tapOn: 'No reviewer'
-- tapOn: 'Independent approval.*'
+- tapOn: 'Require independent approval.*'
 - assertVisible: 'Reviewer is missing'
 - tapOn:
     id: task-create
@@ -83,11 +83,11 @@ tags: [tasks, release, android]
 
 # A specific time cannot repeat, and the sheet says why
 - scrollUntilVisible:
-    element: 'Specific time'
+    element: 'At a specific time'
     direction: UP
     centerElement: true
     timeout: 40000
-- tapOn: 'Specific time'
+- tapOn: 'At a specific time'
 - scrollUntilVisible:
     element: 'Finish by, .*'
     direction: DOWN
@@ -97,12 +97,12 @@ tags: [tasks, release, android]
 - tapOn: 'Done, 4:00 pm'
 - scrollUntilVisible:
     element:
-      id: task-group-plan
+      id: task-group-more
     direction: DOWN
     centerElement: true
     timeout: 60000
 - tapOn:
-    id: task-group-plan
+    id: task-group-more
 - scrollUntilVisible:
     element:
       id: task-row-recurrence
@@ -118,6 +118,6 @@ tags: [tasks, release, android]
 - takeScreenshot: NewTask-repeat
 - tapOn: 'Change to all day'
 - extendedWaitUntil:
-    visible: 'Recurrence, Weekly.*'
+    visible: 'Repeat this task, Weekly.*'
     timeout: 10000
 - assertNotVisible: 'Finish by, .*'

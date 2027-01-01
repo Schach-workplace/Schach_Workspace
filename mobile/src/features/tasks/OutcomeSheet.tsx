@@ -14,20 +14,24 @@ export type OutcomeSheetProps = {
 };
 
 const NEAR_LIMIT = 18_000; // of the 20,000 bytes that the server takes
-const LIMIT = 20_000;
+
+const nearLimit = (value: string) => new TextEncoder().encode(value).length > NEAR_LIMIT;
+
+/** The line below the box on the page. */
+export const outcomeHelp = (value: string) =>
+  nearLimit(value) ? "The text is almost as long as it can be." : "Describe what a successful result looks like.";
 
 export function OutcomeSheet({ open, value, error, onChange, onClose }: OutcomeSheetProps) {
-  const left = LIMIT - new TextEncoder().encode(value).length;
   return (
     <Sheet
       open={open}
-      title="Outcome and context"
+      title="Outcome & context"
       onClose={onClose}
       actions={<Button label="Done" kind="primary" icon={icons.check} onPress={onClose} />}
     >
       <View style={styles.body}>
         <SheetText
-          label="Outcome and context"
+          label="Outcome & context"
           placeholder="What should be true when this is done?"
           tall
           value={value}
@@ -36,7 +40,7 @@ export function OutcomeSheet({ open, value, error, onChange, onClose }: OutcomeS
           testID="task-outcome"
         />
         <ErrorLine error={error} />
-        {!error && left < LIMIT - NEAR_LIMIT ? (
+        {!error && nearLimit(value) ? (
           <Text style={styles.left}>The text is almost as long as it can be.</Text>
         ) : null}
       </View>

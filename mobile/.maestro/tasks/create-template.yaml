@@ -55,19 +55,18 @@ tags: [tasks, now, android]
 # The checks of both
 - scrollUntilVisible:
     element:
-      id: task-group-work
+      id: task-group-more
     direction: DOWN
     centerElement: true
     timeout: 60000
-- assertVisible: 'The work, Outcome, 3 checks, safety'
-- tapOn:
-    id: task-group-work
+- assertVisible: 'Collaborators, repeat and tags, safety'
 - scrollUntilVisible:
     element:
-      id: task-row-tags
-    direction: DOWN
+      id: task-row-checklist
+    direction: UP
     centerElement: true
     timeout: 60000
+- assertVisible: 'Checklist, 3 checks'
 - tapOn:
     id: task-row-checklist
 - extendedWaitUntil:

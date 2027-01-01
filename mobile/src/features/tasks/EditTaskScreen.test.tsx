@@ -164,7 +164,6 @@ it("changes the owner and department together after filtering the owner list", a
       { id: "new-sales", name: "Sales Specialist", departmentId: "sales", reviewerId: "" },
     ],
   });
-  await press("Department, project and links");
   await press("Department, Finance");
   await press("Sales");
   await press("Save changes");
@@ -194,17 +193,15 @@ it("shows a field that this person cannot change as text with a sentence", async
   await show(task({ ownerId: "me", createdBy: "priya" }), "member");
   expect(find("Task title, Check the panels, Only the person who gave you this task can change this.")).toBeTruthy();
   expect(find("Accountable owner, Rohan Mehta, Only your manager can change this.")).toBeTruthy();
-  await press("Review and people");
+  await press("Review & delivery");
   expect(find("Reviewer, Priya Menon, Only your manager can change this.")).toBeTruthy();
-  expect(find("Independent approval, Needed before it is completed, Only your manager can change this.")).toBeTruthy();
-  await press("Plan and effort");
+  expect(find("Require independent approval, Needed before it is completed, Only your manager can change this.")).toBeTruthy();
   expect(host.textContent).toContain("The checklist counts the progress.");
   expect(host.querySelector('[data-testid="task-row-effort"]')).not.toBeNull();
 });
 
 it("renames and removes a check, and keeps the tick", async () => {
   await show(task({ checklist: [{ id: "a", text: "Count", done: true }, { id: "b", text: "Photo", done: false }] }));
-  await press("The work");
   await press("Checklist");
   await press("Rename Count");
   await write("Text of this check", "Count them all");
@@ -216,7 +213,6 @@ it("renames and removes a check, and keeps the tick", async () => {
 
 it("stays on the checklist when a written check is too long to be added", async () => {
   await show(task({ checklist: [] }));
-  await press("The work");
   await press("Checklist");
   await write("Add a check", "a".repeat(501));
   await press("Close Checklist");

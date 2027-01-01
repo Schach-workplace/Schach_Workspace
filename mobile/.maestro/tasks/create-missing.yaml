@@ -62,11 +62,11 @@ tags: [tasks, now, android]
 - tapOn: 'In a week.*'
 - assertVisible: 'Ready'
 - scrollUntilVisible:
-    element: 'Specific time'
+    element: 'At a specific time'
     direction: DOWN
     centerElement: true
     timeout: 60000
-- tapOn: 'Specific time'
+- tapOn: 'At a specific time'
 - assertVisible: 'Time is missing'
 - tapOn:
     id: task-create
@@ -76,10 +76,9 @@ tags: [tasks, now, android]
 - takeScreenshot: NewTaskErrors-time
 - scrollUntilVisible:
     element:
-      id: task-group-people
+      id: task-group-review
     direction: DOWN
-- assertVisible: 'Review and people, Vikram Desai, .*'
-- assertNotVisible: 'Department, project and links, Department, project, parent task'
+- assertVisible: 'Review & delivery, Vikram Desai.*'
 
 # Nothing was sent: the page is still there, and leaving it asks
 - back
