@@ -1,6 +1,6 @@
 // One line that slides to its end and back when it is wider than its place, as the second line of a chat in WhatsApp.
 // It goes twice and then rests at the end, where the time stands. With less motion it takes two lines instead.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Animated, Easing, StyleSheet, Text, View, type StyleProp, type TextStyle } from "react-native";
 import { motion } from "./theme";
 import { useReduceMotion } from "./useMotion";
@@ -17,7 +17,7 @@ export function SlidingText({ children, style, testID }: SlidingTextProps) {
   const reduce = useReduceMotion();
   const [room, setRoom] = useState(0);
   const [wide, setWide] = useState(0);
-  const at = useRef(new Animated.Value(0)).current;
+  const [at] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     at.setValue(0);

@@ -22,11 +22,10 @@ export function useMyStorage(company: string) {
   const asked = useRef(0);
   const root = `/companies/${encodeURIComponent(company)}`;
 
-  async function read(wanted: StorageChoice, offset = 0) {
+  async function load(wanted: StorageChoice, offset = 0) {
     const mine = ++asked.current;
     const { generation } = client;
     const current = () => mine === asked.current && generation === client.generation;
-    setState(offset ? "more" : "loading");
     try {
       const page = await client.request<StoragePage>(root + storagePath({ ...wanted, offset }));
       if (!current()) return;
@@ -42,10 +41,17 @@ export function useMyStorage(company: string) {
       if (current()) setState("failed");
     }
   }
-  const start = useEffectEvent(() => void read(choice));
+  function read(wanted: StorageChoice, offset = 0) {
+    setState(offset ? "more" : "loading");
+    return load(wanted, offset);
+  }
+  // The state begins with "loading"
+  const start = useEffectEvent(() => void load(choice));
   useEffect(() => {
-    start();
+    let here = true;
+    void Promise.resolve().then(() => here && start());
     return () => {
+      here = false;
       asked.current += 1;
     };
   }, []);
