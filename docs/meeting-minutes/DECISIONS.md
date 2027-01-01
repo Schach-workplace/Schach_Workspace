@@ -9,6 +9,8 @@
 | 3 | Which talks | Meetings only (planned and instant). Not group calls, not calls between two people |
 | 4 | Language | "What was agreed" and "Next steps" in English. The full record in the language each person spoke |
 
+Decisions for the release, 2 Jan 2027: finished work goes to the branch `test`; `main` only after a new yes of the owner. When minutes go live, they are switched on for both companies at the same time.
+
 How decision 1 is built:
 
 - No question, no "No" button, no "Stop for me" for people of the company. The company's switch decides (`minutes_mode = policy`).
