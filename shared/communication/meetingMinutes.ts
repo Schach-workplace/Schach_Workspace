@@ -1,0 +1,126 @@
+// Meeting minutes: what the server says about the minutes of one meeting, shared by web and mobile.
+//
+// off | unavailable -> listening -> writing -> ready | failed | none
+//
+// Nobody is asked: the switch of the company and the switch of the meeting
+// decide (docs/meeting-minutes/DECISIONS.md). This module parses the read model
+// and holds the words that people see for every state. The text itself comes
+// from the existing recap and transcript routes.
+
+export const MINUTES_STATES = ["off", "unavailable", "listening", "writing", "ready", "failed", "none"] as const;
+export type MinutesState = (typeof MINUTES_STATES)[number];
+
+export const MINUTES_REASONS = ["meeting_switch", "company_switch", "nobody_spoke", "speech", "summary", "too_long"] as const;
+export type MinutesReason = (typeof MINUTES_REASONS)[number] | "";
+
+export interface MeetingMinutes {
+  state: MinutesState;
+  reason: MinutesReason;
+  /** The written record; read it with the transcript routes. */
+  transcriptId: string;
+  /** "What was agreed" and "Next steps"; read them with the recap routes. */
+  recapId: string;
+  /** false with ready: only the written record. */
+  summary: boolean;
+  /** The host corrected the minutes. */
+  checked: boolean;
+  /** Sentences that still wait to be written down. */
+  pending: number;
+  /** Sentences that were lost. */
+  gaps: number;
+  startedAt: string;
+  endedAt: string;
+  /** The viewer is the host: may stop, start again and try again. */
+  canControl: boolean;
+}
+
+const enc = encodeURIComponent;
+/** Under the company: both clients put "/companies/{id}" in front. `get` is read, the others are posted by the host. */
+export const minutesPaths = {
+  get: (callId: string) => `/calls/${enc(callId)}/minutes`,
+  stop: (callId: string) => `/calls/${enc(callId)}/minutes/stop`,
+  start: (callId: string) => `/calls/${enc(callId)}/minutes/start`,
+  retry: (callId: string) => `/calls/${enc(callId)}/minutes/retry`,
+};
+
+const record = (v: unknown): Record<string, unknown> =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+const text = (v: unknown) => (typeof v === "string" ? v : "");
+const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+
+/**
+ * Normalizes the answer of the server. A state this client does not know is
+ * shown as "not available", an unknown reason as none. Only an explicit true
+ * counts as true, so a broken answer never says "checked" or lets anybody
+ * control the minutes.
+ */
+export function parseMinutes(value: unknown): MeetingMinutes {
+  const r = record(value);
+  return {
+    state: MINUTES_STATES.find((state) => state === r.state) ?? "unavailable",
+    reason: MINUTES_REASONS.find((reason) => reason === r.reason) ?? "",
+    transcriptId: text(r.transcriptId),
+    recapId: text(r.recapId),
+    summary: r.summary === true,
+    checked: r.checked === true,
+    pending: count(r.pending),
+    gaps: count(r.gaps),
+    startedAt: text(r.startedAt),
+    endedAt: text(r.endedAt),
+    canControl: r.canControl === true,
+  };
+}
+
+const TITLES: Record<MinutesState, string> = {
+  off: "Minutes off",
+  unavailable: "Minutes not available",
+  listening: "Minutes on",
+  writing: "Writing the minutes",
+  ready: "Minutes",
+  failed: "Minutes not written",
+  none: "No minutes",
+};
+
+/** The short words for a row or a sign. */
+export const minutesTitle = (m: Pick<MeetingMinutes, "state">): string => TITLES[m.state];
+
+const LINES: Record<MinutesState, string> = {
+  off: "Minutes are off for this meeting.",
+  unavailable: "Minutes are not available.",
+  listening: "This meeting is being written down.",
+  writing: "The minutes are being written.",
+  ready: "The minutes are ready.",
+  failed: "The minutes could not be written.",
+  none: "Nobody spoke. There are no minutes.",
+};
+const TOO_LONG = "Only the first 4 hours of a meeting are written down.";
+
+/** The full sentence for the state, and for the reason where it changes what is true. */
+export function minutesLine(m: Pick<MeetingMinutes, "state" | "reason">): string {
+  if (m.state === "off" && m.reason === "company_switch") return "Minutes are off for this company.";
+  const written = m.state === "listening" || m.state === "writing" || m.state === "ready";
+  return written && m.reason === "too_long" ? `${LINES[m.state]} ${TOO_LONG}` : LINES[m.state];
+}
+
+/** The button of the host under failed minutes. */
+export const MINUTES_RETRY_LABEL = "Try again";
+
+/** What the reader must know about the text: who wrote it and what is missing. "" when there is nothing to say. */
+export function minutesNote(m: Pick<MeetingMinutes, "state" | "summary" | "checked" | "gaps">): string {
+  const ready = m.state === "ready";
+  return [
+    ready && !m.checked && "Written by the computer. Not checked by a person.",
+    ready && !m.summary && "Only the written record. The summary could not be made.",
+    m.gaps > 0 && `${m.gaps} ${m.gaps === 1 ? "part" : "parts"} could not be written down.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+export const minutesCanRetry = (m: Pick<MeetingMinutes, "state" | "canControl">): boolean => m.state === "failed" && m.canControl;
+
+export const minutesIsBusy = (m: Pick<MeetingMinutes, "state">): boolean => m.state === "listening" || m.state === "writing";
+
+/** How long to wait before asking again; 0 when nothing changes by itself. */
+export const minutesPollMs = (m: Pick<MeetingMinutes, "state">): number =>
+  m.state === "writing" ? 3000 : m.state === "listening" ? 10000 : 0;

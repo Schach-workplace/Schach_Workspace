@@ -3,6 +3,7 @@
 // the person made. Files of a task belong to the task. Server: backend/platform/personal_storage.go
 import { readTranscriptPage, type TranscriptLine } from "./callCaptions";
 import { channelFileDownloadPath, formatFileSize } from "./channelFiles";
+import { minutesNote } from "./meetingMinutes";
 import { recapPath, type Recap } from "./meetingRecap";
 
 export const STORAGE_KINDS = ["image", "video", "audio", "document", "recording", "notes"] as const;
@@ -136,14 +137,12 @@ const clock = (ms: number) => {
   return `${hours ? `${hours}:` : ""}${two(Math.floor((seconds % 3600) / 60))}:${two(seconds % 60)}`;
 };
 
-export const transcriptText = (title: string, lines: readonly Pick<TranscriptLine, "startMs" | "speakerName" | "text" | "consentState">[]) =>
-  [
-    title,
-    "",
-    ...lines.map(({ startMs, speakerName, text, consentState }) =>
-      `[${clock(startMs)}] ${speakerName || "Unknown person"}: ${consentState === "withdrawn" ? "(not shown: this person did not agree)" : text}`),
-    "",
-  ].join("\n");
+type SpokenLine = Pick<TranscriptLine, "startMs" | "speakerName" | "text" | "consentState">;
+const spokenLine = ({ startMs, speakerName, text, consentState }: SpokenLine) =>
+  `[${clock(startMs)}] ${speakerName || "Unknown person"}: ${consentState === "withdrawn" ? "(not shown: this person did not agree)" : text}`;
+
+export const transcriptText = (title: string, lines: readonly SpokenLine[]) =>
+  [title, "", ...lines.map((line) => spokenLine(line)), ""].join("\n");
 
 export const recapText = (title: string, recap: Pick<Recap, "summary" | "items">) =>
   [
@@ -156,6 +155,42 @@ export const recapText = (title: string, recap: Pick<Recap, "summary" | "items">
       : []),
     "",
   ].join("\n");
+
+type MinutesTextInput = {
+  /** The first line, for example "Minutes of Site review". */
+  title: string;
+  /** When the meeting began. Without it there is no date line. */
+  startedAt?: string;
+  /** The names of the people who took part. */
+  people?: readonly string[];
+  /** The state of the minutes: it decides the note at the top. */
+  minutes: Parameters<typeof minutesNote>[0];
+  /** Missing when there is only the written record. */
+  recap?: Pick<Recap, "summary" | "items"> | null;
+  /** The name of a person of the company, "" when it is not known. */
+  ownerName?: (id: string) => string;
+  lines?: readonly SpokenLine[];
+};
+
+/** The text file of the minutes of one meeting. A part without content is left out. */
+export function minutesText({ title, startedAt = "", people = [], minutes, recap, ownerName, lines = [] }: MinutesTextInput): string {
+  const note = minutesNote(minutes);
+  const date = day(startedAt);
+  const part = (heading: string, rows: readonly string[]) => (rows.length ? ["", heading, ...rows] : []);
+  return [
+    ...(note ? [note, ""] : []),
+    title,
+    ...(date ? [date] : []),
+    ...part("People", people.filter(Boolean).map((name) => `- ${name}`)),
+    ...part("What was agreed", (recap?.summary ?? []).map(({ text }) => `- ${text}`)),
+    ...part("Next steps", (recap?.items ?? []).map(({ title: step, description, ownerId, dueDate }) => {
+      const facts = [ownerId && ownerName?.(ownerId), dueDate && `until ${dueDate}`].filter(Boolean).join(", ");
+      return `- ${step}${facts ? ` (${facts})` : ""}${description ? `\n  ${description}` : ""}`;
+    })),
+    ...part("Written record", lines.map((line) => spokenLine(line))),
+    "",
+  ].join("\n");
+}
 
 /** Reads the notes of a meeting and makes the text of their file. `get` reads under the company. */
 export async function storageNotesText(item: StorageItem, get: (path: string) => Promise<unknown>): Promise<string> {

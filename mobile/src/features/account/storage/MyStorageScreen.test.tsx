@@ -3,7 +3,7 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { recapText, storageDeleteCaution, storageNotesText, transcriptText, type StorageItem } from "../../../../../shared/communication/storage";
+import { minutesText, recapText, storageDeleteCaution, storageNotesText, transcriptText, type StorageItem } from "../../../../../shared/communication/storage";
 import { MyStorageScreen } from "./MyStorageScreen";
 
 const env = vi.hoisted(() => ({
@@ -156,4 +156,59 @@ it("writes the notes of a meeting as plain words", async () => {
     .mockResolvedValueOnce({ transcript: null, segments: [], next: 0 });
   await storageNotesText({ ...recap, type: "transcript", id: "cap_1" }, get);
   expect(get.mock.calls.map(([path]) => path)).toEqual(["/transcripts/cap_1", "/transcripts/cap_1?after=5"]);
+});
+
+it("writes the minutes of a meeting as one text file", () => {
+  const item = (id: string, title: string, extra = {}) =>
+    ({ id, title, description: "", segmentIds: [], ownerId: "", dueDate: "", task: { state: "none" as const }, ...extra });
+  const ready = { state: "ready" as const, summary: true, checked: false, gaps: 0 };
+  expect(minutesText({
+    title: "Minutes of Site review",
+    startedAt: "2027-01-01T12:00:00Z",
+    people: ["Asha", "", "Meera"],
+    minutes: { ...ready, gaps: 2 },
+    recap: {
+      summary: [{ text: "The plan is agreed.", segmentIds: [] }],
+      items: [
+        item("1", "Send the plan", { ownerId: "asha", dueDate: "2027-01-05", description: "To the client." }),
+        item("2", "Book the hall", { ownerId: "gone" }),
+        item("3", "Order the cement", { dueDate: "2027-01-08" }),
+        item("4", "Call the client", { ownerId: "asha" }),
+      ],
+    },
+    ownerName: (id) => (id === "asha" ? "Asha" : ""),
+    lines: [
+      { startMs: 65_000, speakerName: "Meera", text: "Yes.", consentState: "granted" },
+      { startMs: 3_725_000, speakerName: "", text: "secret", consentState: "withdrawn" },
+    ],
+  })).toBe([
+    "Written by the computer. Not checked by a person. 2 parts could not be written down.",
+    "",
+    "Minutes of Site review",
+    "1 Jan 2027",
+    "",
+    "People",
+    "- Asha",
+    "- Meera",
+    "",
+    "What was agreed",
+    "- The plan is agreed.",
+    "",
+    "Next steps",
+    "- Send the plan (Asha, until 2027-01-05)",
+    "  To the client.",
+    "- Book the hall",
+    "- Order the cement (until 2027-01-08)",
+    "- Call the client (Asha)",
+    "",
+    "Written record",
+    "[01:05] Meera: Yes.",
+    "[1:02:05] Unknown person: (not shown: this person did not agree)",
+    "",
+  ].join("\n"));
+  // Only the written record: no empty headings, and the note says why.
+  expect(minutesText({ title: "M", minutes: { ...ready, summary: false, checked: true }, lines: [{ startMs: 0, speakerName: "Asha", text: "Hello.", consentState: "granted" }] }))
+    .toBe("Only the written record. The summary could not be made.\n\nM\n\nWritten record\n[00:00] Asha: Hello.\n");
+  // Checked by the host and nothing missing: no note; a date that cannot be read is left out.
+  expect(minutesText({ title: "M", startedAt: "soon", minutes: { ...ready, checked: true }, recap: null })).toBe("M\n");
 });

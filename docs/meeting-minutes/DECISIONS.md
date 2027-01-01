@@ -102,6 +102,25 @@ Read model:
 
 `summary: false` with `ready` means: only the written record, because the local model is not there.
 
+More words, the same in the app and on the website (`shared/communication/meetingMinutes.ts`):
+
+| Where | Words |
+|---|---|
+| Short label per state | "Minutes off", "Minutes not available", "Minutes on", "Writing the minutes", "Minutes", "Minutes not written", "No minutes" |
+| `off` with `company_switch` | "Minutes are off for this company." |
+| `listening` | "This meeting is being written down." |
+| `ready` | "The minutes are ready." |
+| `too_long`, added to listening, writing and ready | "Only the first 4 hours of a meeting are written down." |
+| Not checked | "Written by the computer. Not checked by a person." |
+| No summary | "Only the written record. The summary could not be made." |
+| Lost parts | "1 part could not be written down." / "3 parts could not be written down." |
+
+The answer of `GET …/minutes` is the bare object, not wrapped.
+
+## Storage
+
+Minutes that the server wrote by itself count for the 5 GB of the **host** of the meeting, under "Meeting notes". The host can download and delete them in My storage. A deleted record is gone for everybody.
+
 ## Size rules
 
 - One sentence: at most 10 s today (`captionMaxUtterance`). Unchanged.
