@@ -4,7 +4,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldTitle } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { useEffect, useId, useRef, useState } from 'react';
-import { MessageCircle, Users, Hash } from 'lucide-react';
+import { ArrowLeft, Hash, Users } from 'lucide-react';
 import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { ConnectCreateActions, ConnectModal, ConnectPeoplePicker, toggleConnectMember } from './ConnectModal';
 import { useEverybody } from './useCompanyPeople';
@@ -20,10 +20,10 @@ import {
   type NavSnapshot,
 } from '../../../shared/communication/spaces';
 import { parseTagText } from '../../../shared/communication/threads';
-const CONVERSATION_TYPES = [
-  ['dm', 'Direct message', MessageCircle],
-  ['group', 'Private group', Users],
-  ['channel', 'Channel', Hash],
+// Above the people, as in the app. Each opens its own form
+const NEW_ROOMS = [
+  ['group', 'New group', Users],
+  ['channel', 'New channel', Hash],
 ] as const;
 
 export default function NewConversation({
@@ -99,6 +99,11 @@ export default function NewConversation({
       if (alive.current) setBusy(false);
     }
   }
+  function change(next: typeof kind) {
+    setKind(next);
+    setIds([]);
+    setError('');
+  }
   const canCreate = title.trim().length > 0 && (publicChannel || ids.length > 0);
   const picker = (
     <>
@@ -112,7 +117,7 @@ export default function NewConversation({
       heading={kind === 'dm' ? 'People' : 'Members'}
       hint={
         kind === 'dm'
-          ? 'Choose a person to open or start a direct message.'
+          ? 'Everybody in your company. Press a name to open the chat.'
           : publicChannel
             ? 'Add members now, or let people join later.'
             : 'Choose who can access this conversation.'
@@ -129,8 +134,14 @@ export default function NewConversation({
   );
   return (
     <ConnectModal
-      title="New conversation"
-      description="Start a direct message, private group, or channel."
+      title={kind === 'dm' ? 'New conversation' : kind === 'group' ? 'New group' : 'New channel'}
+      description={
+        kind === 'dm'
+          ? 'Chat with a colleague, or make a group or a channel.'
+          : kind === 'group'
+            ? 'A private chat of the people that you choose.'
+            : 'A chat about one thing.'
+      }
       onClose={onClose}
       wide={kind !== 'dm'}
       footer={kind !== 'dm' && (
@@ -150,25 +161,28 @@ export default function NewConversation({
           if (kind !== 'dm' && canCreate) void create();
         }}
       >
-        <div className="connect-modal-options" role="group" aria-label="Conversation type">
-          {CONVERSATION_TYPES.map(([value, label, Icon]) => (
-            <Button
-              type="button"
-              variant="outline"
-              key={value}
-              aria-pressed={kind === value}
-              disabled={busy}
-              onClick={() => {
-                setKind(value);
-                setIds([]);
-                setError('');
-              }}
-            >
-              <Icon aria-hidden="true" />
-              {label}
-            </Button>
-          ))}
-        </div>
+        {kind === 'dm' ? (
+          <div className="connect-new-rooms">
+            {NEW_ROOMS.map(([value, label, Icon]) => (
+              <Button key={value} type="button" variant="outline" disabled={busy} onClick={() => change(value)}>
+                <Icon aria-hidden="true" />
+                {label}
+              </Button>
+            ))}
+          </div>
+        ) : initialKind === 'dm' ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="connect-new-back"
+            disabled={busy}
+            onClick={() => change('dm')}
+          >
+            <ArrowLeft aria-hidden="true" />
+            Back to people
+          </Button>
+        ) : null}
         {kind === 'dm' ? picker : (
           <div className="connect-modal-columns">
             <FieldGroup className="connect-modal-fields">

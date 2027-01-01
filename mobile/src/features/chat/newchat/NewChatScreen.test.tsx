@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// C-CHAT-19, the side One person and the way to the side Group. The group itself is in NewGroupScreen.test.tsx.
+// C-CHAT-19, the people of the company and the way to a new group. The group itself is in NewGroupScreen.test.tsx.
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -9,7 +9,7 @@ const env = vi.hoisted(() => ({
   w: {} as Record<string, unknown>,
   select: vi.fn(),
   request: vi.fn(),
-  router: { replace: vi.fn(), dismissTo: vi.fn() },
+  router: { push: vi.fn(), replace: vi.fn(), dismissTo: vi.fn() },
   clock: 1_000_000,
 }));
 vi.mock("../../../client", () => ({ client: { request: env.request } }));
@@ -139,17 +139,15 @@ it("says when nobody has the name", async () => {
   expect(rows()).toHaveLength(2);
 });
 
-it("shows the page for a new group on the side Group, and comes back to the people", async () => {
+it("is one page: New group above the people, and not while somebody searches", async () => {
   await show();
-  expect(host.querySelector('[data-testid="group-create"]')).toBeNull();
-  await press(find("Group"));
-  expect(host.querySelector('[data-testid="group-name"]')).not.toBeNull();
-  expect(host.querySelector('[data-testid="group-create"]')).not.toBeNull();
-  expect(rows()).toHaveLength(0);
-  expect(env.router.dismissTo).not.toHaveBeenCalled(); // not the page of before
-  await press(find("One person"));
-  expect(host.querySelector('[data-testid="group-create"]')).toBeNull();
+  const group = () => host.querySelector<HTMLElement>('[data-testid="new-chat-group"]');
   expect(rows()).toHaveLength(2);
+  await press(group());
+  expect(env.router.push).toHaveBeenCalledExactlyOnceWith({ pathname: "/chat/new-group", params: { company: "c" } });
+  await type("vik");
+  expect(group()).toBeNull();
+  expect(rows()).toHaveLength(1);
 });
 
 it("lets a viewer start no chat", async () => {

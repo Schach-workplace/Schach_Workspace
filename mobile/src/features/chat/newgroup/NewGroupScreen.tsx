@@ -1,8 +1,7 @@
 // No drawing: follows NewChat
-// M7-T12.2 (G-CHAT-C05): a group: a name and several people. New conversation shows it for the side Group and gives
-// its switch as `head`, so both sides look like one page.
+// M7-T12.2 (G-CHAT-C05): a group: a name and several people. Opens from the row New group of New conversation.
 import { router } from "expo-router";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import { FlatList, StyleSheet, Text, View, type ListRenderItemInfo } from "react-native";
 import { EMPTY_NAV } from "../../../../../shared/communication/spaces";
 import { ActionStrip } from "../../../ui/ActionStrip";
@@ -25,17 +24,15 @@ import { useNewChat } from "../logic/useNewChat";
 
 export const MAX_GROUP_PEOPLE = 100;
 
-export type NewGroupScreenProps = { head?: ReactNode };
-
 type Person = { id: string; name: string; title?: string };
 const keyOf = ({ id }: Person) => id;
 
-export function NewGroupScreen(props: NewGroupScreenProps) {
+export function NewGroupScreen() {
   const { company, session } = useWorkspace();
-  return <NewGroupPage key={`${company}:${session?.user.id}`} {...props} />;
+  return <NewGroupPage key={`${company}:${session?.user.id}`} />;
 }
 
-function NewGroupPage({ head }: NewGroupScreenProps) {
+function NewGroupPage() {
   const w = useWorkspace();
   const { company } = w;
   const say = useMessage();
@@ -88,7 +85,7 @@ function NewGroupPage({ head }: NewGroupScreenProps) {
     router.replace({ pathname: "/chat/[id]", params: { id, company } });
   }
 
-  const page = { page: "/chat/new", title: "New conversation", offlineTitle: "A new chat needs internet" };
+  const page = { page: "/chat/new-group", title: "New group", offlineTitle: "A new group needs internet" };
   if (!w.work && !w.company)
     return (
       <PageFrame {...page}>
@@ -136,7 +133,6 @@ function NewGroupPage({ head }: NewGroupScreenProps) {
     >
       {/* Outside of the list: a field in the head of a list can lose the keyboard */}
       <View style={styles.head}>
-        {head}
         <Field
           label="Group name"
           required

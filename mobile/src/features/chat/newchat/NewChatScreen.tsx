@@ -1,26 +1,22 @@
-// M7-T12: a new chat with one person (screens/NewChat.html). The side Group is NewGroupScreen (G-CHAT-C05).
+// M7-T12: a new chat. Owner, 1 January 2027: one page as in WhatsApp, without the switch One person / Group of
+// screens/NewChat.html. New group stands above the people and opens its own page (NewGroupScreen, G-CHAT-C05).
 import { router } from "expo-router";
 import { useState } from "react";
 import { FlatList, StyleSheet, Text, View, type ListRenderItemInfo } from "react-native";
 import { EMPTY_NAV } from "../../../../../shared/communication/spaces";
 import { Avatar } from "../../../ui/Avatar";
-import { ChoiceSwitch } from "../../../ui/ChoiceSwitch";
+import { IconBox } from "../../../ui/IconBox";
 import { icons } from "../../../ui/icons";
 import { ListRow } from "../../../ui/ListRow";
 import { Loading } from "../../../ui/Loading";
 import { Notice } from "../../../ui/Notice";
 import { ScreenState } from "../../../ui/ScreenState";
 import { SearchField } from "../../../ui/SearchField";
+import { SectionTitle } from "../../../ui/SectionTitle";
 import { avatar, color, space, text } from "../../../ui/theme";
 import { PageFrame } from "../../shell/PageFrame";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { useNewChat } from "../logic/useNewChat";
-import { NewGroupScreen } from "../newgroup/NewGroupScreen";
-
-const SIDES = [
-  { value: "person", label: "One person" },
-  { value: "group", label: "Group" },
-] as const;
 
 type Person = { id: string; name: string; title?: string };
 const keyOf = ({ id }: Person) => id;
@@ -36,7 +32,6 @@ export function NewChatScreen() {
 function NewChatPage() {
   const w = useWorkspace();
   const { company } = w;
-  const [side, setSide] = useState<(typeof SIDES)[number]["value"]>("person");
   const [chosen, setChosen] = useState("");
   const chat = useNewChat(w, {
     nav: EMPTY_NAV,
@@ -68,8 +63,6 @@ function NewChatPage() {
     />
   );
 
-  const sides = <ChoiceSwitch label="New chat with" options={SIDES} value={side} onChange={setSide} />;
-  if (side === "group") return <NewGroupScreen head={sides} />;
   return (
     <PageFrame page="/chat/new" title="New conversation" offlineTitle="A new chat needs internet" scroll={false}>
       {!w.work ? (
@@ -79,7 +72,6 @@ function NewChatPage() {
       ) : (
         <>
           <View style={styles.head}>
-            {sides}
             <SearchField label="Find a person" value={chat.search} onChange={chat.setSearch} />
             {chat.error ? (
               <Notice
@@ -96,33 +88,48 @@ function NewChatPage() {
               />
             ) : null}
           </View>
-            <FlatList<Person>
-              testID="new-chat-people"
-              style={styles.fill}
-              contentContainerStyle={styles.list}
-              data={chat.people}
-              keyExtractor={keyOf}
-              renderItem={renderItem}
-              initialNumToRender={12}
-              keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="on-drag"
-              ListEmptyComponent={
-                chat.searching ? (
-                  <ScreenState
-                    icon={icons.search}
-                    title="No person found"
-                    detail="Try another name."
-                    action={{ label: "Clear", icon: icons.close, onPress: () => chat.setSearch("") }}
+          <FlatList<Person>
+            testID="new-chat-people"
+            style={styles.fill}
+            contentContainerStyle={styles.list}
+            data={chat.people}
+            keyExtractor={keyOf}
+            renderItem={renderItem}
+            initialNumToRender={12}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            ListHeaderComponent={
+              chat.searching ? undefined : (
+                <>
+                  <ListRow
+                    first
+                    title="New group"
+                    second="Choose several people"
+                    lead={<IconBox icon={icons.people} />}
+                    onPress={() => router.push({ pathname: "/chat/new-group", params: { company } })}
+                    testID="new-chat-group"
                   />
-                ) : (
-                  <ScreenState
-                    icon={icons.people}
-                    title="No people yet"
-                    detail="The people of your company stand here."
-                  />
-                )
-              }
-            />
+                  <SectionTitle title="People in your company" />
+                </>
+              )
+            }
+            ListEmptyComponent={
+              chat.searching ? (
+                <ScreenState
+                  icon={icons.search}
+                  title="No person found"
+                  detail="Try another name."
+                  action={{ label: "Clear", icon: icons.close, onPress: () => chat.setSearch("") }}
+                />
+              ) : (
+                <ScreenState
+                  icon={icons.people}
+                  title="No people yet"
+                  detail="The people of your company stand here."
+                />
+              )
+            }
+          />
         </>
       )}
     </PageFrame>
