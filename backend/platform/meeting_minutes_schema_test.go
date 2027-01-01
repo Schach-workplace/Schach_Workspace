@@ -200,6 +200,15 @@ func TestMigration133MirrorsAndCoversModels(t *testing.T) {
 // before get the defaults, and new rows too.
 func TestMinutesColumnsDefaultOnFreshRowsAndDownUp(t *testing.T) {
 	_, db := testServer(t)
+	if db.Dialector.Name() == "postgres" {
+		// These rows are about their own columns; they have no room, call or person behind them.
+		for _, table := range []string{"connect_caption_sessions", "connect_caption_settings", "connect_meetings", "connect_meeting_recaps"} {
+			if e := db.Exec("ALTER TABLE " + table + " DISABLE TRIGGER ALL").Error; e != nil {
+				t.Fatal(e)
+			}
+		}
+	}
+	hash := strings.Repeat("a", 64)
 	now := time.Now().UTC()
 	stamp := now.Format(time.RFC3339Nano)
 	type ids struct{ session, company, meeting, recap string }
@@ -212,8 +221,8 @@ func TestMinutesColumnsDefaultOnFreshRowsAndDownUp(t *testing.T) {
 		}{
 			{&ConnectCaptionSession{ID: id.session, CompanyID: id.company, ConversationID: "room", CallID: newID("call"), RequestedBy: "u", RetryKey: "rk", State: captionEnded, RetentionDays: 90, StartedAt: now, UpdatedAt: now}, []string{"purpose", "pending"}},
 			{&ConnectCaptionSettings{CompanyID: id.company, Enabled: true, Version: 1, UpdatedBy: "u", UpdatedAt: now}, []string{"minutes_enabled", "minutes_mode"}},
-			{&ConnectMeeting{ID: id.meeting, CompanyID: id.company, ConversationID: "room", OrganizerID: "u", RetryKey: "rk", RequestHash: "h", Title: "t", Kind: "one_time", TimeZone: "UTC", LocalStart: "2030-01-01T10:00", DurationMinutes: 30, ReminderMinutes: 10, State: meetingScheduled, Version: 1, CreatedAt: stamp, UpdatedAt: stamp}, []string{"take_minutes"}},
-			{&ConnectMeetingRecap{ID: id.recap, CompanyID: id.company, ConversationID: "room", CallID: "call", TranscriptID: "cap", CreatedBy: "u", RetryKey: "rk", RequestHash: "h", SegmentSetHash: "h", State: recapStateDraft, CreatedAt: now, UpdatedAt: now, CheckedAt: now}, []string{"origin"}},
+			{&ConnectMeeting{ID: id.meeting, CompanyID: id.company, ConversationID: "room", OrganizerID: "u", RetryKey: "rk", RequestHash: hash, Title: "t", Kind: "one_time", TimeZone: "UTC", LocalStart: "2030-01-01T10:00", DurationMinutes: 30, ReminderMinutes: 10, State: meetingScheduled, Version: 1, CreatedAt: stamp, UpdatedAt: stamp}, []string{"take_minutes"}},
+			{&ConnectMeetingRecap{ID: id.recap, CompanyID: id.company, ConversationID: "room", CallID: "call", TranscriptID: "cap", CreatedBy: "u", RetryKey: "rk", RequestHash: hash, SegmentSetHash: hash, State: recapStateDraft, CreatedAt: now, UpdatedAt: now, CheckedAt: now}, []string{"origin"}},
 		} {
 			if e := db.Omit(row.omit...).Create(row.value).Error; e != nil {
 				t.Fatalf("%T: %v", row.value, e)
@@ -260,7 +269,7 @@ func TestMinutesColumnsDefaultOnFreshRowsAndDownUp(t *testing.T) {
 	first := fresh()
 	check(first)
 	// The values that are not the default are stored as they are.
-	off := ConnectMeeting{ID: newID("mtg"), CompanyID: first.company, ConversationID: "room", OrganizerID: "u", RetryKey: "off", RequestHash: "h", Title: "t", Kind: "one_time", TimeZone: "UTC", LocalStart: "2030-01-01T10:00", DurationMinutes: 30, ReminderMinutes: 10, State: meetingScheduled, Version: 1, CreatedAt: stamp, UpdatedAt: stamp}
+	off := ConnectMeeting{ID: newID("mtg"), CompanyID: first.company, ConversationID: "room", OrganizerID: "u", RetryKey: "off", RequestHash: hash, Title: "t", Kind: "one_time", TimeZone: "UTC", LocalStart: "2030-01-01T10:00", DurationMinutes: 30, ReminderMinutes: 10, State: meetingScheduled, Version: 1, CreatedAt: stamp, UpdatedAt: stamp}
 	if e := createMeetingRow(db, &off); e != nil || off.TakeMinutes {
 		t.Fatal("a meeting without minutes", e, off.TakeMinutes)
 	}
@@ -270,7 +279,7 @@ func TestMinutesColumnsDefaultOnFreshRowsAndDownUp(t *testing.T) {
 		t.Fatal("a meeting with minutes", e, on.TakeMinutes)
 	}
 	minutes := ConnectCaptionSession{ID: newID("cap"), CompanyID: first.company, ConversationID: "room", CallID: newID("call"), RequestedBy: "u", RetryKey: "minutes", State: captionEnded, RetentionDays: 90, StartedAt: now, UpdatedAt: now, Purpose: captionPurposeMinutes, Pending: 3}
-	auto := ConnectMeetingRecap{ID: newID("rcp"), CompanyID: first.company, ConversationID: "room", CallID: "call", TranscriptID: "cap", CreatedBy: "u", RetryKey: "auto", RequestHash: "h", SegmentSetHash: "h", State: recapStateDraft, CreatedAt: now, UpdatedAt: now, CheckedAt: now, Origin: recapOriginAuto}
+	auto := ConnectMeetingRecap{ID: newID("rcp"), CompanyID: first.company, ConversationID: "room", CallID: "call", TranscriptID: "cap", CreatedBy: "u", RetryKey: "auto", RequestHash: hash, SegmentSetHash: hash, State: recapStateDraft, CreatedAt: now, UpdatedAt: now, CheckedAt: now, Origin: recapOriginAuto}
 	if e1, e2 := db.Create(&minutes).Error, db.Create(&auto).Error; e1 != nil || e2 != nil {
 		t.Fatal(e1, e2)
 	}
