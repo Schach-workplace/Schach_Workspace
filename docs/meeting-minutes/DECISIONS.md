@@ -63,7 +63,7 @@ The service never opens a connection to the outside, never downloads a model, an
 | `connect_meetings` | `take_minutes boolean not null default true` | Switch of one meeting |
 | `connect_meeting_recaps` | `origin varchar(16) not null default 'person'` | `auto` or `person` |
 
-A minutes session is one caption session with `purpose = minutes`. At most one active session per call, as today.
+A minutes session is one caption session with `purpose = minutes`. Live captions and minutes may run at the same time: at most one active session per call **and purpose** (the unique index of migration 98 is made again in 133). `connect_caption_consents.source` also allows `policy`.
 Consent rows are written by the server for every company member who is connected, with `source = policy`.
 
 ## Routes for the clients
@@ -135,3 +135,26 @@ Minutes that the server wrote by itself count for the 5 GB of the **host** of th
 - One meeting: at most 4 hours are written down. After that the state says so (`too_long`).
 - Waiting line: raw sound is about 115 MB an hour for one speaker. Limit per meeting 1 GiB, in total `MINUTES_SPOOL_MAX_BYTES`. Over the limit a sentence is lost and counted as a gap.
 - The summary job reads the whole record in parts of about 4,500 tokens and joins them.
+
+## Capture (M2)
+
+1. **Start by itself.** The caption worker looks every few seconds for live calls that belong to a meeting occurrence (`connect_meeting_occurrences.call_id`) with `take_minutes`, in a company with `minutes_enabled` that `minutesAllowed` accepts. Without a minutes session it makes one. No hook in the join request: a meeting never waits for, or fails because of, minutes.
+2. **One session per call**, for ever: `retry_key = "minutes:" + callID`, `requested_by` = the host of the meeting (so the text counts for the host's storage). "Stop" ends it with the reason `host_stopped`; "Start" makes the same session active again. Two sessions for one call are never made.
+3. **Who is heard.** Every connected, active member of the company gets a consent row `granted`, source `policy`, and `captured_at` (so everybody who was connected may read the text, also a listener on a stage, who is not heard). Guests get no row and are never heard. A guest in the call does not stop minutes (live captions keep their rule). Breakout rooms are not written down in the first version.
+4. **Waiting line on disk.** A finished sentence of a minutes session is a file in `MINUTES_SPOOL_ROOT/<session>/`, mode 0600, written to a temporary name and renamed. The name carries the capture time, so the oldest comes first. Live captions keep their queue in memory and go first when both wait. `pending` is the number of files.
+5. **Worker.** Sentences of one session are written down in the order of their time: some at once, stored in order. A retryable error (`errSpeechBusy`) keeps the file; after 20 tries over at least 10 minutes, or on a final error, the file is deleted and counted as a gap. The file is deleted as soon as its text is stored.
+6. **After the end.** The waiting line goes on after the meeting, also after a restart of the server. Nothing older than 24 hours is kept: it is deleted and counted. A deleted session deletes its files at once.
+7. **Ends:** `call_ended`, `host_stopped`, `company_disabled`, `meeting_switch`, `too_long` (4 hours). `capture_unavailable` does not end minutes: capture starts again when the service is back.
+8. **Finished** means: state `ended`, no lease, `pending = 0`, and the call is over. Only then the summary is written.
+9. One notice line in the room when minutes start for the first time in a call.
+
+## Summary (M3)
+
+1. A worker of its own takes finished minutes sessions. It does not use the jobs of a person (no request, no opt-in of one person), but the same local model and the same checks of the answer (`validateMeetingRecapOutput`).
+2. State on the session (added to migration 133): `minutes_state` (empty, `writing`, `done`, `failed`), `minutes_attempts`, `minutes_error`, `minutes_next_at`. A lease makes sure that only one process writes. 3 tries with a growing pause, then `failed`; the host can try again.
+3. The whole record goes to the model in parts. If the parts give more points than fit, a second pass joins them. Every point keeps the sentences it comes from.
+4. The result is a recap with `origin = auto`, state approved, recipients = everybody of the company who took part. No person approved it: the audit entry says `system`, and the clients show "Not checked by a person" until the host edits it.
+5. Next steps are listed. They become tasks only when a person presses the button, as today.
+6. No local model, or nothing that the model could say: `done` with `summary = false`. The written record alone is the result.
+7. Then one notification for everybody who took part ("Minutes are ready", opens the minutes) and one line in the room. Never the content in the notification.
+8. Deleting the record or the minutes deletes both. The time of keeping is the one of recordings.
