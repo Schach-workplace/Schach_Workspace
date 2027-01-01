@@ -143,8 +143,8 @@ header { background: #222527; color: #fff; padding: 1rem 1.25rem; }
 header span, main, footer { display: block; max-width: 44rem; margin: 0 auto; }
 header span { font-weight: 700; font-size: 1.125rem; }
 main { padding: 1.5rem 1.25rem; }
-h1 { line-height: 1.2; margin: 0 0 .25rem; }
-h2 { font-size: 1.2rem; line-height: 1.3; margin: 2rem 0 .5rem; }
+h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 .25rem; }
+h2 { font-size: 1.375rem; line-height: 1.3; margin: 2rem 0 .5rem; }
 .lead { font-size: 1.125rem; }
 .day { color: #5a6065; margin: 0 0 1rem; }
 li { margin: .35rem 0; }
