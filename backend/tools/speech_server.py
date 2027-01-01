@@ -421,7 +421,7 @@ def main(argv=None):
     except Refused as reason:
         log('speech refused to start: %s' % reason)
         return 2
-    token = os.environ.get('SPEECH_TOKEN', '')
+    token = os.environ.get('SPEECH_TOKEN', '').strip()
     if not token:
         log('speech warning: SPEECH_TOKEN is empty, every caller on the network is accepted')
     service = SpeechService(token=token, workers=args.workers, log=log)
