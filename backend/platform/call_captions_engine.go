@@ -268,6 +268,11 @@ func configureCaptions(options *Options) error {
 		}
 	}
 	options.MinutesEnabled, options.MinutesCompanies = minutes, minutesCompanies
+	if minutes {
+		if e := configureMinutesSpool(options); e != nil {
+			return e
+		}
+	}
 	var engine CaptionEngine
 	if speech != "" {
 		if engine, e = newSpeechCaptionEngine(speech, token); e != nil {
@@ -280,6 +285,33 @@ func configureCaptions(options *Options) error {
 	options.CaptionEngine = engine
 	options.CaptionAudio = newLiveKitCaptionAudio(*options, strings.TrimSuffix(base.String(), "/"), rate, channels)
 	options.CaptionCompanies, options.CaptionConcurrency, options.CaptionMaxSessions = companies, concurrency, sessions
+	return nil
+}
+
+// configureMinutesSpool reads where sentences of the minutes wait: a folder of
+// its own, or "minutes" in the scratch folder. A server without one starts all
+// the same; it has no minutes then.
+func configureMinutesSpool(options *Options) error {
+	root := strings.TrimSpace(os.Getenv("MINUTES_SPOOL_ROOT"))
+	if scratch := strings.TrimSpace(os.Getenv("INTELLIGENCE_SCRATCH_ROOT")); root == "" && scratch != "" {
+		root = filepath.Join(scratch, "minutes")
+	}
+	if root != "" && !filepath.IsAbs(root) {
+		return invalid("MINUTES_SPOOL_ROOT must be an absolute path.")
+	}
+	if root == "" {
+		slog.Warn("meeting minutes unavailable: MINUTES_SPOOL_ROOT is not set")
+	}
+	options.MinutesSpoolRoot = root
+	raw := strings.TrimSpace(os.Getenv("MINUTES_SPOOL_MAX_BYTES"))
+	if raw == "" {
+		return nil
+	}
+	limit, e := strconv.ParseInt(raw, 10, 64)
+	if e != nil || limit < minutesSpoolLeastBytes {
+		return invalid("MINUTES_SPOOL_MAX_BYTES must be a number of bytes, at least 16777216 (16 MiB).")
+	}
+	options.MinutesSpoolMaxBytes = limit
 	return nil
 }
 

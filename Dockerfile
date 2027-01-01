@@ -18,7 +18,7 @@ RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w -X main.buildRevision=${WOR
 FROM alpine:3 AS runtime
 # ffmpeg and ffprobe cut a call recording at a consent withdrawal (T044).
 RUN apk add --no-cache ca-certificates tzdata ffmpeg && addgroup -S workspace && adduser -S -G workspace workspace
-RUN mkdir -p /app/media /app/intakes /app/reports /app/recording-staging && chown -R workspace:workspace /app && chmod 700 /app/media /app/intakes /app/reports
+RUN mkdir -p /app/media /app/intakes /app/reports /app/recording-staging /app/minutes-spool && chown -R workspace:workspace /app && chmod 700 /app/media /app/intakes /app/reports /app/minutes-spool
 # Written by the egress service (another user), read and emptied by the app.
 RUN chmod 777 /app/recording-staging
 WORKDIR /app

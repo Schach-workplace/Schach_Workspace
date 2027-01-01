@@ -337,6 +337,11 @@ func TestMinutesCompanySetting(t *testing.T) {
 		}
 		return row
 	}
+	// A server that does not offer minutes names no switch for them.
+	if b := financeOK(t, f.s, "GET", path, nil, f.ownerC); b["enabled"] != true || b["minutesEnabled"] != nil || b["minutesMode"] != nil {
+		t.Fatalf("read without minutes %v", b)
+	}
+	f.s.opts.MinutesEnabled = true
 	// No row yet: captions on, minutes off, nobody is asked.
 	if b := financeOK(t, f.s, "GET", path, nil, f.ownerC); b["enabled"] != true || b["minutesEnabled"] != false || b["minutesMode"] != minutesModePolicy {
 		t.Fatalf("first read %v", b)

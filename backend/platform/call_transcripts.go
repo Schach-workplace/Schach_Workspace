@@ -15,8 +15,10 @@ import (
 const transcriptPage = 200
 
 type transcriptView struct {
-	ID             string     `json:"id"`
-	CallID         string     `json:"callId"`
+	ID     string `json:"id"`
+	CallID string `json:"callId"`
+	// Purpose is captions, or minutes: written down by the server itself.
+	Purpose        string     `json:"purpose"`
 	ConversationID string     `json:"conversationId"`
 	OccurrenceID   string     `json:"occurrenceId"`
 	State          string     `json:"state"`
@@ -37,7 +39,7 @@ type transcriptView struct {
 }
 
 func viewTranscript(session ConnectCaptionSession, viewer, access string) transcriptView {
-	return transcriptView{ID: session.ID, CallID: session.CallID, ConversationID: session.ConversationID, OccurrenceID: session.OccurrenceID, State: session.State, Complete: transcriptComplete(session), Revision: session.Revision,
+	return transcriptView{ID: session.ID, CallID: session.CallID, Purpose: session.Purpose, ConversationID: session.ConversationID, OccurrenceID: session.OccurrenceID, State: session.State, Complete: transcriptComplete(session), Revision: session.Revision,
 		RequestedBy: session.RequestedBy, StartedAt: session.StartedAt, EndedAt: session.EndedAt, ExpiresAt: session.ExpiresAt, Gaps: session.Gaps,
 		CanDelete: access == transcriptAccessParticipant && session.RequestedBy == viewer && session.State == captionEnded, Access: access}
 }
@@ -345,6 +347,8 @@ func closeTranscript(tx *gorm.DB, session *ConnectCaptionSession, to, reason, ac
 	}
 	from := session.State
 	session.State, session.Reason, session.UpdatedAt, session.LeaseToken, session.LeaseUntil = to, reason, now, "", nil
+	// Sentences of minutes that still wait are deleted by minutesLine.forget.
+	session.Pending = 0
 	session.Version++
 	session.Revision++
 	if e := tx.Save(session).Error; e != nil {
@@ -398,6 +402,7 @@ func (s *Server) deleteTranscript(w http.ResponseWriter, r *http.Request) error 
 		return e
 	}
 	s.captions.finish(id, false)
+	s.captions.line.forget(id)
 	return respond(w, 200, map[string]any{"ok": true})
 }
 

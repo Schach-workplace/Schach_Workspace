@@ -25,6 +25,18 @@ The contract (routes, fields, error codes) is in `docs/meeting-minutes/DECISIONS
 | `SPEECH_THREADS` | CPU threads for one sentence. Workers times threads should not be more than `SPEECH_CPUS` | `2` |
 | `MINUTES_ENABLED` | Minutes exist on this server | `false` |
 | `MINUTES_COMPANY_IDS` | Companies that may use minutes. Empty means all | empty |
+| `MINUTES_SPOOL_MAX_BYTES` | The most sound that may wait on the disk, in bytes | `4294967296` (4 GiB) |
+
+## Where sentences wait
+
+The app keeps each spoken sentence as a small file until the speech service has written it down. So nothing is lost when the service is slow or the app restarts. The file is deleted as soon as its text is stored, and after 24 hours in any case. When the record of a meeting is deleted, its files go at once.
+
+- The files are in the volume `minutes_spool`, in the app at `/app/minutes-spool` (`MINUTES_SPOOL_ROOT`). The overlay sets both.
+- The folder must belong to the app (user 100) with mode `0700`. A new volume gets this from the image. If you use a folder of the server in its place, run `chown 100:101` and `chmod 700` on it first.
+- One speaker makes about 115 MB in one hour of speech. One meeting may use 1 GiB, all together `MINUTES_SPOOL_MAX_BYTES`. When it is full, new sentences are lost. The minutes then say how many parts are missing, and the log says `error_class=full`.
+- Do not put this volume into a backup. It holds sound, and the sound must be gone when the text is there.
+- If the log says `meeting minutes unavailable: minutes waiting line has no usable folder`, the folder is missing, is not private or cannot be written. The app runs without minutes until it is right.
+- One app container at a time works with the volume. A second one leaves the minutes to the first and takes over when that one stops.
 
 ## The model folder
 

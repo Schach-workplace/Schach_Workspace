@@ -56,6 +56,19 @@ const (
 // were already captured are still stored. Every other end discards them.
 var captionDrainReasons = []string{"call_ended", "host_stopped", "guest_joined"}
 
+// minutesDrainReasons: a switch that goes off, or the time limit, ends minutes
+// at a moment; what was said before it is written down.
+var minutesDrainReasons = append([]string{minutesReasonCompany, minutesReasonMeeting, minutesReasonTooLong}, captionDrainReasons...)
+
+// captionDrains: the session ended for an ordinary reason.
+func captionDrains(session ConnectCaptionSession) bool {
+	reasons := captionDrainReasons
+	if session.Purpose == captionPurposeMinutes {
+		reasons = minutesDrainReasons
+	}
+	return session.State == captionEnded && in(session.Reason, reasons...)
+}
+
 // Who counts as connected to media is T044's answer. The text is kept 90 days,
 // or as long as the deployment names in RECORDING_RETENTION_DAYS; the access rules are in call_captions_access.go.
 func captionConnected(state string) bool { return in(state, recordingSubjectStates...) }
@@ -176,19 +189,25 @@ func endCaptionSession(tx *gorm.DB, session *ConnectCaptionSession, reason, acto
 		"occurrence_id": session.OccurrenceID, "ended_at": now, "expires_at": expires, "updated_at": now}).Error; e != nil {
 		return false, e
 	}
-	return true, captionAudit(tx, *session, actor, "connect_call_captions_ended", map[string]any{"state": captionActive}, map[string]any{"state": captionEnded, "reason": reason})
+	action := "connect_call_captions_ended"
+	if session.Purpose == captionPurposeMinutes {
+		action = minutesAuditEnded
+	}
+	return true, captionAudit(tx, *session, actor, action, map[string]any{"state": captionActive}, map[string]any{"state": captionEnded, "reason": reason})
 }
 
-// endCallCaptionsLocked ends the call's captions when the call ends
-// (finishCall, in the terminal commit).
+// endCallCaptionsLocked ends the call's captions and minutes when the call
+// ends (finishCall, in the terminal commit). Sentences of the minutes that
+// still wait are written down afterwards.
 func endCallCaptionsLocked(tx *gorm.DB, scope *conversationScope, call CommunicationCall, actor string, now time.Time) error {
-	session, e := activeCaptions(tx, call.CompanyID, call.ID, true)
-	if e != nil || session == nil {
+	var sessions []ConnectCaptionSession
+	if e := lockCommunicationRow(tx, "UPDATE").Where("company_id=? AND call_id=? AND state=?", call.CompanyID, call.ID, captionActive).Order("id").Find(&sessions).Error; e != nil || len(sessions) == 0 {
 		return e
 	}
-	changed, e := endCaptionSession(tx, session, "call_ended", actor, now.UTC())
-	if e != nil || !changed {
-		return e
+	for i := range sessions {
+		if _, e := endCaptionSession(tx, &sessions[i], "call_ended", actor, now.UTC()); e != nil {
+			return e
+		}
 	}
 	return appendCommunicationEventWithCall(tx, scope, eventCallCaptionsChanged, "", 0, call.ID)
 }
@@ -743,9 +762,14 @@ func (s *Server) captionSettings(w http.ResponseWriter, r *http.Request) error {
 	return respond(w, 200, s.captionSettingsView(r, captionSettingsOf(row)))
 }
 
+// captionSettingsView names the switch of minutes only where this server
+// offers them to the company, so the clients show no switch without effect.
 func (s *Server) captionSettingsView(r *http.Request, settings ConnectCaptionSettings) map[string]any {
-	return map[string]any{"enabled": settings.Enabled, "configured": s.captionsConfigured(r.PathValue("cid")) && s.captionEngineReady(), "languages": s.captionLanguages(),
-		"minutesEnabled": settings.MinutesEnabled, "minutesMode": settings.MinutesMode}
+	view := map[string]any{"enabled": settings.Enabled, "configured": s.captionsConfigured(r.PathValue("cid")) && s.captionEngineReady(), "languages": s.captionLanguages()}
+	if s.minutesAllowed(r.PathValue("cid")) {
+		view["minutesEnabled"], view["minutesMode"] = settings.MinutesEnabled, settings.MinutesMode
+	}
+	return view
 }
 
 // updateCaptionSettings changes the switches that the body names; a switch
@@ -761,7 +785,7 @@ func (s *Server) updateCaptionSettings(w http.ResponseWriter, r *http.Request) e
 	if input.Enabled == nil && input.MinutesEnabled == nil {
 		return invalid("Send enabled or minutesEnabled.")
 	}
-	active := []string{}
+	active, minutes := []string{}, []string{}
 	var next ConnectCaptionSettings
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !leadership(a.CompanyRole) {
@@ -797,6 +821,11 @@ func (s *Server) updateCaptionSettings(w http.ResponseWriter, r *http.Request) e
 				}
 			}
 		}
+		if input.MinutesEnabled != nil && !*input.MinutesEnabled {
+			if e := tx.Model(&ConnectCaptionSession{}).Where("company_id=? AND state=? AND purpose=?", a.CompanyID, captionActive, captionPurposeMinutes).Pluck("id", &minutes).Error; e != nil {
+				return e
+			}
+		}
 		if input.Enabled == nil || *input.Enabled {
 			return nil
 		}
@@ -808,7 +837,7 @@ func (s *Server) updateCaptionSettings(w http.ResponseWriter, r *http.Request) e
 	// Running captions end now. The storing transaction refuses text of a
 	// company that is switched off, so nothing slips in between; a session
 	// that cannot be ended here is ended by the next capture tick.
-	var failures []error
+	failures := []error{s.stopMinutesSessions(r.Context(), minutes)}
 	for _, id := range active {
 		s.captions.finish(id, false)
 		failures = append(failures, s.endCaptions(r.Context(), id, "company_disabled"))
