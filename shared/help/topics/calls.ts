@@ -25,7 +25,7 @@ export const callsHelp: readonly HelpArticle[] = [
       steps: [
         "Open **Chat** and tap the chat with the person.",
         "Tap **Audio call** or **Video call** at the top.",
-        "Wait until the person answers. The red button **Cancel** stops the ringing.",
+        "Wait until the person answers. You hear a ringing tone while you wait. The red button **Cancel** stops the ringing.",
         "Tap the red button **End** when you are finished.",
       ],
     },

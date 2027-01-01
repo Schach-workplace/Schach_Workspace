@@ -75,6 +75,29 @@ it("plays a soft tone for the caller, again and again, and stops at once", async
   expect(env.players[0].remove).toHaveBeenCalledTimes(1);
 });
 
+it.each(["android", "ios"])("lets the phone play the caller's tone as a part of the call (%s)", async (os) => {
+  env.os = os;
+  const startWaitingTone = vi.fn();
+  const stopWaitingTone = vi.fn();
+  const scope = globalThis as { expo?: unknown };
+  const before = scope.expo;
+  scope.expo = { modules: { SchachCallMedia: { capabilities: () => ({}), startWaitingTone, stopWaitingTone } } };
+  try {
+    await show("waiting");
+    expect(startWaitingTone).toHaveBeenCalledExactlyOnceWith("cache/call-waiting.wav");
+    expect(env.players).toHaveLength(0);
+    await show(null);
+    expect(stopWaitingTone).toHaveBeenCalled();
+    // The ring of the person who is called has no call yet, so it stays as it was
+    await show("ringing");
+    expect(heard()).toBe(1);
+    expect(startWaitingTone).toHaveBeenCalledTimes(1);
+  } finally {
+    await show(null);
+    scope.expo = before;
+  }
+});
+
 it("rings and shakes for the person who is called, until the page goes away", async () => {
   await show("ringing");
   expect(heard()).toBe(1);
@@ -119,7 +142,7 @@ it("leaves the ringing to the phone's own call screen, also when that begins lat
   expect(heard()).toBe(0);
 });
 
-it("does not touch the sound of a running call on an iPhone", async () => {
+it("does not touch the sound of a running call on an iPhone when the app has no part for it", async () => {
   env.os = "ios";
   await show("waiting");
   expect(env.players).toHaveLength(0);
@@ -130,8 +153,9 @@ it("makes a sound file a phone can read", () => {
   expect(new TextDecoder().decode(bytes.slice(0, 4))).toBe("RIFF");
   expect(new TextDecoder().decode(bytes.slice(8, 12))).toBe("WAVE");
   const samples = new Int16Array(bytes.buffer, 44);
-  expect(samples).toHaveLength(4 * 8000);
+  expect(samples).toHaveLength(3 * 8000);
   expect(Math.max(...samples)).toBeGreaterThan(5000);
-  // The pause after the tone is silent.
-  expect(samples.slice(8000).every((sample) => sample === 0)).toBe(true);
+  // "tru tru": a tone, a short pause, a tone. The long pause after it is silent.
+  const quiet = (from: number, to: number) => samples.slice(from * 8000, to * 8000).every((sample) => sample === 0);
+  expect([quiet(0, 0.4), quiet(0.4, 0.6), quiet(0.6, 1), quiet(1, 3)]).toEqual([false, true, false, true]);
 });
