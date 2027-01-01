@@ -108,6 +108,11 @@ type Options struct {
 	// RecordingWorkDir; nil: such a recording is discarded in full.
 	RecordingTrimmer RecordingTrimmer
 	RecordingWorkDir string
+	// Minutes of meetings, written from the captions: MinutesEnabled is the
+	// switch of this server, MinutesCompanies the companies that may use them
+	// (empty or "*": every company approved for captions).
+	MinutesEnabled   bool
+	MinutesCompanies []string
 	// T045: live captions. CaptionEngine is the self-hosted speech engine and
 	// CaptionAudio the audio source (either nil: captions unavailable, fail
 	// closed); CaptionCompanies the approved companies ("*": all). Zero bounds
