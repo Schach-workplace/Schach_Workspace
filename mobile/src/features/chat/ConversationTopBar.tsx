@@ -6,7 +6,7 @@ import { avatar } from "../../ui/theme";
 import { TopBar } from "../../ui/TopBar";
 import { ChatMark } from "./list/ChatMark";
 import type { ChatPicture } from "./list/chatPicture";
-import { lastSeenWords } from "./logic/chatTime";
+import { presenceWords } from "./logic/presenceWords";
 
 export type ConversationTopBarProps = {
   name: string;
@@ -25,7 +25,7 @@ export type ConversationTopBarProps = {
   onMenu?: () => void;
 };
 
-/** The second line of the bar. "" shows nothing: the status is not known, or the person hides it. */
+/** The second line of the bar. "" shows nothing: the status is not known yet. */
 export function statusLine({
   direct, people, outside, offline, typists, presence,
 }: Pick<ConversationTopBarProps, "direct" | "people" | "outside" | "offline" | "typists" | "presence">): string {
@@ -35,19 +35,7 @@ export function statusLine({
     const count = people > 0 ? `${people} ${people === 1 ? "person" : "people"}` : "";
     return outside ? [count, "With people from outside"].filter(Boolean).join(", ") : count;
   }
-  switch (presence?.status) {
-    case "online":
-      return "Online";
-    case "in_call":
-      return "In a call";
-    case "dnd":
-      return "Do not disturb";
-    case "away":
-    case "offline":
-      return lastSeenWords(presence.lastSeenAt, new Date());
-    default:
-      return "";
-  }
+  return presenceWords(presence, new Date());
 }
 
 // The bar of a chat: picture, name and what the person does now
@@ -55,7 +43,7 @@ export function ConversationTopBar({
   name, peerId, direct, picture = { type: "group" }, people, outside, offline, typists, presence, onBack, backLabel,
   onDetails, onCall, onMenu,
 }: ConversationTopBarProps) {
-  const reachable = !offline && !!presence && ["online", "in_call", "dnd"].includes(presence.status);
+  const reachable = !offline && !!presence && !presence.lastSeenAt && ["online", "in_call", "dnd"].includes(presence.status);
   return (
     <TopBar
       title={name}

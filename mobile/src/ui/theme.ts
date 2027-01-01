@@ -316,6 +316,8 @@ export const motion = {
   ringSmall: 1800, // the same on a small call tile, two circles
   shake: 1100, // phone icon that shakes
   spin: 1100, // one turn of the waiting circle
+  slideRest: 1500, // a line that is too long waits at each end
+  slidePoint: 30, // and slides one point in this time
   typing: 1200, // three dots
   typingStep: 160, // each dot starts a little later
   wave: 500, // shortest bar of the sound picture, each next bar 130 longer

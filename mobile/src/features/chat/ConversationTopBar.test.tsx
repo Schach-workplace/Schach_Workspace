@@ -27,7 +27,7 @@ describe("the second line", () => {
     ["online", { presence: { status: "online" } }, "Online"],
     ["in a call", { presence: { status: "in_call" } }, "In a call"],
     ["not to be disturbed", { presence: { status: "dnd" } }, "Do not disturb"],
-    ["away", { presence: { status: "away" } }, "Last seen recently"],
+    ["a person who never came, or whose time is not shown", { presence: { status: "offline" } }, "Offline"],
     ["not known", {}, ""],
     ["typing", { typists: ["Aditi Rao"], presence: { status: "online" } }, "typing…"],
     ["without internet", { offline: true, typists: ["Aditi Rao"], presence: { status: "online" } }, "Not connected"],
@@ -42,8 +42,9 @@ describe("the second line", () => {
   it("says when the person was there", () => {
     const at = new Date();
     at.setHours(16, 2, 0, 0);
-    expect(statusLine({ ...base, presence: { status: "offline", lastSeenAt: at.toISOString() } }))
-      .toBe("Last seen 4:02 pm");
+    // Also with the app open in the background, and with "Do not disturb"
+    for (const status of ["offline", "away", "dnd"] as const)
+      expect(statusLine({ ...base, presence: { status, lastSeenAt: at.toISOString() } })).toBe("Last seen today at 4:02 pm");
   });
 });
 

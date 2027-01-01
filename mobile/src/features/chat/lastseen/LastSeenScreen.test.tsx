@@ -52,5 +52,5 @@ it("has no choice and no switch", () => {
 it("shows the person's own name, online and away", () => {
   const words = host.textContent ?? "";
   expect(words).toMatch(/When you are here.*Test.*Online/);
-  expect(words).toMatch(/When you are away.*Test.*Last seen \d{1,2}:\d{2} [ap]m/);
+  expect(words).toMatch(/When you are away.*Test.*Last seen today at \d{1,2}:\d{2} [ap]m/);
 });

@@ -27,7 +27,9 @@ import { ReportSheet } from "../safety/ReportSheet";
 import { SessionRows } from "./details/SessionRows";
 import { ToolRow } from "./details/ToolRow";
 import { ROLE_WORDS, useChatDetails } from "./details/useChatDetails";
+import { usePresenceOf } from "./details/usePeerPresence";
 import { clockWords, dayWords } from "./logic/chatTime";
+import { presenceWords } from "./logic/presenceWords";
 import { ChatAdminRows } from "./settings/ChatAdminRows";
 import { ThreadRows } from "./slots/ThreadRows";
 import { ToolRows } from "./slots/ToolRows";
@@ -56,7 +58,7 @@ type OpenSheet = "mute" | "add" | "leave" | "archive" | "block" | null;
 export function seenWords(presence: PresenceEntry | undefined, now: Date): string {
   if (presence?.status === "online") return "Online now";
   if (presence?.status === "in_call") return "In a call now";
-  if (presence?.status === "dnd") return "Online, do not disturb";
+  if (presence?.status === "dnd" && !presence.lastSeenAt) return "Online, do not disturb";
   const clock = presence?.lastSeenAt ? clockWords(presence.lastSeenAt) : "";
   return presence?.lastSeenAt && clock ? `${dayWords(presence.lastSeenAt, now)} at ${clock}` : "Not known now";
 }
@@ -123,7 +125,10 @@ export function ChatDetailsScreen(props: ChatDetailsScreenProps) {
     { label: "Mute", icon: icons.pauseAlerts, onPress: () => open("mute") },
   ];
 
+  const now = new Date();
   const meFirst = [...members].sort((a, b) => Number(b.userId === me) - Number(a.userId === me));
+  const listed = everyone ? meFirst : meFirst.slice(0, FIRST_PEOPLE);
+  const presenceOf = usePresenceOf(details.company, direct ? [] : listed.map(({ userId }) => userId).filter((id) => id !== me));
   const person = members.find(({ userId }) => userId === personId) ?? null;
   const changes = rights.manage && !!person && person.role !== "owner";
   const mayOwn = rights.owner && details.nextOwners.some(({ userId }) => userId === personId);
@@ -189,21 +194,23 @@ export function ChatDetailsScreen(props: ChatDetailsScreenProps) {
           ) : null}
           {details.ready ? (
             <>
-              {(everyone ? meFirst : meFirst.slice(0, FIRST_PEOPLE)).map((member, index) => {
+              {listed.map((member, index) => {
                 const role = ROLE_WORDS[member.role];
                 const mine = member.userId === me;
                 const title = mine ? "You" : nameOf(member.userId);
+                const seen = mine ? "" : presenceWords(presenceOf(member.userId), now);
                 return (
                   <ListRow
                     key={member.userId}
                     look="tight"
                     first={index === 0}
                     title={title}
+                    second={seen || undefined}
                     lead={
                       <Avatar person={{ id: member.userId, name: nameOf(member.userId) }} size={avatar.row} decorative />
                     }
                     trail={role ? <Text style={styles.role}>{role}</Text> : undefined}
-                    spokenLabel={[title, role].filter(Boolean).join(", ")}
+                    spokenLabel={[title, role, seen].filter(Boolean).join(", ")}
                     onPress={mine ? undefined : () => choosePerson(member.userId)}
                     testID="details-person"
                   />

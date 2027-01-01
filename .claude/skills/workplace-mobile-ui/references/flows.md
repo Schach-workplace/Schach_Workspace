@@ -51,6 +51,8 @@ Works like WhatsApp because everyone already knows it.
 - Calls appear in the chat as a line: "Voice call, 4:12", "Missed video call"; tap to call back.
 - During a call the chat shows an orange line "You are still in this call", Return.
 - Last seen and Online are always visible to everyone in the company (owner's decision, 24 December 2026). The page LastSeen only explains this. It has no choices and no switch, although its picture shows them.
+- Everyone gets a time (owner's decision, 1 January 2027, as in WhatsApp): while the person does not use the app, also when it is open in the background or set to "Do not disturb". Words: "Last seen today at 4:02 pm", "Last seen yesterday at 4:02 pm", "Last seen 21 Dec at 4:02 pm". It stands below the name in the bar, on the page of the person and for each person in the details of a group. In the bar it stays on one line: when it is too long it slides to its end and back, twice, and rests at the end (`SlidingText`). With "reduce motion" or large text it takes two lines instead.
+- Whoever may write can choose everybody of the company for a chat with one person, a group, a channel or a space, not only the own team and department (owner's decision, 1 January 2027). The list shows name and job title (`useEverybody`).
 
 ## Emoji
 A full drawer that takes the place of the keyboard: search, delete key, tabs Recent, Site work, Smileys, Hands and people, Nature, Food, Travel and activities, Objects, Symbols. Skin colour by button or long press. The smile icon changes into a keyboard icon. One to three emoji alone are shown big, without a bubble. The same drawer opens for reactions. A maintained emoji library is fine if it can be styled like this and searched.

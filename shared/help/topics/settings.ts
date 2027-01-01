@@ -330,7 +330,8 @@ export const settingsHelp: readonly HelpArticle[] = [
     },
     tips: [
       "Other people see Online while you use Workspace. After that they see the time when you were last online.",
-      "It stands under your name in a chat.",
+      "It stands under your name in a chat, and in the list of people of a group.",
+      "An app that is only open in the background does not count as online.",
     ],
     related: ["choose-my-notifications"],
   },

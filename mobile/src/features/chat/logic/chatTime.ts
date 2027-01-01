@@ -41,10 +41,13 @@ export function listTimeWords(at: string | undefined, now: Date): string {
   return `${DAYS[date.getDay()].slice(0, 3)} ${date.getDate()} ${MONTHS[date.getMonth()].slice(0, 3)}${year}`;
 }
 
-/** "Last seen 4:02 pm", on another day "Last seen yesterday, 4:02 pm". */
+/** As in WhatsApp: "Last seen today at 4:02 pm", "Last seen yesterday at 4:02 pm", "Last seen 21 Dec at 4:02 pm". */
 export function lastSeenWords(at: string | undefined, now: Date): string {
   const clock = at ? clockWords(at) : "";
-  if (!at || !clock) return "Last seen recently";
+  if (!at || !clock) return "Offline"; // never signed in, or this person may not see it
   const day = dayWords(at, now);
-  return `Last seen ${day === "Today" ? "" : `${day === "Yesterday" ? "yesterday" : day}, `}${clock}`;
+  if (day === "Today" || day === "Yesterday") return `Last seen ${day.toLowerCase()} at ${clock}`;
+  const date = new Date(at);
+  const year = date.getFullYear() === now.getFullYear() ? "" : ` ${date.getFullYear()}`;
+  return `Last seen ${date.getDate()} ${MONTHS[date.getMonth()].slice(0, 3)}${year} at ${clock}`;
 }

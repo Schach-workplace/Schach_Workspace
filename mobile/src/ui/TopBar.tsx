@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePressOnce } from "./Button";
 import { icons, type AppIcon } from "./icons";
+import { SlidingText } from "./SlidingText";
 import { color, keepsSize, size, space, stroke, text } from "./theme";
 import { useTextSize } from "./useMotion";
 
@@ -71,6 +72,9 @@ export function TopBar({
         </Text>
         {company ? (
           <CompanyLine {...company} />
+        ) : subtitle && beside && !textSize.large ? (
+          // "Last seen yesterday at 4:02 pm" is wider than its place beside three icons
+          <SlidingText style={[text.time, styles.second]}>{subtitle}</SlidingText>
         ) : subtitle ? (
           <Text numberOfLines={textSize.large ? mostLines : 1} style={[beside ? text.time : text.meta, styles.second]}>
             {subtitle}

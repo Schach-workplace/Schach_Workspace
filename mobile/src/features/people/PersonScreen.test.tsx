@@ -11,6 +11,10 @@ const env = vi.hoisted(() => ({
   push: vi.fn(),
   dismissTo: vi.fn(),
   hours: {} as any,
+  there: undefined as object | undefined,
+}));
+vi.mock("../chat/details/usePeerPresence", () => ({
+  usePeerPresence: (_company: string, id?: string) => (id ? env.there : undefined),
 }));
 vi.mock("expo-router", () => ({ router: { push: env.push, dismissTo: env.dismissTo } }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "key" }));
@@ -92,6 +96,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2026-12-24T12:00:00Z") });
   vi.clearAllMocks();
   env.w = workspace();
+  env.there = undefined;
   env.hours = {
     data: {
       weeks: [{ people: [{ id: "dev", recordedCapacity: 40, capacityState: "recorded_positive", remainingHours: 38 }] }],
@@ -134,6 +139,14 @@ describe("another person", () => {
     expect(says("Video call with Dev Kulkarni")).toBe(true);
     await press("person-message");
     expect(env.push).toHaveBeenCalledWith({ pathname: "/chat/[id]", params: { id: "chat", company: "c" } });
+  });
+
+  it("says when the person was last here, but not for yourself", async () => {
+    env.there = { status: "offline", lastSeenAt: new Date("2026-12-23T10:00:00").toISOString() };
+    await show();
+    expect(byId("person-last-seen")?.textContent).toBe("Last seen yesterday at 10:00 am");
+    await show("me");
+    expect(byId("person-last-seen")).toBeNull();
   });
 
   it("shows the facts that are known, and no line for the others", async () => {
