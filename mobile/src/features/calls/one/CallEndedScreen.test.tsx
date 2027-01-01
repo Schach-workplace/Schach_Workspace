@@ -127,6 +127,9 @@ describe("the reason", () => {
 
   it("counts the time from the answer, and says who ended it", () => {
     expect(traceEnding({ byMe: true, facts: talking }, later)).toEqual({ ending: "ended_by_me", talked: "4:12" });
+    expect(traceEnding({ byMe: true, facts: talking, heard: true }, later)).toEqual({ ending: "ended_by_me", talked: "4:12" });
+    // The server counts from the answer, but nothing of the other person ever arrived
+    expect(traceEnding({ byMe: true, facts: talking, heard: false }, later)).toEqual({ ending: "ended_by_me", talked: "" });
     // Hung up in the phone's own call screen.
     expect(traceEnding({ facts: talking }, later)?.ending).toBe("ended_by_me");
     const over = facts({ state: "ended", phase: "ended", endReason: "participant_hung_up", answeredAt });

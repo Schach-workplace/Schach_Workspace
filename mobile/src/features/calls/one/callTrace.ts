@@ -26,7 +26,7 @@ export function traceEnding(trace: CallTrace, now: number): { ending: CallEnding
         disconnect: trace.disconnect,
         reconnect: moved ? "handed_off" : gone ? "denied" : reconnecting ? "expired" : null,
       });
-  return { ending, talked: answeredAt === null ? "" : callClock(now - answeredAt) };
+  return { ending, talked: answeredAt === null || trace.heard === false ? "" : callClock(now - answeredAt) };
 }
 
 /** Asks the server once more why a call ended, when nobody has said it yet. */
