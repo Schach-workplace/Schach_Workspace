@@ -164,19 +164,23 @@ export interface OpeningLayout {
 export const DESIGN = { width: 390, height: 844, top: 44 } as const;
 /** Top bar: row 52 and 6 below. */
 const BAR = 58;
+/** With 200% text the safety line is this much taller. The building gives it the room, so that no word stands on the crane. */
+const LINE_GROWS = 80;
 
 /**
  * Places for any phone: the picture stays 390 wide in the middle, the logo
- * hangs from the top, the building stands at the bottom.
+ * hangs from the top, the building stands at the bottom. With larger text it
+ * stands lower, and its foot is below the edge of the phone.
  */
 export function openingLayout(
-  { width, height, top }: { width: number; height: number; top: number },
+  { width, height, top, fontScale = 1 }: { width: number; height: number; top: number; fontScale?: number },
   look: CompanyLook = "schach",
 ): OpeningLayout {
   const left = (width - DESIGN.width) / 2;
   const down = top - DESIGN.top;
   const bar = top + BAR;
-  const buildingY = height - DESIGN.height + 283.5;
+  const lower = Math.round(Math.min(Math.max(fontScale - 1, 0), 1) * LINE_GROWS);
+  const buildingY = height - DESIGN.height + 283.5 + lower;
   if (look === "karotrip") {
     // Its mark is the name over the full width of the logo; the flight stands on the lower edge of the phone.
     const mark = (w: number) => ({ width: w, height: w / 2.0624 });

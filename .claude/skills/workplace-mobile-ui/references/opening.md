@@ -52,7 +52,7 @@ Distances are in drawing units: multiply by 1.25 on the opening screen.
 
 **Placing the layers.** Every file in `assets/opening` has the same frame (`viewBox="-180 -10 760 560"`), so all images get the same position and size and fit exactly. On the opening: 950 x 700 at x -353, y 283.5. At the end, on Home: 760 x 560 at x -180, y = bottom of the top bar - 10. Drawing order from back to front: city, ground, crane, floor 4, 3, 2, 1, frame, panels, pins, platform, orange panel, people. Lower floors cover the ones that are still rising; clip the group at the foot of the building (418 units from the top of the frame).
 
-**On other phone sizes** keep the picture 390 wide in the middle, fix the logo to the top and the building to the bottom, and extend ground and charcoal to the edges.
+**On other phone sizes** keep the picture 390 wide in the middle, fix the logo to the top and the building to the bottom, and extend ground and charcoal to the edges. With large text the building stands up to 80 lower (200%), so that the safety line does not stand on the crane.
 
 At the end the mark moves to its place in the top bar of Home (31 x 46 at x 16) while the letters and the line fade in 150 ms, and a white sheet rises from the bottom to the lower edge of the Home picture. Then swap to the real Home. Home must show the Mivan picture first, so the two pictures match.
 

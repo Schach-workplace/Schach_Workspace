@@ -103,6 +103,17 @@ describe("places", () => {
     expect(740 - small.foot).toBe(844 - design.foot);
     expect(small.markHome).toMatchObject({ x: 16, y: 27 });
   });
+
+  it("with large text the building stands lower, so that the line has room; the logo stays", () => {
+    const large = openingLayout({ width: 360, height: 800, top: 24, fontScale: 2 });
+    const normal = openingLayout({ width: 360, height: 800, top: 24 });
+    expect(large.building.y - normal.building.y).toBe(80);
+    expect(large.foot - normal.foot).toBe(80);
+    expect([large.logo, large.safetyLine, large.buildingHome]).toEqual([normal.logo, normal.safetyLine, normal.buildingHome]);
+    // Smaller text changes nothing, and more than 200% moves it no further
+    expect(openingLayout({ width: 360, height: 800, top: 24, fontScale: 0.85 })).toEqual(normal);
+    expect(openingLayout({ width: 360, height: 800, top: 24, fontScale: 3 })).toEqual(large);
+  });
 });
 
 describe("movement", () => {

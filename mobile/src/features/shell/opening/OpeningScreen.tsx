@@ -204,8 +204,8 @@ function Picture({
   const [plan, setPlan] = useState<Plan | null>(null);
   const look = plan?.look ?? null;
   const at = useMemo(
-    () => openingLayout({ width, height, top: insets.top }, look ?? "schach"),
-    [width, height, insets.top, look],
+    () => openingLayout({ width, height, top: insets.top, fontScale: phone.fontScale }, look ?? "schach"),
+    [width, height, insets.top, phone.fontScale, look],
   );
   const [step, setStep] = useState<OpeningStep>("play");
   const [words, setWords] = useState<string | null>(null);
