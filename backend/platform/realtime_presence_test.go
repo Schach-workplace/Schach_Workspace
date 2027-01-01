@@ -185,8 +185,8 @@ func TestPresenceMultiDeviceConvergesWithGrace(t *testing.T) {
 	defer cancel()
 	watcher := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
 	watcher.send(map[string]any{"type": "presence_subscribe", "users": []string{f.uid2}})
-	if got := snapshotUsers(watcher.waitSnapshot(0, 3*time.Second))[f.uid2]; got["status"] != presenceOffline || got["lastSeenAt"] != nil {
-		t.Fatalf("initial %v", got)
+	if got := snapshotUsers(watcher.waitSnapshot(0, 3*time.Second))[f.uid2]; got["status"] != presenceOffline || got["lastSeenAt"] == nil {
+		t.Fatalf("initial, without the time of the sign-in: %v", got)
 	}
 	a := mustDialV2(t, ctx, f.server, f.cid, f.mc2.c)
 	// A socket that never reports counts as active (older v2 builds).
@@ -404,6 +404,66 @@ func TestPresenceLastSeenIsAlwaysEnabled(t *testing.T) {
 	again.ws.Close(websocket.StatusNormalClosure, "")
 	if offline := watcher.waitPresence(f.uid2, presenceOffline, 3*time.Second); offline["lastSeenAt"] == nil {
 		t.Fatalf("last seen missing after legacy disable attempt: %v", offline)
+	}
+}
+
+// Everybody sees when a person was last there, also while their app is still
+// open in the background or set to "Do not disturb".
+func TestPresenceLastSeenIsTheTimeOfTheLastUse(t *testing.T) {
+	f := realtimeFixture(t, presenceOptions)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	stored := func() string {
+		var row CommunicationPresenceSetting
+		if f.s.db.Where("company_id=? AND user_id=?", f.cid, f.uid2).First(&row).Error != nil || row.LastSeenAt == nil {
+			return ""
+		}
+		return *row.LastSeenAt
+	}
+	// Never on a live connection: the sign-in counts.
+	watcher := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
+	watcher.send(map[string]any{"type": "presence_subscribe", "users": []string{f.uid2}})
+	if got := snapshotUsers(watcher.waitSnapshot(0, 3*time.Second))[f.uid2]; got["status"] != presenceOffline || got["lastSeenAt"] == nil {
+		t.Fatalf("the sign-in is not the first last seen: %v", got)
+	}
+
+	device := mustDialV2(t, ctx, f.server, f.cid, f.mc2.c)
+	if got := watcher.waitPresence(f.uid2, presenceOnline, 3*time.Second); got["lastSeenAt"] != nil {
+		t.Fatalf("a person who is here has a last seen: %v", got)
+	}
+	waitUntil(t, 3*time.Second, func() bool { return stored() != "" })
+	old := "2026-01-01T00:00:00Z"
+	if e := f.s.db.Exec("UPDATE communication_presence_settings SET last_seen_at=? WHERE company_id=? AND user_id=?", old, f.cid, f.uid2).Error; e != nil {
+		t.Fatal(e)
+	}
+	recent := func(got map[string]any) {
+		t.Helper()
+		seen, _ := got["lastSeenAt"].(string)
+		if at, e := time.Parse(time.RFC3339, seen); e != nil || time.Since(at) > 2*time.Minute {
+			t.Fatalf("not the time of the last use: %v", got)
+		}
+	}
+	device.send(map[string]any{"type": "presence", "activity": presenceBackground})
+	recent(watcher.waitPresence(f.uid2, presenceAway, 3*time.Second))
+	waitUntil(t, 3*time.Second, func() bool { return stored() != old })
+
+	// "Do not disturb" does not hide it. While the person is here it is only the status.
+	device.send(map[string]any{"type": "presence", "activity": presenceActive, "dnd": true})
+	if got := watcher.waitPresence(f.uid2, presenceDND, 3*time.Second); got["lastSeenAt"] != nil {
+		t.Fatalf("a person who is here has a last seen: %v", got)
+	}
+	device.send(map[string]any{"type": "presence", "activity": presenceBackground, "dnd": true})
+	waitUntil(t, 3*time.Second, func() bool { return watcher.latestPresence(f.uid2)["lastSeenAt"] != nil })
+	recent(watcher.waitPresence(f.uid2, presenceDND, 3*time.Second))
+
+	// Closing an app that was in the background is not a visit.
+	if e := f.s.db.Exec("UPDATE communication_presence_settings SET last_seen_at=? WHERE company_id=? AND user_id=?", old, f.cid, f.uid2).Error; e != nil {
+		t.Fatal(e)
+	}
+	device.ws.Close(websocket.StatusNormalClosure, "")
+	recent(watcher.waitPresence(f.uid2, presenceOffline, 3*time.Second))
+	if got := stored(); got != old {
+		t.Fatalf("the close of a background app was stored as a visit: %s", got)
 	}
 }
 

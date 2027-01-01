@@ -81,7 +81,8 @@ vi.mock("expo-audio", () => ({ createAudioPlayer: () => ({ play: env.play, pause
 vi.mock("../../../callAudio", () => ({ stopForCall: () => () => undefined }));
 vi.mock("../engine/ringToneSound", () => ({ ringToneFile: async () => "file:///ring.wav" }));
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
-vi.mock("../../home/BrandMark", () => ({ BrandMark: () => null }));
+vi.mock("../../look/splashLook", () => ({ setSplashLook: async () => {} }));
+vi.mock("../../look/CompanyMark", () => ({ CompanyMark: () => null }));
 vi.mock("../../../ui/icons", () => {
   const made: Record<string, unknown> = {};
   return {
@@ -161,7 +162,7 @@ beforeEach(() => {
   env.prejoin = () => ({ ok: true, blocking: "", audioOnly: false, warning: "" });
   env.join.mockReset().mockResolvedValue(connection);
   env.w = {
-    session: { user: { id: "me" } },
+    session: { user: { id: "me" }, companies: [] },
     company: "company",
     policyEpoch: 0,
     foreground: true,

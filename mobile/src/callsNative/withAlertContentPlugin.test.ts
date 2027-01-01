@@ -28,17 +28,17 @@ const PBXPROJ = `// !$*UTF8*$!
 		};
 /* End PBXGroup section */
 /* Begin PBXNativeTarget section */
-		13B07F861A680F5B00A75B9A /* Workplace */ = {
+		13B07F861A680F5B00A75B9A /* Workspace */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "Workplace" */;
+			buildConfigurationList = 13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "Workspace" */;
 			buildPhases = (
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
-			name = Workplace;
-			productName = Workplace;
+			name = Workspace;
+			productName = Workspace;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -49,12 +49,12 @@ const PBXPROJ = `// !$*UTF8*$!
 				TargetAttributes = {
 				};
 			};
-			buildConfigurationList = 13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "Workplace" */;
+			buildConfigurationList = 13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "Workspace" */;
 			mainGroup = 83CBB9F61A601CBA00E9B192;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				13B07F861A680F5B00A75B9A /* Workplace */,
+				13B07F861A680F5B00A75B9A /* Workspace */,
 			);
 		};
 /* End PBXProject section */
@@ -68,7 +68,7 @@ const PBXPROJ = `// !$*UTF8*$!
 		};
 /* End XCBuildConfiguration section */
 /* Begin XCConfigurationList section */
-		13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "Workplace" */ = {
+		13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "Workspace" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				13B07F941A680F5B00A75B9A /* Debug */,
@@ -116,7 +116,7 @@ describe("withAlertContent", () => {
     helpers.addExtensionTarget(project, ids, { version: "1.4.0" });
     helpers.addExtensionTarget(project, ids, { version: "1.4.0" });
     const targets = Object.values(project.pbxNativeTargetSection()).filter((t) => typeof t === "object") as { name: string }[];
-    expect(targets.map((t) => t.name.replaceAll('"', ""))).toEqual(["Workplace", "WorkspaceScreenShare", "AlertContent"]);
+    expect(targets.map((t) => t.name.replaceAll('"', ""))).toEqual(["Workspace", "WorkspaceScreenShare", "AlertContent"]);
     const settings = (Object.values(project.pbxXCBuildConfigurationSection()) as { buildSettings?: Record<string, string> }[])
       .flatMap((c) => (c.buildSettings?.PRODUCT_BUNDLE_IDENTIFIER === '"com.example.app.AlertContent"' ? [c.buildSettings] : []));
     expect(settings.length).toBeGreaterThan(0);

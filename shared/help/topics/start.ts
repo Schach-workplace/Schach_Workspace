@@ -27,6 +27,7 @@ export const startHelp: readonly HelpArticle[] = [
     },
     tips: [
       "On your phone you stay signed in for up to 30 days. Then the app asks for your password again.",
+      "When you delete the app and install it again, you have to sign in again.",
       "You cannot make an account yourself. Your company adds or invites you.",
     ],
     problems: [
@@ -89,7 +90,7 @@ export const startHelp: readonly HelpArticle[] = [
     id: "choose-first-password",
     topic: "start",
     title: "Choose your own password the first time",
-    summary: "Your company gave you a temporary password. After the first sign-in you must choose your own. Then Workplace opens.",
+    summary: "Your company gave you a temporary password. After the first sign-in you must choose your own. Then Workspace opens.",
     words: ["temporary password", "new employee", "first time", "set password"],
     web: {
       where: ["Sign in"],
@@ -112,7 +113,7 @@ export const startHelp: readonly HelpArticle[] = [
     tips: ["At least 8 characters.", "It must be another password than the temporary one."],
     problems: [
       {
-        problem: "The password is saved, but Workplace does not open.",
+        problem: "The password is saved, but Workspace does not open.",
         answer: "Press Continue on the website, or Check again in the app. If that does not help, sign in with the new password.",
       },
     ],
@@ -193,14 +194,14 @@ export const startHelp: readonly HelpArticle[] = [
     id: "sign-in-with-a-code",
     topic: "start",
     title: "Sign in with the code from your phone",
-    summary: "When two-step sign-in is on, Workplace asks for a code after your password. The code is in your authenticator app.",
+    summary: "When two-step sign-in is on, Workspace asks for a code after your password. The code is in your authenticator app.",
     words: ["two-step", "authenticator", "6 digits", "OTP", "recovery code", "lost phone"],
     who: "Only people who turned on two-step sign-in.",
     web: {
       where: ["Sign in"],
       steps: [
         "Sign in with your password.",
-        "Open your authenticator app and read the 6 digits for Workplace.",
+        "Open your authenticator app and read the 6 digits for Workspace.",
         "Write them in **Authenticator code**.",
         "Press **Verify and sign in**.",
         "Without your phone, press **Use a recovery code** and write one of the codes that you saved.",
@@ -210,7 +211,7 @@ export const startHelp: readonly HelpArticle[] = [
       where: ["Sign in"],
       steps: [
         "Sign in with your password.",
-        "Open your authenticator app and read the 6 digits for Workplace.",
+        "Open your authenticator app and read the 6 digits for Workspace.",
         "Write them in **Code**.",
         "Press **Sign in**.",
         "Without your authenticator app, press **Use a recovery code** and write one of the codes that you saved.",
@@ -279,7 +280,7 @@ export const startHelp: readonly HelpArticle[] = [
       ],
     },
     tips: [
-      "A Member sees the own tasks. A manager sees the late work and the hours of the team.",
+      "A Member sees the own tasks, and **My priorities** under the round buttons. A manager sees the late work and the hours of the team.",
       "A Viewer can read, but not change.",
     ],
     problems: [
@@ -388,6 +389,7 @@ export const startHelp: readonly HelpArticle[] = [
     tips: [
       "In the app, a change of the company clears forms that you did not save, and it ends your call. The app asks you first.",
       "Tasks, chats and people are separate in every company. Your role can be different too.",
+      "The app opens in the company that you used last. Schach Engineers and KaroTrip have their own logo and pictures, so you see at once where you are.",
     ],
     problems: [
       { problem: "The company is not in the list.", answer: "You did not accept the invitation yet, or your access has ended. Ask the admin of that company." },

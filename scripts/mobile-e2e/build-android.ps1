@@ -11,10 +11,16 @@
 # The app id is com.schachengineers.workspace.qa, so the real app on the phone stays as it is.
 # The server address in the build is the fault switch on this computer (adb reverse), never the real server.
 # Exit codes: 0 fine, 1 stopped. Windows PowerShell 5.1, ASCII only.
-param([switch]$CopyOnly, [switch]$FromCommit, [switch]$Standalone, [switch]$Release, [switch]$Emulator, [string]$Staging)
+param([switch]$CopyOnly, [switch]$FromCommit, [switch]$Standalone, [switch]$Release, [switch]$Emulator, [string]$Staging, [int]$Live, [switch]$Bundle)
 # -Staging https://address: the app for the phones of the team, for the test server at that address. Own app id
 # (com.schachengineers.workspace.staging), HTTPS only. mobile\src\stagingOrigin.js refuses the real server.
-if ($Staging) { $Release = $true }
+# -Live 5: the app for the live server with the real app id and this version code, which must be higher than the one that
+# people have. The file is NOT ready to share: sign it with the key of the live app first (docs/deploy/PRODUCTION_RELEASE.md).
+# -Live 6 -Bundle: the same as a file for Google Play (.aab), for 64-bit and 32-bit phones. Google makes a small app for
+#               each phone from it. Sign it with sign-play-bundle.ps1, never with the test key.
+if ($Bundle -and -not $Live) { Write-Host 'STOPPED: -Bundle needs -Live <version code>'; exit 1 }
+if ($Staging -and $Live) { Write-Host 'STOPPED: choose -Staging or -Live'; exit 1 }
+if ($Staging -or $Live) { $Release = $true }
 if ($Release) { $Standalone = $true }
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'tools.ps1')
@@ -64,6 +70,19 @@ if ($Staging) {
     $env:TEMP = $own
     $env:TMP = $own
 }
+elseif ($Live) {
+    if (-not $env:GOOGLE_SERVICES_JSON) { Stop-Build 'GOOGLE_SERVICES_JSON is missing, so no phone would get a notification' }
+    $env:EXPO_PUBLIC_STAGING_BUILD = $null
+    $env:EXPO_PUBLIC_STAGING_SERVER_URL = $null
+    $env:EXPO_PUBLIC_QA_BUILD = $null
+    $env:EXPO_PUBLIC_SERVER_URL = 'https://work.schachengineers.com'
+    $env:EAS_BUILD_PROFILE = 'production'
+    $env:WORKPLACE_VERSION_CODE = "$Live"
+    $own = 'D:\SchachMobileQA\live-temp'
+    $null = New-Item -ItemType Directory -Force -Path $own
+    $env:TEMP = $own
+    $env:TMP = $own
+}
 else {
     $env:EXPO_PUBLIC_STAGING_BUILD = $null
     $env:EXPO_PUBLIC_STAGING_SERVER_URL = $null
@@ -87,7 +106,7 @@ try {
     if ($CopyOnly) { Write-Host 'Only copied, as asked.'; exit 0 }
 
     $kind = 'Debug'
-    $processor = $(if ($Emulator) { 'x86_64' } else { 'arm64-v8a' })
+    $processor = $(if ($Emulator) { 'x86_64' } elseif ($Bundle) { 'arm64-v8a,armeabi-v7a' } else { 'arm64-v8a' })
     if ($Release) {
         $kind = 'Release'
         $manifest = "$target\mobile\android\app\src\release"
@@ -96,7 +115,7 @@ try {
             if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
         }
         $null = New-Item -ItemType Directory -Force -Path $manifest
-        if ($Staging) { Remove-Item -LiteralPath "$manifest\AndroidManifest.xml" -Force -ErrorAction SilentlyContinue }
+        if ($Staging -or $Live) { Remove-Item -LiteralPath "$manifest\AndroidManifest.xml" -Force -ErrorAction SilentlyContinue }
         else { Set-Content -LiteralPath "$manifest\AndroidManifest.xml" -Encoding ASCII -Value '<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"><application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic" /></manifest>' }
     }
     elseif ($Standalone) {
@@ -108,10 +127,14 @@ try {
 
     Write-Host '3/3 Build (the first time takes long)'
     Set-Location android
-    & .\gradlew.bat "app:assemble$kind" -x lintVitalRelease --init-script "$PSScriptRoot\qa-build.init.gradle" "-PreactNativeArchitectures=$processor" --max-workers=4 --build-cache --console=plain
+    # People send this file to each other: with packed libraries it is about 25 MB smaller
+    $packed = $(if (($Staging -or $Live) -and -not $Bundle) { 'true' } else { 'false' })
+    $what = $(if ($Bundle) { 'bundle' } else { 'assemble' })
+    & .\gradlew.bat "app:$what$kind" "-Pexpo.useLegacyPackaging=$packed" -x lintVitalRelease --init-script "$PSScriptRoot\qa-build.init.gradle" "-PreactNativeArchitectures=$processor" --max-workers=4 --build-cache --console=plain
     if ($LASTEXITCODE -ne 0) { Stop-Build 'the build failed, see the lines above' }
 }
 finally { Pop-Location }
+if ($Bundle) { Write-Host "Ready: $target\mobile\android\app\build\outputs\bundle\release\app-release.aab"; exit 0 }
 $name = $(if ($Release) { 'release' } else { 'debug' })
 $apk = "$target\mobile\android\app\build\outputs\apk\$name\app-$name.apk"
 Write-Host "Ready: $apk"

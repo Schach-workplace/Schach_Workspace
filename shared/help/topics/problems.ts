@@ -36,7 +36,7 @@ export const problemsHelp: readonly HelpArticle[] = [
         problem: "It says: Wi-Fi has no internet.",
         answer: "Your phone has Wi-Fi, but the Wi-Fi has no internet. Turn on mobile data.",
       },
-      { problem: "It says: We cannot reach Workplace.", answer: "Your internet works, but Workplace does not answer. Wait a few minutes and press Try again." },
+      { problem: "It says: We cannot reach Workspace.", answer: "Your internet works, but Workspace does not answer. Wait a few minutes and press Try again." },
       { problem: "It says that nothing is saved on this phone yet.", answer: "This page was not saved, or it always needs internet. Open it when you are online." },
     ],
     related: ["send-waiting-messages", "save-again-when-it-failed"],
@@ -148,7 +148,7 @@ export const problemsHelp: readonly HelpArticle[] = [
     problems: [
       {
         problem: "Everything is on, but an Android phone rings only while the app is open.",
-        answer: "Allow Workplace to run in the background in your phone settings.",
+        answer: "Allow Workspace to run in the background in your phone settings.",
       },
       { problem: "It says that my company has not switched this on.", answer: "You cannot change that yourself. Ask your company admin." },
       { problem: "It says that with my role calls do not ring.", answer: "You are a Viewer. Calls never ring for this role." },
@@ -235,7 +235,7 @@ export const problemsHelp: readonly HelpArticle[] = [
     id: "open-a-page-without-access",
     topic: "problems",
     title: "Open a page when it says you have no access",
-    summary: "Workplace shows only what your role may see. Something can also be deleted, or it is in another company.",
+    summary: "Workspace shows only what your role may see. Something can also be deleted, or it is in another company.",
     words: ["no access", "denied", "not allowed", "cannot open", "not available", "permission", "role", "missing page"],
     web: {
       where: ["Switch company"],
@@ -277,7 +277,7 @@ export const problemsHelp: readonly HelpArticle[] = [
     id: "save-again-when-it-failed",
     topic: "problems",
     title: "Save again when your changes were not saved",
-    summary: "Your changes are saved only when Workplace says so. If somebody else changed the same task meanwhile, look at the new version first.",
+    summary: "Your changes are saved only when Workspace says so. If somebody else changed the same task meanwhile, look at the new version first.",
     words: ["not saved", "conflict", "somebody else changed", "lost changes", "version", "error"],
     web: {
       where: ["All tasks"],

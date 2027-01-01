@@ -28,11 +28,13 @@ import { Loading } from "../../ui/Loading";
 import { MenuRow } from "../../ui/MenuRow";
 import { Notice } from "../../ui/Notice";
 import { ScreenState } from "../../ui/ScreenState";
+import { TextButton } from "../../ui/TextButton";
 import { icons } from "../../ui/icons";
 import { color, radius, size, space, stroke, text } from "../../ui/theme";
 import type { TopBarAction } from "../../ui/TopBar";
 import { useTextSize } from "../../ui/useMotion";
 import { useReportQuestionCapabilities } from "../../useReportQuestionCapabilities";
+import { ReportSheet } from "../safety/ReportSheet";
 import { NeedsInternet } from "../shell/NeedsInternet";
 import { PageFrame, type PageFrameProps } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
@@ -259,6 +261,8 @@ function Talk({
   const connection = useConnection();
   const offline = connection.strip?.state === "off" && !connection.strip.server;
   const ai = useAskAI({ company, projectId, people, offline });
+  const [reported, setReported] = useState({ question: "", answer: "" }); // stays while its sheet goes down
+  const [reporting, setReporting] = useState(false);
   const { turns, draft, pending } = ai;
   const list = useRef<ScrollViewInstance>(null);
   const field = useRef<TextInputInstance>(null);
@@ -381,7 +385,16 @@ function Talk({
                   <Text style={styles.words}>{turn.question}</Text>
                 </View>
                 {turn.reply ? (
-                  <Reply reply={turn.reply} company={company} onSource={ai.openSource} onOpen={open} />
+                  <Reply
+                    reply={turn.reply}
+                    company={company}
+                    onSource={ai.openSource}
+                    onOpen={open}
+                    onReport={() => {
+                      setReported({ question: turn.question, answer: turn.reply?.answer ?? "" });
+                      setReporting(true);
+                    }}
+                  />
                 ) : pending ? (
                   <Card>
                     <Loading label="Looking for the answer" />
@@ -399,6 +412,14 @@ function Talk({
           )}
         </ScrollView>
       </PageFrame>
+      <ReportSheet
+        open={reporting}
+        company={company}
+        target={{ kind: "ai_answer", text: `Question: ${reported.question}\n\nAnswer: ${reported.answer}` }}
+        title="Report this answer"
+        intro="The founder, the CEO and the administrators of your company see the question, the answer and your report."
+        onClose={() => setReporting(false)}
+      />
       {accessIsSure ? (
         <SourceSheet
           source={ai.source}
@@ -416,10 +437,11 @@ type ReplyProps = {
   company: string;
   onSource: (taskId: string) => void;
   onOpen: (link: DestinationLink) => void;
+  onReport: () => void;
 };
 
 // The words of the AI go only into Text: an address in them is not a link and nothing in them runs.
-function Reply({ reply, company, onSource, onOpen }: ReplyProps) {
+function Reply({ reply, company, onSource, onOpen, onReport }: ReplyProps) {
   const links = (reply.destinations ?? []).flatMap((destination) => destinationLink(destination, company) ?? []);
   return (
     <Card flush>
@@ -452,6 +474,13 @@ function Reply({ reply, company, onSource, onOpen }: ReplyProps) {
           ))}
         </View>
       ) : null}
+      <TextButton
+        label="Report"
+        spokenLabel="Report this answer"
+        onPress={onReport}
+        style={styles.report}
+        testID="ask-ai-report"
+      />
     </Card>
   );
 }
@@ -522,6 +551,7 @@ const styles = StyleSheet.create({
   },
   words: { ...text.body, color: color.ink },
   answer: { padding: space.lg },
+  report: { alignSelf: "flex-start", marginHorizontal: space.lg },
   sources: { ...text.metaStrong, color: color.sub, paddingHorizontal: space.lg, paddingBottom: space.sm },
   links: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, padding: space.lg },
   problem: { padding: space.md, backgroundColor: color.card },

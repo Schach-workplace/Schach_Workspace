@@ -19,10 +19,13 @@ export type RoomWordsInput = {
   elsewhere?: boolean;
 };
 
-/** null: there is nothing to show in this chat. */
+/**
+ * null: there is nothing to show in this chat. The app does not offer to start a huddle (owner, 1 January 2027).
+ * A voice room that an owner made has its card, and so has a huddle that somebody began on the website.
+ */
 export function roomWords({ state, me, nameOf, elsewhere = false }: RoomWordsInput): RoomWords | null {
   const { voiceRoom, session, canJoin } = state;
-  if (!voiceRoom && !session && !canJoin) return null;
+  if (!voiceRoom && !session) return null;
   const title = huddleTitle(state);
   if (voiceRoom?.state === "archived" && !session) return { title, text: "This voice room is archived." };
 

@@ -225,7 +225,9 @@ it("signs a release build in to the configured server without a server field", a
   vi.stubEnv("EXPO_PUBLIC_SERVER_URL", "https://work.schachengineers.com");
   env.endpoint = "https://retained.example.in";
   const { c, press, unmount } = await render();
-  expect(c.querySelector('[aria-label="Schach Engineers"]')).not.toBeNull();
+  // The name of the app, and no company before somebody signs in
+  expect(c.querySelector('[data-testid="app-name"]')?.textContent).toBe("Workspace");
+  expect(c.innerHTML).not.toMatch(/Schach Engineers|KaroTrip/);
   expect(c.textContent).not.toContain("work.schachengineers.com");
   expect(c.textContent).not.toContain("Company server");
   expect(serverField(c)).toBeNull();
@@ -302,7 +304,7 @@ it("gives the sign-in form a named heading and supports the password keyboard ac
     const heading = c.querySelector('[role="heading"]');
     expect(heading?.textContent).toBe("Sign in");
     expect(heading?.getAttribute("aria-label")).toBe(
-      "Sign in to Workplace",
+      "Sign in to Workspace",
     );
     await fill(c, "Email or employee ID", "OPS/12-A");
     await fill(c, "Password", "example-password");

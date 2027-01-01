@@ -1,4 +1,4 @@
-// U-TASK-04: how many of the 14 fields are filled, and the line of each closed group.
+// U-TASK-04: how many of the folded fields are filled, and the line of each closed group.
 import { expect, it, vi } from "vitest";
 import { emptyTaskDraft, type TaskCreateDraft } from "../../taskCreateModel";
 import type { WorkData } from "../shell/workspaceTypes";
@@ -22,13 +22,12 @@ const lines = (draft: TaskCreateDraft) => {
   return [filledLine(words), ...TASK_GROUPS.map((group) => groupLine(group, words))];
 };
 
-it("counts only the status in an empty form, and says what each group is for", () => {
+it("counts nothing in an empty form, and says what each group is for", () => {
   expect(lines(emptyTaskDraft(work))).toEqual([
-    "1 of 14 filled",
-    "Outcome, checklist, tags",
-    "Department, project, parent task",
-    "To do",
-    "Reviewer, approval, collaborators",
+    "0 of 8 filled",
+    "Reviewer, effort, approval",
+    "Depends on, parent task",
+    "Who helps, repeat, tags",
   ]);
 });
 
@@ -49,17 +48,20 @@ it("counts every filled field and shows its value", () => {
     collaborators: ["me", "aditi"],
   };
   expect(lines(full)).toEqual([
-    "13 of 14 filled",
-    "Outcome, 3 checks, Formwork, Quality",
-    "Site operations, Phoenix Tower, Task 1, Task 2, Task 3",
-    "To do, Mon 28 Dec 2026, 2.5 hours",
-    "Aditi Rao, approval needed, 2 people",
+    "7 of 8 filled",
+    "Aditi Rao, 2.5 hours, approval needed",
+    "Task 2, Task 3, Task 1",
+    "2 people, Formwork, Quality",
   ]);
   expect(lines({ ...full, recurrence: "weekly", estimatedHours: "1" }).slice(0, 4)).toEqual([
-    "14 of 14 filled",
-    "Outcome, 3 checks, Formwork, Quality",
-    "Site operations, Phoenix Tower, Task 1, Task 2, Task 3",
-    "To do, Mon 28 Dec 2026, 1 hour, Weekly",
+    "8 of 8 filled",
+    "Aditi Rao, 1 hour, approval needed",
+    "Task 2, Task 3, Task 1",
+    "2 people, Weekly, Formwork, Quality",
+  ]);
+  const words = detailWords(full, work);
+  expect([words.outcome, words.checklist, words.department, words.project, words.status, words.startDate]).toEqual([
+    "The podium is measured.", "3 checks", "Site operations", "Phoenix Tower", "To do", "Mon 28 Dec 2026",
   ]);
 });
 
@@ -70,7 +72,7 @@ it("distinguishes zero from blank, and shows a wrong number", () => {
 
 it("knows the group of an error", () => {
   expect([groupOf("title"), groupOf("checklist"), groupOf("dependencies"), groupOf("effort"), groupOf("reviewer")])
-    .toEqual([undefined, "work", "links", "plan", "people"]);
+    .toEqual([undefined, undefined, "related", "review", "review"]);
 });
 
 it("says what a project changed, without the choices of the person", () => {

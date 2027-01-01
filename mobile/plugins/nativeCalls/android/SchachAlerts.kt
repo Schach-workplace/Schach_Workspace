@@ -105,7 +105,7 @@ object SchachAlerts {
       if (NativeCallStore.validId(data[key])) alert.put(key, data[key])
     }
     alert.put("type", data["alertType"] ?: "")
-    alert.put("general", (data["title"] ?: "").ifEmpty { "Open Workplace for details." }.take(100))
+    alert.put("general", (data["title"] ?: "").ifEmpty { "Open Workspace for details." }.take(100))
     alert.put("showDetails", data["showDetails"] == "1")
     alert.put("quiet", data["silent"] == "1")
     newest[tagOf(alert)] = eventId
@@ -200,7 +200,7 @@ object SchachAlerts {
   private fun plain(context: Context, alert: JSONObject): NotificationCompat.Builder =
     NotificationCompat.Builder(context, channel(context, alert))
       .setSmallIcon(R.drawable.schach_mark)
-      .setContentTitle("Workplace")
+      .setContentTitle("Workspace")
       .setContentText(alert.optString("general"))
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setContentIntent(openIntent(context, alert, "open"))

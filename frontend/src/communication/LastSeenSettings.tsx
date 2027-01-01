@@ -7,7 +7,7 @@ export default function LastSeenSettings() {
       <div className="connect-preference-row">
         <div className="connect-preference-copy">
           <h3>Last seen</h3>
-          <small>While you are offline, people in this company can see when you were last online, to the minute.</small>
+          <small>While you are away, people in this company can see when you were last online, to the minute.</small>
         </div>
         <Badge variant="secondary">Always on</Badge>
       </div>

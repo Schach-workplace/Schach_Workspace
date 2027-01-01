@@ -27,6 +27,11 @@ type User struct {
 	Email                  string `json:"email" gorm:"uniqueIndex"`
 	IsPlatformAdmin        bool   `json:"isPlatformAdmin"`
 	PasswordHash           string `json:"-"`
+	// The terms of use that the person accepted, and an account that its person
+	// deleted (migration 131).
+	TermsVersion    string     `json:"-" gorm:"size:20;not null;default:''"`
+	TermsAcceptedAt *time.Time `json:"-"`
+	DeletedAccount  *time.Time `json:"-" gorm:"column:deleted_at"`
 }
 type Membership struct {
 	Version       int64   `json:"membershipVersion" gorm:"not null;default:1;check:version > 0"`
@@ -239,6 +244,8 @@ type Session struct {
 	User                   User      `json:"user"`
 	Companies              []Company `json:"companies"`
 	PasswordChangeRequired bool      `json:"passwordChangeRequired,omitempty"`
+	TermsVersion           string    `json:"termsVersion"`
+	TermsAccepted          bool      `json:"termsAccepted"`
 }
 
 // Keep assignment options separate from the permission-scoped people and

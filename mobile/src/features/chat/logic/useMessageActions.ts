@@ -242,6 +242,7 @@ export function useMessageReactions(root: string, message: { id: string; revisio
 
   async function change(target: string, body: unknown, optimistic: () => void, done: string) {
     const previous = { reactions, pinned };
+    let fine = true;
     setBusy(true);
     setError("");
     optimistic();
@@ -249,7 +250,8 @@ export function useMessageReactions(root: string, message: { id: string; revisio
       await client.request(target, "POST", body);
       if (alive.current) setAnnouncement(done);
     } catch (e) {
-      if (!alive.current) return;
+      if (!alive.current) return false;
+      fine = false;
       setReactions(previous.reactions);
       setPinned(previous.pinned);
       setError((e as Error).message);
@@ -258,12 +260,14 @@ export function useMessageReactions(root: string, message: { id: string; revisio
     try {
       await load();
     } catch {
+      fine = false;
       if (alive.current) {
         setStale(true);
         setAnnouncement(STALE_INTERACTIONS);
       }
     }
     if (alive.current) setBusy(false);
+    return fine;
   }
 
   return {
@@ -271,7 +275,7 @@ export function useMessageReactions(root: string, message: { id: string; revisio
     reactions,
     pinned,
     busy,
-    /** Adds the reaction, or takes your own back. */
+    /** Adds the reaction, or takes your own back. false: there is a problem to tell. */
     react: ({ emoji, reacted }: ReactionSummary) => {
       const name = reactionName(emoji);
       return change(

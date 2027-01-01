@@ -19,6 +19,8 @@ import { avatar, border, color, space, text } from "../../ui/theme";
 import { Tile } from "../../ui/Tile";
 import { useTextSize } from "../../ui/useMotion";
 import { ConsentSheet } from "../calls/incoming/ConsentSheet";
+import { usePeerPresence } from "../chat/details/usePeerPresence";
+import { presenceWords } from "../chat/logic/presenceWords";
 import { PageFrame } from "../shell/PageFrame";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import { mayEndAccess } from "./access/accessRules";
@@ -39,6 +41,7 @@ export function PersonScreen({ id }: PersonScreenProps) {
   const { ready, person, self, row, hours, tasks, contacts, start, busy, consent, rights } = usePerson(id);
   const [allTasks, setAllTasks] = useState(false);
   const steps = useRowsInSteps(tasks); // after "Show all"
+  const seen = presenceWords(usePeerPresence(company, person?.active && !self ? id : undefined), new Date());
 
   if (!person || !row)
     return (
@@ -91,6 +94,11 @@ export function PersonScreen({ id }: PersonScreenProps) {
         <Avatar person={person} size={avatar.person} decorative />
         <Text style={styles.name}>{self ? `${name} (you)` : name}</Text>
         <Text style={styles.title}>{row.title}</Text>
+        {seen ? (
+          <Text style={styles.title} testID="person-last-seen">
+            {seen}
+          </Text>
+        ) : null}
         {person.active ? null : (
           <View style={styles.status}>
             <StatusWord of="inactive" withIcon />

@@ -10,6 +10,7 @@ import { ArrowDown, ArrowUp, Building2, Check, FolderKanban, Trash2, Users } fro
 import { Avatar, Modal } from '../components/UI';
 import type { WorkspaceData } from '../types';
 import { ConnectCreateActions, ConnectModal, ConnectPeoplePicker, toggleConnectMember } from './ConnectModal';
+import { useEverybody } from './useCompanyPeople';
 import {
   SPACE_KIND_LABELS as KIND_LABELS,
   categoryDeletePath,
@@ -67,7 +68,7 @@ export function CreateSpaceDialog({
   const [error, setError] = useState('');
   const id = useId();
   const alive = useAlive();
-  const people = data.people.filter((p) => p.active && p.id !== data.me.id);
+  const { people } = useEverybody(data.company.id, data.people, data.me.id);
   const draft = { kind, name, icon, memberIds: ids, projectId, departmentId };
   const ready = spaceDraftReady(draft);
   async function create() {
@@ -245,8 +246,9 @@ export function ManageSpaceDialog({
       if (alive.current) setBusy(false);
     }
   }
+  const colleagues = useEverybody(data.company.id, data.people).people;
   const personName = (id: string, fallback?: string) =>
-    data.people.find((p) => p.id === id)?.name ?? fallback ?? 'Former member';
+    [...data.people, ...colleagues].find((p) => p.id === id)?.name ?? fallback ?? 'Former member';
   const move = (index: number, delta: -1 | 1) => {
     const patches = categorySwap(space.id, categories, index, delta);
     if (!patches.length) return;
@@ -403,8 +405,8 @@ export function ManageSpaceDialog({
             Add a member
             <WorkspaceSelect aria-label="Add a member" value={adding} onValueChange={setAdding}>
               <SelectOption value="">Choose an active person</SelectOption>
-              {data.people
-                .filter((p) => p.active && !members.some((m) => m.userId === p.id))
+              {colleagues
+                .filter((p) => !members.some((m) => m.userId === p.id))
                 .map((p) => (
                   <SelectOption key={p.id} value={p.id}>
                     {p.name}

@@ -114,10 +114,12 @@ type presenceHeld struct {
 // Guarded by realtimeGateway.mu.
 type presenceState struct {
 	held map[string]presenceHeld
-	// status is the aggregate last announced to watchers.
+	// status and here are what was last announced to watchers.
 	status string
-	// lastSeen is when a device of the user last disconnected (in memory
-	// only; it is shown only to authorized watchers).
+	here   bool
+	// lastSeen is when the user last used a device: it went idle or to the
+	// background, or an active one disconnected. It is shown only to
+	// authorized watchers.
 	lastSeen time.Time
 }
 
@@ -176,8 +178,22 @@ func connDevice(c *gatewayConn) presenceDevice {
 	return c.device
 }
 
+// inUse reports whether the person is at this device now. An open app in the
+// background or a forgotten browser tab is not in use.
+func (d presenceDevice) inUse() bool { return d.Activity == presenceActive || d.InCall }
+
 // userStatusLocked aggregates a user's live devices at now. Callers hold g.mu.
 func (g *realtimeGateway) userStatusLocked(key userKey, now time.Time) string {
+	return aggregatePresence(g.userDevicesLocked(key, now))
+}
+
+// userHereLocked reports whether the person uses any device. While they do
+// not, watchers get the time of their last use. Callers hold g.mu.
+func (g *realtimeGateway) userHereLocked(key userKey, now time.Time) bool {
+	return slices.ContainsFunc(g.userDevicesLocked(key, now), presenceDevice.inUse)
+}
+
+func (g *realtimeGateway) userDevicesLocked(key userKey, now time.Time) []presenceDevice {
 	devices := []presenceDevice{}
 	for _, c := range g.users[key] {
 		devices = append(devices, connDevice(c))
@@ -189,7 +205,7 @@ func (g *realtimeGateway) userStatusLocked(key userKey, now time.Time) string {
 			}
 		}
 	}
-	return aggregatePresence(devices)
+	return devices
 }
 
 func (g *realtimeGateway) presenceStateLocked(key userKey) *presenceState {
@@ -211,7 +227,7 @@ type presenceQueued struct {
 // every watcher (coalesced). Callers hold g.mu and enqueue the result after
 // unlocking.
 func (g *realtimeGateway) recomputeLocked(key userKey, now time.Time) []presenceQueued {
-	status := g.userStatusLocked(key, now)
+	status, here := g.userStatusLocked(key, now), g.userHereLocked(key, now)
 	state := g.presence[key]
 	if state == nil {
 		if status == presenceOffline {
@@ -219,10 +235,12 @@ func (g *realtimeGateway) recomputeLocked(key userKey, now time.Time) []presence
 		}
 		state = g.presenceStateLocked(key)
 	}
-	if state.status == status {
+	// "Do not disturb" stays the same when the person leaves, but then they
+	// get a last-seen time.
+	if state.status == status && state.here == here {
 		return nil
 	}
-	state.status = status
+	state.status, state.here = status, here
 	return g.notifyWatchersLocked(key, now)
 }
 
@@ -293,7 +311,7 @@ func (g *realtimeGateway) presenceFrameLocked(c *gatewayConn, users []string, no
 			status = presenceUnknown
 		}
 		item := map[string]any{"userId": user, "status": status}
-		if status == presenceOffline && !entry.blocked {
+		if status != presenceUnknown && !entry.blocked && !g.userHereLocked(key, now) {
 			seen := entry.lastSeen
 			if state := g.presence[key]; state != nil && state.lastSeen.After(seen) {
 				seen = state.lastSeen
@@ -340,28 +358,37 @@ func (g *realtimeGateway) presenceConnected(c *gatewayConn) {
 	g.enqueuePresence(out...)
 }
 
-// reportPresence applies a device's own report (rate-limited per socket).
-func (g *realtimeGateway) reportPresence(c *gatewayConn, frame realtimeClientFrame) {
+// reportPresence applies a device's own report (rate-limited per socket). It
+// returns true when the person just stopped using this device.
+func (g *realtimeGateway) reportPresence(c *gatewayConn, frame realtimeClientFrame) bool {
 	now := time.Now()
 	if !c.presenceBucket.allow(now, presenceFrameRate, presenceFrameBurst) {
 		g.stats.presenceThrottled.Add(1)
 		g.throttled(c, now)
-		return
+		return false
 	}
 	if !validActivity(frame.Activity) {
-		return
+		return false
 	}
 	device := presenceDevice{Activity: frame.Activity, DND: frame.DND, InCall: frame.InCall}
 	g.mu.Lock()
 	if g.conns[c.id] != c {
 		g.mu.Unlock()
-		return
+		return false
+	}
+	key := userKey{c.companyID, c.userID}
+	left := connDevice(c).inUse() && !device.inUse()
+	seen := time.Time{}
+	if left {
+		seen = now
+		g.presenceStateLocked(key).lastSeen = now
 	}
 	c.device, c.presenceReported = device, true
-	out := g.recomputeLocked(userKey{c.companyID, c.userID}, now)
-	g.publishDevice(c, device, g.cfg.PresenceDeviceTTL, false, time.Time{})
+	out := g.recomputeLocked(key, now)
+	g.publishDevice(c, device, g.cfg.PresenceDeviceTTL, false, seen)
 	g.mu.Unlock()
 	g.enqueuePresence(out...)
+	return left
 }
 
 // presenceDisconnectedLocked moves a closing socket into its grace window (no
@@ -374,7 +401,9 @@ func (g *realtimeGateway) presenceDisconnectedLocked(c *gatewayConn, now time.Ti
 	key := userKey{c.companyID, c.userID}
 	device := connDevice(c)
 	state := g.presenceStateLocked(key)
-	state.lastSeen = now
+	if device.inUse() {
+		state.lastSeen = now
+	}
 	grace := !c.revoked
 	if grace {
 		state.held[localDeviceID(c)] = presenceHeld{device: device, expires: now.Add(g.cfg.PresenceGrace)}
@@ -560,6 +589,20 @@ func loadPresenceVisibility(tx *gorm.DB, company string, rosters map[string][]st
 			blocked[[2]string{b.UserID, b.BlockedUserID}] = true
 		}
 	}
+	// A person who never had a live connection was last seen at the sign-in.
+	signedIn := map[string]time.Time{}
+	missing := slices.DeleteFunc(people, func(user string) bool { return !active[user] || settings[user].LastSeenAt != nil })
+	for _, chunk := range chunkStrings(missing, authorityChunk) {
+		var sessions []SessionRecord
+		if e := tx.Select("user_id", "created_at").Where("user_id IN ?", chunk).Find(&sessions).Error; e != nil {
+			return out, e
+		}
+		for _, session := range sessions {
+			if session.CreatedAt.After(signedIn[session.UserID]) {
+				signedIn[session.UserID] = session.CreatedAt
+			}
+		}
+	}
 	for watcher, users := range rosters {
 		visible := map[string]rosterEntry{}
 		if active[watcher] {
@@ -571,7 +614,7 @@ func loadPresenceVisibility(tx *gorm.DB, company string, rosters map[string][]st
 					visible[user] = rosterEntry{blocked: true}
 					continue
 				}
-				entry := rosterEntry{}
+				entry := rosterEntry{lastSeen: signedIn[user]}
 				if s, ok := settings[user]; ok && s.LastSeenAt != nil {
 					entry.lastSeen, _ = time.Parse(time.RFC3339Nano, *s.LastSeenAt)
 				}
@@ -775,8 +818,8 @@ func heartbeatRecord(company, user, device string, d presenceDevice, ttl time.Du
 
 // publishDevice tells other replicas about one local device change (connect,
 // report or disconnect) and how long to hold it: the device TTL, the grace
-// window after a close, or 0 after a revocation (drop it now). seen records
-// a disconnect. Nothing is published without a
+// window after a close, or 0 after a revocation (drop it now). seen is set
+// when the person stopped using the device. Nothing is published without a
 // configured broker. Callers hold g.mu (publishing never blocks), which
 // orders device changes with heartbeats.
 func (g *realtimeGateway) publishDevice(c *gatewayConn, d presenceDevice, ttl time.Duration, gone bool, seen time.Time) {
@@ -786,9 +829,9 @@ func (g *realtimeGateway) publishDevice(c *gatewayConn, d presenceDevice, ttl ti
 	fields := []string{"c", c.companyID, "k", "p", "u", c.userID, "d", g.replicaID + ":" + strconv.FormatUint(c.id, 10), "a", d.Activity, "n", boolFlag(d.DND), "i", boolFlag(d.InCall), "x", strconv.FormatInt(ttl.Milliseconds(), 10), "o", g.replicaID}
 	if gone {
 		fields = append(fields, "g", "1")
-		if !seen.IsZero() {
-			fields = append(fields, "l", strconv.FormatInt(seen.UnixMilli(), 10))
-		}
+	}
+	if !seen.IsZero() {
+		fields = append(fields, "l", strconv.FormatInt(seen.UnixMilli(), 10))
 	}
 	g.broker.publishEphemeral(fields...)
 }
@@ -841,11 +884,9 @@ func (g *realtimeGateway) receiveEphemeral(fields map[string]string) {
 		} else {
 			state.held[fields["d"]] = presenceHeld{device: presenceDevice{Activity: fields["a"], DND: fields["n"] == "1", InCall: fields["i"] == "1"}, expires: now.Add(time.Duration(min(ttl, g.cfg.PresenceDeviceTTL.Milliseconds())) * time.Millisecond)}
 		}
-		if fields["g"] == "1" {
-			if at, e := strconv.ParseInt(fields["l"], 10, 64); e == nil && at > 0 {
-				if seen := time.UnixMilli(at); seen.After(state.lastSeen) && !seen.After(now.Add(time.Minute)) {
-					state.lastSeen = seen
-				}
+		if at, e := strconv.ParseInt(fields["l"], 10, 64); e == nil && at > 0 {
+			if seen := time.UnixMilli(at); seen.After(state.lastSeen) && !seen.After(now.Add(time.Minute)) {
+				state.lastSeen = seen
 			}
 		}
 		out := g.recomputeLocked(key, now)
@@ -884,7 +925,7 @@ func (g *realtimeGateway) receiveHeartbeat(origin, body string, now time.Time) {
 	g.enqueuePresence(out...)
 }
 
-// CommunicationPresenceSetting stores the last observed connection time.
+// CommunicationPresenceSetting stores when the person was last seen.
 // ShareLastSeen is a legacy schema field; last-seen visibility is mandatory
 // for authorized watchers, independent of the old preference.
 type CommunicationPresenceSetting struct {

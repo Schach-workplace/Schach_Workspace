@@ -17,7 +17,7 @@ export async function beginNativeCallAudio(companyId: string, callId: string, ki
   const module = nativeCalls();
   if (!module) return false;
   try {
-    const owned = await module.startCall(callId, companyId, kind === "video" ? "video" : "audio", "Workplace call", outgoing);
+    const owned = await module.startCall(callId, companyId, kind === "video" ? "video" : "audio", "Workspace call", outgoing);
     owner = owned ? callId : null;
     if (owned) nativeCallMirror.set({ callId, companyId, state: "active" });
     return owned;

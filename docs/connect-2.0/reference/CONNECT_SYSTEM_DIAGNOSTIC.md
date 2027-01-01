@@ -1603,7 +1603,7 @@ The running Docker demo publishes loopback and the supplied LAN IP on port 8080.
 | ENVIRONMENT, DATABASE_URL, SEED_DEMO, SECURE_COOKIES, ALLOWED_ORIGINS, SESSION_HOURS, TRUSTED_PROXY_CIDRS | Database, origin, cookies, login lifetime and proxy trust. Production requires explicit HTTPS settings and persistent PostgreSQL. [main.go:47–150](backend/cmd/server/main.go#L47) |
 | DISABLE_SCHEDULER | Automation scheduling. Communication workers start separately at main.go:192. |
 | MEDIA_ROOT, CLAMAV_ADDRESS, MFA_ENCRYPTION_KEY | File store, scanner and MFA configuration. [ConfigureCommunication](backend/platform/communication_runtime.go#L13) |
-| COMMUNICATION_MEDIA_LIMIT_BYTES, COMMUNICATION_USER_QUOTA_BYTES, COMMUNICATION_COMPANY_QUOTA_BYTES | Positive byte limits. Server initialization also enforces relative quotas. |
+| COMMUNICATION_MEDIA_LIMIT_BYTES, COMMUNICATION_USER_QUOTA_BYTES | Positive byte limits. Server initialization also enforces relative quotas. |
 | COMMUNICATION_MEDIA_RETENTION_DAYS, COMMUNICATION_UNUSED_UPLOAD_HOURS, COMMUNICATION_MESSAGE_RETENTION_DAYS | Positive cleanup windows. Setting a host variable alone does not ensure a container receives it. |
 | LIVEKIT_INTERNAL_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET | Private provider endpoint and signing pair. Missing configuration gates call creation and grants. |
 | FCM_SERVICE_ACCOUNT_FILE, APNS_AUTH_KEY_FILE, APNS_KEY_ID, APNS_TEAM_ID, APNS_BUNDLE_ID, APNS_SANDBOX | Operator-supplied credentials and APNs environment. No values inspected. [Providers](backend/platform/push_providers.go#L38) |

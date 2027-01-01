@@ -13,6 +13,7 @@ import '../styles/connect-dialogs.css';
 import ChannelDetails from './ChannelDetails';
 import type { NavSnapshot } from '../../../shared/communication/spaces';
 import { historyRuleText } from '../../../shared/communication/membership';
+import { useEverybody } from './useCompanyPeople';
 import RoomMembership from './RoomMembership';
 import RoomRetentionPanel from './RetentionEditor';
 export default function ConversationSettings({
@@ -37,7 +38,8 @@ export default function ConversationSettings({
   const [role, setRole] = useState('member');
   const [error, setError] = useState('');
   const confirm = useConfirmation();
-  const names = conversationParticipantNames(conversation, data.people);
+  const colleagues = useEverybody(data.company.id, data.people).people;
+  const names = conversationParticipantNames(conversation, [...colleagues, ...data.people]);
   const mine = members.find((m) => m.userId === data.me.id);
   const canManage = ['owner', 'moderator'].includes(mine?.role ?? '') && data.me.role !== 'viewer';
   async function change(userId: string, active: boolean, nextRole: string) {
@@ -147,8 +149,8 @@ export default function ConversationSettings({
               Person
               <WorkspaceSelect value={uid} onValueChange={(selectedValue) => setUid(selectedValue)}>
                 <SelectOption value="">Choose an active member</SelectOption>
-                {data.people
-                  .filter((p) => p.active && !members.some((m) => m.userId === p.id))
+                {colleagues
+                  .filter((p) => !members.some((m) => m.userId === p.id))
                   .map((p) => (
                     <SelectOption key={p.id} value={p.id}>
                       {p.name}

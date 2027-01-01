@@ -262,7 +262,7 @@ export const callsHelp: readonly HelpArticle[] = [
       where: ["Chat"],
       open: "/calls",
       steps: [
-        "Open **Chat** and tap the group.",
+        "Open **Chat** and tap the group that has a voice room.",
         "Tap **Start** on the card at the top of the chat, or **Join** when people are in already.",
         "To talk only while you hold a button, tap **More** and turn on **Push to talk**.",
         "Tap the red button **Leave** to go.",
@@ -270,6 +270,7 @@ export const callsHelp: readonly HelpArticle[] = [
     },
     tips: [
       "Nobody's phone rings. People see in the chat that the room is open.",
+      "A huddle is started on the website. While people talk in it, the group shows **Join** in the app too.",
       "On the website you can turn on Push to talk in the huddle and hold the space bar while you speak.",
       "On a stage you join as a listener with your microphone off. Ask to speak, and a moderator can bring you on stage.",
     ],
@@ -341,12 +342,13 @@ export const callsHelp: readonly HelpArticle[] = [
       "The recording is not ready at once. It appears in the list of recordings a little later.",
       "A recording is kept 10 days, unless your company chose another time. You get a notice before it is deleted.",
       "On a stage the recording starts only after everybody who is in it agreed.",
+      "A recording that you start uses your storage of 5 GB.",
     ],
     problems: [
       { problem: "There is no button to record.", answer: "Only the host or a company admin in the call can record. Ask one of them." },
       { problem: "You do not want to be recorded.", answer: "Leave the call when you see the notice." },
     ],
-    related: ["watch-a-recording", "turn-on-live-captions"],
+    related: ["watch-a-recording", "see-my-storage", "turn-on-live-captions"],
   },
   {
     id: "watch-a-recording",

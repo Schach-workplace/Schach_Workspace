@@ -154,6 +154,10 @@ it("says that a file is gone, and opens one that is there", async () => {
   expect(tools.onView).toHaveBeenCalledWith(file, "f1");
   await show({ entries: [{ ...file, unavailableMediaIds: ["f1"] }] });
   expect(host.textContent).toContain("File is no longer available");
+  // The sender deleted it from their storage
+  await show({ entries: [{ ...file, deletedMediaIds: ["f1"] }] });
+  expect(host.textContent).toContain("drawings.pdf");
+  expect(host.textContent).toContain("This file was deleted");
 });
 
 it("shows the name of a document that came with words, and the words too", async () => {
@@ -180,6 +184,16 @@ it("shows the round arrow with the number of new messages", async () => {
   await show({ entries: [message({})], newCount: 1 });
   await press("1 new message. Go to the newest");
   expect(base.onNewest).toHaveBeenCalledTimes(1);
+});
+
+it("offers a recap only for a call whose words were written down", async () => {
+  const call = { id: "call", kind: "audio", state: "ended", answered: true, createdBy: "aditi", createdAt: "2026-12-24T07:00:00Z" } as const;
+  await show({ entries: [call] });
+  expect(host.querySelector('[aria-label^="Recap of the voice call"]')).toBeNull();
+  await show({ entries: [{ ...call, hasTranscript: true }] });
+  const recap = host.querySelector<HTMLElement>('[aria-label^="Recap of the voice call"]')!;
+  await act(async () => recap.click());
+  expect(base.call.onRecap).toHaveBeenCalledTimes(1);
 });
 
 it("never calls back while no call can start, and marks the message of a link", async () => {

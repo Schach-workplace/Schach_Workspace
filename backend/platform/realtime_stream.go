@@ -159,7 +159,10 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 	cancel()
 	<-c.done
 	ws.CloseNow()
-	s.recordLastSeen(c, time.Now())
+	// A device that was idle or in the background recorded its time then.
+	if connDevice(c).inUse() {
+		s.recordLastSeen(c, time.Now())
+	}
 	return nil
 }
 
@@ -185,7 +188,9 @@ func (g *realtimeGateway) readLoop(c *gatewayConn) {
 				return
 			}
 		case "presence":
-			g.reportPresence(c, frame)
+			if g.reportPresence(c, frame) {
+				g.s.recordLastSeen(c, time.Now())
+			}
 		case "presence_subscribe":
 			if !g.subscribePresence(c, frame.Users) {
 				return

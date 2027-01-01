@@ -28,7 +28,7 @@ export function RepeatSheet({ open, recurrence, deadlineMode, dueDate, onChange,
     onClose();
   };
   return (
-    <Sheet open={open} title="Recurrence" onClose={close}>
+    <Sheet open={open} title="Repeat this task" onClose={close}>
       <Text style={styles.intro}>When this task is done, the next one is made.</Text>
       {upcoming.length ? (
         <Text accessibilityLiveRegion="polite" style={styles.intro}>

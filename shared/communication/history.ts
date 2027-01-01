@@ -394,6 +394,12 @@ export class ConversationHistory<M extends HistoryMessage = HistoryMessage> {
             reconcile = true;
           }
         }
+      // A reaction changes no words, so nobody is told about a new source. The
+      // server sends the row along. A message that is not loaded stays away.
+      for (const e of page.events) {
+        const row = e.kind === "reaction_changed" ? resolved?.get(e.messageId) : undefined;
+        if (row && !changes.has(row.id) && this.messages.some((m) => m.id === row.id)) roots.push(row);
+      }
       for (const id of resolved ? [] : changes.keys()) {
         if (removed.has(id)) continue;
         try {

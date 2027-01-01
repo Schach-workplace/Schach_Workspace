@@ -9,6 +9,7 @@ export type SelectionRights = {
   edit: boolean;
   remove: boolean;
   seenBy: boolean;
+  report: boolean;
 };
 
 export type SelectionInput = {
@@ -24,7 +25,7 @@ export type SelectionInput = {
 /** All of these are for one message. With more of them only Forward and Copy are left. */
 export function selectionRights({ chosen, readOnly, receipts, ...chat }: SelectionInput): SelectionRights {
   const message = chosen.length === 1 ? chosen[0] : null;
-  if (!message) return { reply: false, react: false, edit: false, remove: false, seenBy: false };
+  if (!message) return { reply: false, react: false, edit: false, remove: false, seenBy: false, report: false };
   const { me } = chat;
   const rights = messageRights({ ...chat, message });
   // An owner or a moderator removes other people's messages with the same right as the own ones
@@ -36,6 +37,7 @@ export function selectionRights({ chosen, readOnly, receipts, ...chat }: Selecti
     remove: rights.canRemove || (rights.canManage && asOwn.canRemove),
     // The server gives no receipts for a channel or a group of more than 8 people
     seenBy: message.senderId === me && !!receipts?.available && receipts.members.length > 0,
+    report: message.senderId !== me,
   };
 }
 

@@ -4,6 +4,14 @@ Watch it first: open `assets/opening/preview.html` in a browser (play, slow moti
 
 The idea: the building that goes up is the same picture as on Home, so the opening ends exactly where the work begins.
 
+## The look of the company (owner, 1 January 2027)
+Everything below is the look of Schach Engineers. The app takes the look of the company that is open; `mobile/src/features/look/companyLook.ts` decides it, and the design is in `docs/superpowers/specs/2027-01-01-company-look-design.md`.
+
+- **KaroTrip**: its whole name is the mark, always "Karo" and "Trip" together. In the opening the globe rises and a plane flies over it with the times of the building; it ends as the first picture of its Home (Flights, then Hotels and Visas). No safety line.
+- **Nobody signed in**: the mark and the name of the app (`splash-workspace.png`), no company logo, no building, and Sign in shows the name of the app, Workspace, and no company (owner, 1 January 2027).
+- **First picture of the phone**: the mark and the name of the app. Android 12 and newer keeps the mark of the last company. An iPhone cannot, so there the mark of the app changes to the company in 260 ms.
+- Colours of buttons and states are the same in every look. The red of KaroTrip stays inside its logo, because red means late or failed.
+
 ## Two parts
 1. **System splash**: only the orange mark, 88 wide and 130 high, in the middle of charcoal `#222527`. Set it with `expo-splash-screen`; it is what Android and iPhone show while the app starts. Same colour as the first screen, so there is no white flash.
 2. **Animation**: the first React screen draws the same mark in the same place, hides the system splash, then plays. Use Reanimated (or the project's animation library). Only move, fade and scale; do not animate layout.
@@ -44,7 +52,7 @@ Distances are in drawing units: multiply by 1.25 on the opening screen.
 
 **Placing the layers.** Every file in `assets/opening` has the same frame (`viewBox="-180 -10 760 560"`), so all images get the same position and size and fit exactly. On the opening: 950 x 700 at x -353, y 283.5. At the end, on Home: 760 x 560 at x -180, y = bottom of the top bar - 10. Drawing order from back to front: city, ground, crane, floor 4, 3, 2, 1, frame, panels, pins, platform, orange panel, people. Lower floors cover the ones that are still rising; clip the group at the foot of the building (418 units from the top of the frame).
 
-**On other phone sizes** keep the picture 390 wide in the middle, fix the logo to the top and the building to the bottom, and extend ground and charcoal to the edges.
+**On other phone sizes** keep the picture 390 wide in the middle, fix the logo to the top and the building to the bottom, and extend ground and charcoal to the edges. With large text the building stands up to 80 lower (200%), so that the safety line does not stand on the crane.
 
 At the end the mark moves to its place in the top bar of Home (31 x 46 at x 16) while the letters and the line fade in 150 ms, and a white sheet rises from the bottom to the lower edge of the Home picture. Then swap to the real Home. Home must show the Mivan picture first, so the two pictures match.
 

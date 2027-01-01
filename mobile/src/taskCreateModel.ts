@@ -60,7 +60,8 @@ export function projectAssignment(draft: TaskCreateDraft, work: WorkData, projec
     ownerId: assigned,
     departmentId: assignedOwner ? taskOwnerDefaults(assignedOwner, work).departmentId : prior.departmentId,
     reviewerId: reviewer?.id ?? "",
-    requiresApproval: !!project.defaultRequiresApproval,
+    // As on the website: a project does not switch the approval on. The person does (owner, 1 January 2027)
+    requiresApproval: prior.requiresApproval,
     ...manual,
   };
 }
@@ -115,10 +116,9 @@ export function newTaskDraft(work: WorkData): TaskCreateDraft {
   };
 }
 
-/** The new form fills in nothing that the person should decide (G-TASK-D13). newTaskDraft goes with the old form. */
+/** The new form fills in nothing that the person should decide (G-TASK-D13). It starts today, as on the website. */
 export const emptyTaskDraft = (work: WorkData): TaskCreateDraft => ({
   ...newTaskDraft(work),
-  startDate: "",
   wallTime: "",
   estimatedHours: "",
 });
@@ -226,7 +226,8 @@ export function taskCreateProblems(
   if (taskFieldsError({ tags: taskTags(draft.tags) })) wrong("tags", "Use at most 30 short tags.");
   if (draft.dependencies.length > 100) wrong("dependencies", "Choose at most 100 tasks.");
 
-  if (draft.startDate && draft.dueDate && draft.startDate > draft.dueDate)
+  // A deadline that is over is named above. One mistake, one sentence
+  if (draft.startDate && draft.dueDate >= today && draft.startDate > draft.dueDate)
     wrong("startDate", "The task cannot start after its deadline. Choose an earlier day.");
   if (taskFieldsError({ estimatedHours: taskEffort(draft.estimatedHours) }))
     wrong("effort", "Write the hours as a number from 0 to 100,000.");

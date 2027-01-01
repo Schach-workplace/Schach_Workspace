@@ -131,7 +131,7 @@ function Card({ card }: { card: CallCard }) {
   const direct = useDirectChat(card.conversationId);
   const openChat = useOpenChat();
   const again = useCallAgain();
-  const person = direct?.person ?? { id: "", name: "Workplace" };
+  const person = direct?.person ?? { id: "", name: "Workspace" };
   const close = () => showCallCard(null);
   const call = () => void again.start(card.conversationId, card.video);
   const message = direct?.open

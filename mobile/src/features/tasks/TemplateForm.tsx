@@ -14,7 +14,7 @@ import { border, color, space, text } from "../../ui/theme";
 import type { WorkData } from "../shell/workspaceTypes";
 import { ChecklistSheet } from "./ChecklistSheet";
 import { EffortSheet } from "./EffortSheet";
-import { ROWS } from "./NewTaskRows";
+import { APPROVAL, ROWS } from "./NewTaskRows";
 import { OutcomeSheet } from "./OutcomeSheet";
 import { TagsSheet } from "./TagsSheet";
 import { TaskChoiceSheet } from "./TaskChoiceSheet";
@@ -196,7 +196,7 @@ export function TemplateForm({ kind, values, work, errors, open, onToggle, onCha
                 <OnOff
                   inCard
                   icon={icons.security}
-                  label="Independent approval"
+                  label={APPROVAL}
                   detail="The reviewer must approve before this can be completed"
                   value={values.requiresApproval}
                   onChange={(requiresApproval) => onChange({ requiresApproval })}

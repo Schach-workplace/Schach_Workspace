@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   canAddChecklistItem,
   pendingChecklistError,
@@ -22,6 +22,9 @@ import type { WorkData } from "./features/shell/workspaceTypes";
 import type { ProjectDetail } from "./execution";
 
 const today = "2026-12-24";
+// A new task starts today, so the clock must stand on that day
+beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T06:00:00Z") }));
+afterEach(() => void vi.useRealTimers());
 const team = (role = "founder") => {
   const me = { id: "me", name: "Rohan", role, departmentId: "d1", managerId: "boss", active: true };
   return {
@@ -73,7 +76,7 @@ it("sends manual overrides and leaves project metadata out of the request", () =
   } as ProjectDetail["project"];
   const start = newTaskDraft(work);
   const selected = { ...start, ...projectAssignment(start, work, project) };
-  expect(selected).toMatchObject({ ownerId: "me", departmentId: "mine", requiresApproval: true });
+  expect(selected).toMatchObject({ ownerId: "me", departmentId: "mine", requiresApproval: false });
   const manual = { reviewerId: "outside", requiresApproval: true };
   const edited = { ...selected, ...manual, manual, estimatedHours: "2,5", tags: "qa, qa" };
   const cleared = { ...edited, ...projectAssignment(edited, work) };
@@ -113,9 +116,9 @@ it("splits total hours only among current collaborators and distinguishes an unk
   expect(taskCreatePayload(ready({ estimatedHours: "0" }), null).estimateProvided).toBe(true);
 });
 
-it("starts without a start date, a time and an effort", () => {
+it("starts today as on the website, without a deadline, a time and an effort", () => {
   expect(emptyTaskDraft(team())).toMatchObject({
-    startDate: "", dueDate: "", wallTime: "", estimatedHours: "", status: "todo", priority: "medium",
+    startDate: today, dueDate: "", wallTime: "", estimatedHours: "", status: "todo", priority: "medium",
     ownerId: "me", departmentId: "d1", reviewerId: "boss", requiresApproval: false,
   });
 });

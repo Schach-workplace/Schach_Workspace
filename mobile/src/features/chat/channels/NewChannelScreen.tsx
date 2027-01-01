@@ -166,9 +166,7 @@ function NewChannelPage({ spaceId, categoryId }: NewChannelScreenProps) {
           icon={icons.people}
           multiple
           help={chat.publicChannel ? "Others can join by themselves." : undefined}
-          people={(w.work?.people ?? [])
-            .filter(({ id, active }) => active && id !== me)
-            .map(({ id, name, title }) => ({ id, name, detail: title || undefined }))}
+          people={chat.everybody.map(({ id, name, title }) => ({ id, name, detail: title || undefined }))}
           value={people}
           onChange={setPeople}
           error={tried && !chat.publicChannel && !people.length ? "Choose one person or more." : undefined}

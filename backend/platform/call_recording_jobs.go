@@ -685,18 +685,9 @@ func (s *Server) runRecordingIngest(ctx context.Context, job ConnectCallRecordin
 			return nil
 		}
 		now := time.Now().UTC()
-		if e := recordingQuotaHolds(tx, s, r.CompanyID, size); e != nil {
-			var api *apiError
-			if !errors.As(e, &api) {
-				return e
-			}
-			failed = "quota_exceeded"
-			moved, e := s.moveRecording(tx, r, recordingFailed, failed, "worker", now)
-			if e != nil || !moved {
-				return e
-			}
-			return s.recordingOutcome(tx, scope, *r)
-		}
+		// A recording that began is always kept, also when it fills the storage of
+		// the person who started it: a meeting cannot be recorded again. Storage
+		// that is full stops the next start and the next upload.
 		if recordingPublication(*r) == recordingKeepBefore && keptUntil == nil {
 			return errors.New("recording changed while it was stored")
 		}
@@ -761,32 +752,6 @@ func (s *Server) deleteRecordingBytes(ctx context.Context, rec ConnectCallRecord
 	if e := s.opts.MediaStore.Delete(withMediaCompany(ctx, rec.CompanyID), rec.ArtifactKey); e != nil {
 		slog.Warn("recording bytes not deleted; the discard job removes them", "recording", rec.ID)
 	}
-}
-
-// recordingQuotaHolds checks the company media quota with extra bytes:
-// Connect media and stored recordings share it (T047.02).
-func recordingQuotaHolds(tx *gorm.DB, s *Server, companyID string, extra int64) error {
-	used, e := companyMediaBytes(tx, companyID)
-	if e != nil {
-		return e
-	}
-	if used+extra > s.opts.MediaCompanyQuotaBytes {
-		return invalid("Company media quota is full.")
-	}
-	return nil
-}
-
-// companyMediaBytes is the company's stored Connect bytes: media that is not
-// purged and recordings that are stored or being stored.
-func companyMediaBytes(tx *gorm.DB, companyID string) (int64, error) {
-	var media, recordings int64
-	if e := tx.Model(&CommunicationMedia{}).Where("company_id=? AND state<>?", companyID, "purged").Select("COALESCE(sum(size),0)").Scan(&media).Error; e != nil {
-		return 0, e
-	}
-	if e := tx.Model(&ConnectCallRecording{}).Where("company_id=? AND state IN ?", companyID, []string{recordingProcessing, recordingReady}).Select("COALESCE(sum(artifact_size),0)").Scan(&recordings).Error; e != nil {
-		return 0, e
-	}
-	return media + recordings, nil
 }
 
 // applyRecordingEgressStatus maps one provider observation (status poll or

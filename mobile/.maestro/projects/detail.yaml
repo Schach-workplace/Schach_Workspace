@@ -87,7 +87,7 @@ tags: [projects, now, android]
 # A new task has this project already
 - tapOn:
     id: project-new-task
-# The project stands under More details
+# The project stands in its row
 - scrollUntilVisible:
     element: '.*Phoenix Tower.*'
     direction: DOWN

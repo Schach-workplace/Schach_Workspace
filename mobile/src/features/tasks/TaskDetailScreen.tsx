@@ -231,7 +231,7 @@ export function TaskDetailScreen({ task, detail, onReview }: TaskDetailScreenPro
     },
     {
       icon: icons.repeat,
-      label: "Recurrence",
+      label: "Repeat this task",
       value: repeat.find(({ id }) => id === (task.recurrence || "none"))?.label ?? "Does not repeat",
     },
     {
@@ -246,7 +246,7 @@ export function TaskDetailScreen({ task, detail, onReview }: TaskDetailScreenPro
     },
     {
       icon: icons.guestLink,
-      label: "Dependencies",
+      label: "Depends on",
       value: needed ? (needed === 1 ? "Needs 1 other task" : `Needs ${needed} other tasks`) : "None",
       action: {
         label: "Links",

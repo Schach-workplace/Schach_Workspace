@@ -98,11 +98,6 @@ tags: [tasks, now, android]
 - tapOn: 'Neha Kapoor.*'
 - assertVisible: 'Accountable owner, .*Neha Kapoor.*'
 - scrollUntilVisible:
-    element: 'Department, project and links.*'
-    direction: DOWN
-    timeout: 20000
-- tapOn: 'Department, project and links.*'
-- scrollUntilVisible:
     element:
       id: task-row-department
     direction: DOWN

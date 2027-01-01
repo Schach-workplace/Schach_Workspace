@@ -15,6 +15,8 @@ const env = vi.hoisted(() => ({
   },
   request: vi.fn(),
   push: vi.fn(),
+  say: vi.fn(),
+  openPage: vi.fn(async (_page: string) => true),
   answers: {} as Record<string, unknown>,
 }));
 vi.mock("expo-router", () => ({
@@ -28,6 +30,8 @@ vi.mock("../shell/PageFrame", () => ({
     page: string; title: string; subtitle?: string; children?: ReactNode;
   }) => createElement("main", { "data-frame": page }, createElement("header", {}, `${title}|${subtitle}`), children),
 }));
+vi.mock("../../ui/Message", () => ({ useMessage: () => env.say }));
+vi.mock("../safety/legalPages", () => ({ openLegalPage: env.openPage }));
 vi.mock("../more/SignOutSheet", () => ({
   SignOutSheet: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
     open ? createElement("button", { "aria-label": "Stay signed in", onClick: onClose }) : null,
@@ -141,6 +145,20 @@ it.each([
   expect(env.push).toHaveBeenCalledWith({ pathname, params: { company: "c" } });
 });
 
+it("opens the privacy policy and the terms, and the page that deletes the account", async () => {
+  await show();
+  const tap = (id: string) => act(async () => host.querySelector<HTMLElement>(`[data-testid="${id}"]`)!.click());
+  await tap("account-privacy-policy");
+  expect(env.openPage).toHaveBeenLastCalledWith("privacy");
+  expect(env.say).not.toHaveBeenCalled();
+  env.openPage.mockResolvedValueOnce(false);
+  await tap("account-terms");
+  expect(env.openPage).toHaveBeenLastCalledWith("terms");
+  expect(env.say).toHaveBeenCalledWith({ kind: "failed", title: "The page did not open" });
+  await tap("account-delete");
+  expect(env.push).toHaveBeenLastCalledWith({ pathname: "/account/delete", params: { company: "c" } });
+});
+
 it("says that settings did not load, keeps all rows and tries again", async () => {
   env.answers["/auth/mfa"] = new Error("No answer.");
   await show();
@@ -159,7 +177,7 @@ it("asks nothing while the access is not checked, and reads after it", async () 
   expect(host.querySelector("header")?.textContent).toBe("My account|Test Person");
   env.w = { ...env.w, foreground: true };
   await show();
-  expect(env.request).toHaveBeenCalledTimes(2);
+  expect(env.request.mock.calls.map(([path]) => path)).toEqual(["/auth/mfa", "/auth/email", "/companies/c/storage"]);
 });
 
 it("does not show an answer that belongs to the rights of before", async () => {

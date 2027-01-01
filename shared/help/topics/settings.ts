@@ -46,7 +46,7 @@ export const settingsHelp: readonly HelpArticle[] = [
     id: "be-reminded-later",
     topic: "settings",
     title: "Be reminded of something later",
-    summary: "You cannot do it now? Choose a time, and Workplace reminds you then.",
+    summary: "You cannot do it now? Choose a time, and Workspace reminds you then.",
     words: ["snooze", "later", "tomorrow", "remind", "postpone"],
     web: {
       where: ["Inbox", "Snooze"],
@@ -299,7 +299,7 @@ export const settingsHelp: readonly HelpArticle[] = [
       "The camera is used only when you turn it on.",
     ],
     problems: [
-      { problem: "Everything is on, but an Android phone does not ring.", answer: "Allow Workplace to run in the background in your phone settings." },
+      { problem: "Everything is on, but an Android phone does not ring.", answer: "Allow Workspace to run in the background in your phone settings." },
       { problem: "It says that with my role calls do not ring.", answer: "You are a Viewer. Calls never ring for this role." },
     ],
     related: ["fix-a-phone-that-does-not-ring", "choose-my-notifications"],
@@ -309,7 +309,7 @@ export const settingsHelp: readonly HelpArticle[] = [
     topic: "settings",
     title: "Know who sees when you were online",
     summary: "All people in your company see when you are online, and when you were last online. Nobody can switch this off.",
-    words: ["last seen", "online", "privacy", "status", "hide"],
+    words: ["last seen", "online", "privacy", "status", "hide", "when was a colleague online"],
     web: {
       where: ["Connect", "Conversation details"],
       open: "connect",
@@ -329,8 +329,10 @@ export const settingsHelp: readonly HelpArticle[] = [
       ],
     },
     tips: [
-      "Other people see Online while you use Workplace. After that they see the time when you were last online.",
-      "It stands under your name in a chat.",
+      "Other people see Online while you use Workspace. After that they see the time when you were last online.",
+      "It stands under your name in a chat, and in the list of people of a group.",
+      "Do you want to know when a colleague was online? Open your private chat with them and read the line under the name. In the app a long line moves to the left, so that you can read all of it.",
+      "An app that is only open in the background does not count as online.",
     ],
     related: ["choose-my-notifications"],
   },
@@ -412,7 +414,7 @@ export const settingsHelp: readonly HelpArticle[] = [
     id: "turn-on-two-step",
     topic: "settings",
     title: "Protect your account with two-step sign-in",
-    summary: "After your password, Workplace also asks for a code from an authenticator app on your phone. A stolen password is then not enough.",
+    summary: "After your password, Workspace also asks for a code from an authenticator app on your phone. A stolen password is then not enough.",
     words: ["authenticator", "two-factor", "2FA", "MFA", "security", "recovery codes", "turn off"],
     web: {
       where: ["Settings", "My account"],
@@ -493,5 +495,108 @@ export const settingsHelp: readonly HelpArticle[] = [
       },
     ],
     related: ["change-my-password", "sign-out"],
+  },
+  {
+    id: "see-my-storage",
+    topic: "settings",
+    title: "Use your 5 GB storage: see, download and delete files",
+    summary: "Everybody has 5 GB of their own for files, recordings and meeting notes. See what uses the space, save copies and delete what you do not need, and the space is yours again.",
+    words: ["storage", "space", "5 gb", "full", "delete file", "download", "quota", "limit", "mom", "minutes", "free space"],
+    web: {
+      where: ["Settings", "My account", "My storage"],
+      open: "settings",
+      steps: [
+        "Open **Settings** and press **My account**. **My storage** shows how much you use.",
+        "Press a kind, for example **Recordings**, or choose **Largest first** to find big files.",
+        "Press **Download** to save a copy on your computer.",
+        "Press **Delete**, or tick several and press **Delete** above the list. Read the question, then confirm.",
+      ],
+    },
+    app: {
+      where: ["More", "My account", "My storage"],
+      open: "/account/storage",
+      steps: [
+        "Open **More**, then **My account** and **My storage**.",
+        "Tap a kind, for example **Recordings**, or **Largest** to find big files.",
+        "Tap a file, then **Save on this phone** or **Delete for everybody**.",
+        "To delete several, tap **Choose**, tap the files, then **Delete**.",
+      ],
+    },
+    tips: [
+      "These count: files that you send in chats, recordings that you start, and the transcripts and recaps that you make. Files of tasks do not count.",
+      "A file that you forward counts for you, too.",
+      "A deleted file is gone for everybody in the chat. The message stays and says that the file was deleted. You cannot undo this.",
+      "Is it nearly full? Look at the biggest files first. Save a copy of what you need, then delete it here. You get the space back at once.",
+      "You do not have to fill anything. Your files come here by themselves when you send them in a chat.",
+      "Your company deletes recordings after some days, usually 10. That gives the space back too. Save a recording first if you need it longer.",
+      "The app and the website show the same storage. What you delete in one is gone in the other.",
+    ],
+    problems: [
+      { problem: "It says that my storage is full.", answer: "Delete what you do not need. Until then you cannot send files or start a recording." },
+      { problem: "A file cannot be deleted.", answer: "Your company can keep files for a legal reason. Ask an admin." },
+      { problem: "A file has no Save or Download.", answer: "You left that chat. You can only delete the file." },
+    ],
+    related: ["delete-my-account"],
+  },
+  {
+    id: "delete-my-account",
+    topic: "settings",
+    title: "Delete your account",
+    summary: "Your name, email, password and settings are deleted. The work that you did stays in your company.",
+    words: ["delete account", "remove account", "close account", "erase", "my data", "leave"],
+    web: {
+      where: ["Settings", "My account"],
+      open: "settings",
+      steps: [
+        "Open **Settings** and press **My account**.",
+        "Press **Delete my account**.",
+        "Write your **Password** and press **Delete my account** again.",
+      ],
+    },
+    app: {
+      where: ["More", "My account", "Delete my account"],
+      open: "/account/delete",
+      steps: [
+        "Open **More**, then **My account**. Press **Delete my account** at the end of the page.",
+        "Read what is deleted and what stays.",
+        "Write your **Password** and press **Delete my account**.",
+        "Press **Delete** in the question.",
+      ],
+    },
+    tips: [
+      "You cannot undo this. You lose the access to all your companies at once.",
+      "Tasks, expenses, files and messages belong to your company. They stay and show “Former member” in place of your name.",
+      "The leaders of your company get a notice.",
+    ],
+    problems: [
+      { problem: "It says that you are the only founder or the only admin.", answer: "Give this role to another person first. Then try again." },
+      { problem: "I do not know my password.", answer: "Sign out and press Forgot password on the page where you sign in. Then delete the account." },
+    ],
+    related: ["sign-out", "read-the-privacy-policy-and-the-terms"],
+  },
+  {
+    id: "read-the-privacy-policy-and-the-terms",
+    topic: "settings",
+    title: "Read the privacy policy and the terms of use",
+    summary: "See which data Workspace keeps about you, and which rules everybody accepts.",
+    words: ["privacy", "data", "terms", "rules", "policy", "legal", "conditions", "accept"],
+    web: {
+      where: ["Settings", "My account"],
+      open: "settings",
+      steps: ["Open **Settings** and press **My account**.", "Press **Privacy policy** or **Terms of use**."],
+    },
+    app: {
+      where: ["More", "My account"],
+      open: "/account",
+      steps: [
+        "Open **More**, then **My account**.",
+        "Press **Privacy policy** or **Terms of use**. The page opens in the browser of your phone.",
+      ],
+    },
+    tips: ["After the first sign-in the app asks you to accept the terms of use. It asks again when the terms change."],
+    problems: [
+      { problem: "I do not want to accept the terms.", answer: "Then you cannot use the app. Sign out and speak with the admin of your company." },
+    ],
+    related: ["delete-my-account", "see-who-sees-my-last-seen"],
   },
 ];

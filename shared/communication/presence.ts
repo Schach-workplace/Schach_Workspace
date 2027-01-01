@@ -301,7 +301,7 @@ export class ActivityMonitor {
 
 export interface PresenceEntry {
   status: PresenceStatus;
-  /** Last observed time, when the person is offline and visible to the viewer. */
+  /** When the person was last here. Left out while they are here, and when the viewer may not see them. */
   lastSeenAt?: string;
 }
 
@@ -382,7 +382,7 @@ export class PresenceRoster {
         continue;
       }
       const entry: PresenceEntry = { status: status as PresenceStatus };
-      if (typeof item.lastSeenAt === "string" && status === "offline") entry.lastSeenAt = item.lastSeenAt;
+      if (typeof item.lastSeenAt === "string" && status !== "online" && status !== "in_call") entry.lastSeenAt = item.lastSeenAt;
       const old = this.entries.get(user);
       if (old?.status !== entry.status || old?.lastSeenAt !== entry.lastSeenAt) {
         this.entries.set(user, entry);
@@ -439,6 +439,7 @@ export class PresenceRoster {
 
 /** A short label for a status, e.g. for a presence dot's accessible name. */
 export function presenceLabel(entry: PresenceEntry | undefined): string {
+  if (entry?.lastSeenAt) return `Last seen ${formatLastSeen(entry.lastSeenAt)}`;
   switch (entry?.status) {
     case "online":
       return "Online";
@@ -449,7 +450,7 @@ export function presenceLabel(entry: PresenceEntry | undefined): string {
     case "in_call":
       return "In a call";
     case "offline":
-      return entry.lastSeenAt ? `Last seen ${formatLastSeen(entry.lastSeenAt)}` : "Offline";
+      return "Offline";
   }
   return "";
 }

@@ -460,7 +460,7 @@ export const peopleHelp: readonly HelpArticle[] = [
       "Deadlines use the time zone of the company.",
       "Tasks that repeat and reminders run by themselves. A leader can also start them: **Run now** in the app, **Process now** under **Workflow** on the website.",
     ],
-    related: ["set-chat-and-guest-rules", "understand-the-roles"],
+    related: ["set-chat-and-guest-rules", "check-reported-content", "understand-the-roles"],
   },
   {
     id: "set-chat-and-guest-rules",
@@ -571,5 +571,47 @@ export const peopleHelp: readonly HelpArticle[] = [
       { problem: "I do not see the Overview.", answer: "This page is not for members. You find your own work in My tasks in the app and in My work on the website." },
     ],
     related: ["understand-the-roles", "see-the-money-of-a-department"],
+  },
+  {
+    id: "check-reported-content",
+    topic: "people",
+    title: "Check what people reported",
+    summary: "See messages, people and AI answers that somebody reported, and decide what happens.",
+    words: ["report", "reported", "abuse", "harassment", "complaint", "remove a message", "safety", "moderation"],
+    who: "Founder, CEO and company admin",
+    web: {
+      where: ["Settings", "Workflow"],
+      open: "settings",
+      steps: [
+        "Open **Settings** and press **Workflow**.",
+        "Go to **Reported content** and read the report.",
+        "Press **Remove the message** to take it away for everybody, and confirm it.",
+        "Press **Close, it is solved** after you talked to the person.",
+        "Press **Close, nothing is wrong** when the report is not right.",
+      ],
+    },
+    app: {
+      where: ["More", "Company settings", "Reported content"],
+      open: "/company/reported",
+      steps: [
+        "Open **More**, press **Company settings** and then **Reported content**.",
+        "Press a report to read it.",
+        "Press **Remove the message** to take it away for everybody, then **Remove**.",
+        "Press **Close, it is solved** after you talked to the person.",
+        "Press **Close, nothing is wrong** when the report is not right.",
+        "Press **Closed** at the top to see the old reports.",
+      ],
+    },
+    tips: [
+      "Check a report soon, best on the same day.",
+      "The person who reported gets a notice after you decided. The reported person is not told.",
+      "You do not see a report about yourself. The other leaders see it.",
+      "To take away the access of a person, open the page of that person under People.",
+      "A removed message cannot come back.",
+    ],
+    problems: [
+      { problem: "It was not saved.", answer: "Another leader decided before you. The list loads again and shows what is left." },
+    ],
+    related: ["report-a-message-or-a-person", "change-company-details"],
   },
 ];

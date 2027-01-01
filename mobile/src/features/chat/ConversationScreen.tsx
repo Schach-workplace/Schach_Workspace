@@ -1,7 +1,7 @@
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { StyleSheet, View } from "react-native";
+import { Keyboard, StyleSheet, View } from "react-native";
 import { EXTERNAL_CHANNEL_NOTICE, withExternalNames } from "../../../../shared/communication/externalChannels";
 import { conversationDisplayName, conversationParticipantNames } from "../../../../shared/communication/identity";
 import { offlineStore } from "../../../../shared/communication/offline";
@@ -36,7 +36,7 @@ import { asksToJoin, JoinChannel } from "./channels/JoinChannel";
 import { ChatMenuSheet } from "./ChatMenuSheet";
 import { MessageBox, type MessageBoxHandle } from "./composer/MessageBox";
 import { ConversationTopBar } from "./ConversationTopBar";
-import { MessageReactions } from "./emoji/MessageReactions";
+import { MessageReactions, ReactionDrawer } from "./emoji/MessageReactions";
 import { ForwardScreen } from "./forward/ForwardScreen";
 import { whyNoForward } from "./forward/forwardWords";
 import { ScheduleSheet } from "./later/ScheduleSheet";
@@ -211,6 +211,7 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
   const [shown, setShown] = useState<ViewerSlotProps["shown"]>(null);
   const [playing, setPlaying] = useState("");
   const [chosenIds, setChosenIds] = useState<string[]>([]);
+  const [anyEmoji, setAnyEmoji] = useState(""); // the message that gets an emoji from the drawer
   const [more, setMore] = useState(false);
   const [forwarding, setForwarding] = useState<Message[]>([]);
   const editing = useEditMessage({
@@ -357,6 +358,11 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
   function chooseNothing() {
     setChosenIds([]);
     setMore(false);
+    setAnyEmoji("");
+  }
+  function reacted() {
+    chooseNothing();
+    void history.load();
   }
   function forward(list: Message[]) {
     const why = whyNoForward({ messages: list, offered: !!capabilities?.forwarding, forwardable });
@@ -379,6 +385,7 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
     chooseNothing();
     editing.start(message);
   }
+  const reactTo = one && rights?.react && !inThread ? one : null;
   const selectionBar =
     chosen.length && rights ? (
       <SelectionBar
@@ -487,8 +494,8 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
                   />
                 )}
               </View>
-              {one && rights?.react && !inThread ? (
-                <MessageReactions key={one.id} root={guard.root} message={one} />
+              {reactTo && anyEmoji === reactTo.id ? (
+                <ReactionDrawer root={guard.root} message={reactTo} onClose={() => setAnyEmoji("")} onDone={reacted} />
               ) : null}
               {asksToJoin(conversation) ? <JoinChannel conversation={conversation} onJoined={readAgain} /> : <MessageBox<ScheduleTime>
                 ref={box}
@@ -588,6 +595,25 @@ function Conversation({ messageId: target = "", recordId, write = false }: Conve
                   <WaitingMessages scope={draftScope} />
                   <TypingBubble typists={activity.typists} />
                 </>
+              }
+              over={
+                reactTo && anyEmoji !== reactTo.id
+                  ? {
+                      message: reactTo,
+                      children: (
+                        <MessageReactions
+                          key={reactTo.id}
+                          root={guard.root}
+                          message={reactTo}
+                          onMore={() => {
+                            Keyboard.dismiss();
+                            setAnyEmoji(reactTo.id);
+                          }}
+                          onDone={reacted}
+                        />
+                      ),
+                    }
+                  : undefined
               }
               waits={waits || refused}
             />

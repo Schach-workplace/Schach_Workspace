@@ -34,6 +34,7 @@ import { capabilityKey, recallMessageCapabilities } from "../../../../shared/com
 import { configureSavedData, savedData, type SavedCopy, type SavedPage } from "./savedData";
 import { isAnswer } from "./connection";
 import { LastCompany, companyToOpen } from "./lastCompany";
+import { keepLook, lookOf } from "../look/companyLook";
 import type { SignInReason } from "../auth/useSignIn";
 import type { AppMessage } from "./messages";
 import { AWAY_LIMIT_MS } from "../../../../shared/awayTime";
@@ -207,7 +208,7 @@ export function useWorkspaceController() {
         const { me, company: place } = home.data;
         const known: Session = {
           user: { id: last.userId, name: me.name },
-          companies: [{ id: last.companyId, name: place.name ?? "" }],
+          companies: [{ id: last.companyId, name: place.name ?? "", slug: place.slug }],
         };
         now.sessionId = last.userId;
         now.company = last.companyId;
@@ -638,6 +639,12 @@ export function useWorkspaceController() {
   useEffect(() => {
     if (sessionId && company) void lastCompany.remember(sessionId, company);
   }, [sessionId, company]);
+  // The next start opens in the look of this company
+  const openOne = session?.companies.find(({ id }) => id === company);
+  const look = openOne && lookOf(openOne);
+  useEffect(() => {
+    if (look) void keepLook(look);
+  }, [look]);
   useEffect(() => {
     if (!sessionId || !foreground || !company) return;
     // Errors raised by the background poll are cleared by the next successful
@@ -709,7 +716,7 @@ export function useWorkspaceController() {
     if (!confirmed && generation === client.generation) {
       setSignInReason("server_not_told");
       // The old sign-in page shows this text.
-      setError("Signed out on this device. Workplace could not confirm server sign-out.");
+      setError("Signed out on this device. Workspace could not confirm server sign-out.");
     }
   }
   /** Re-reads the account's companies (after accepting an invitation) and
@@ -729,7 +736,7 @@ export function useWorkspaceController() {
       setCall(null);
       setCompany("");
       sessionAuthorized.current = false;
-      throw Error("Workplace still requires a password change. Check your session again or sign out.");
+      throw Error("Workspace still requires a password change. Check your session again or sign out.");
     }
     sessionAuthorized.current = true;
     const next = companyToOpen(value.companies, { open: company, last: wanted });

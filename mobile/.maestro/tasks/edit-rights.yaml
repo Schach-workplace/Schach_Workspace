@@ -22,12 +22,12 @@ tags: [tasks, release, android]
 - takeScreenshot: EditTask-locked
 - scrollUntilVisible:
     element:
-      id: task-group-people
+      id: task-group-review
     direction: DOWN
     centerElement: true
     timeout: 60000
 - tapOn:
-    id: task-group-people
+    id: task-group-review
 - scrollUntilVisible:
     element:
       id: task-locked-approval
@@ -41,12 +41,12 @@ tags: [tasks, release, android]
 # Tags and effort are free
 - scrollUntilVisible:
     element:
-      id: task-group-work
-    direction: UP
+      id: task-group-more
+    direction: DOWN
     centerElement: true
     timeout: 60000
 - tapOn:
-    id: task-group-work
+    id: task-group-more
 - scrollUntilVisible:
     element:
       id: task-row-tags
@@ -62,16 +62,8 @@ tags: [tasks, release, android]
 - tapOn: Done
 - scrollUntilVisible:
     element:
-      id: task-group-plan
-    direction: DOWN
-    centerElement: true
-    timeout: 60000
-- tapOn:
-    id: task-group-plan
-- scrollUntilVisible:
-    element:
       id: task-row-effort
-    direction: DOWN
+    direction: UP
     centerElement: true
     timeout: 60000
 - tapOn:

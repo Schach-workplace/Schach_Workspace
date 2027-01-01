@@ -25,7 +25,7 @@ tags: [tasks, now, android]
     element:
       id: task-filled
     direction: DOWN
-- assertVisible: '1 of 14 filled'
+- assertVisible: '0 of 8 filled'
 - takeScreenshot: NewTask-more-details
 - scrollUntilVisible:
     element:
@@ -35,49 +35,24 @@ tags: [tasks, now, android]
     id: task-title
 - inputText: ${output.title}
 - hideKeyboard
-- scrollUntilVisible:
-    element: 'In a week.*'
-    direction: DOWN
-    centerElement: true
-    timeout: 60000
-- tapOn: 'In a week.*'
-- scrollUntilVisible:
-    element: 'Specific time'
-    direction: DOWN
-    centerElement: true
-    timeout: 60000
-- tapOn: 'Specific time'
-- scrollUntilVisible:
-    element: 'Finish by, .*'
-    direction: DOWN
-    centerElement: true
-    timeout: 60000
-- tapOn: 'Finish by, .*'
-- tapOn: 'Done, 4:00 pm'
-- assertVisible: 'Finish by, 4:00 pm.*'
 
-# The work
+# The open part, from top to bottom as on the website
 - scrollUntilVisible:
     element:
-      id: task-group-work
+      id: task-outcome
     direction: DOWN
     centerElement: true
     timeout: 60000
-- tapOn:
-    id: task-group-work
-- scrollUntilVisible:
-    element:
-      id: task-row-tags
-    direction: DOWN
-    centerElement: true
-    timeout: 60000
-- tapOn:
-    id: task-row-outcome
 - tapOn:
     id: task-outcome
 - inputText: 'The podium is measured'
 - hideKeyboard
-- tapOn: Done
+- scrollUntilVisible:
+    element:
+      id: task-row-checklist
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row-checklist
 - tapOn:
@@ -97,29 +72,9 @@ tags: [tasks, now, android]
 - takeScreenshot: NewTask-checklist
 - tapOn: Done
 - assertVisible: 'Checklist, 3 checks'
-- tapOn:
-    id: task-row-tags
-- tapOn: 'Operations'
-- tapOn:
-    id: task-tag
-- inputText: 'Night work'
-- hideKeyboard
-- takeScreenshot: NewTask-tags
-- tapOn: Done
-- assertVisible: 'Tags, Operations, Night work'
-
-# Department, project and links
 - scrollUntilVisible:
     element:
-      id: task-group-links
-    direction: DOWN
-    centerElement: true
-    timeout: 60000
-- tapOn:
-    id: task-group-links
-- scrollUntilVisible:
-    element:
-      id: task-row-dependencies
+      id: task-row-project
     direction: DOWN
     centerElement: true
     timeout: 60000
@@ -141,43 +96,60 @@ tags: [tasks, now, android]
     direction: DOWN
 - tapOn: 'Engineering.*'
 - tapOn:
-    id: task-row-parent
-- tapOn: 'Find a task'
-- inputText: 'podium'
-- hideKeyboard
-- tapOn: 'Release revised podium drawings.*'
-- tapOn:
-    id: task-row-dependencies
-- assertVisible: '.*cannot be finished until.*'
-- tapOn: 'Find a task'
-- inputText: 'BOQ'
-- hideKeyboard
-- tapOn: 'Issue tower level 8 BOQ.*'
-- takeScreenshot: NewTask-dependencies
-- tapOn: Done
-- assertVisible: 'Dependencies, Issue tower level 8 BOQ'
-
-# Plan and effort
-- scrollUntilVisible:
-    element:
-      id: task-group-plan
-    direction: DOWN
-    centerElement: true
-    timeout: 60000
-- tapOn:
-    id: task-group-plan
-- scrollUntilVisible:
-    element:
-      id: task-row-recurrence
-    direction: DOWN
-    centerElement: true
-    timeout: 60000
-- tapOn:
     id: task-row-status
 - tapOn: 'Backlog.*'
+- scrollUntilVisible:
+    element:
+      id: task-row-startDate
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row-startDate
 - tapOn: '.*, today'
+- scrollUntilVisible:
+    element: 'In a week.*'
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+- tapOn: 'In a week.*'
+- scrollUntilVisible:
+    element: 'At a specific time'
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+- tapOn: 'At a specific time'
+- scrollUntilVisible:
+    element: 'Finish by, .*'
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+- tapOn: 'Finish by, .*'
+- tapOn: 'Done, 4:00 pm'
+- assertVisible: 'Finish by, 4:00 pm.*'
+
+# Review & delivery
+- scrollUntilVisible:
+    element:
+      id: task-group-review
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: task-group-review
+- scrollUntilVisible:
+    element:
+      id: task-row-effort
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: task-row-reviewer
+- tapOn: 'Find a person'
+- inputText: 'Aditi'
+- hideKeyboard
+- tapOn: 'Aditi Rao.*'
+- assertVisible: 'Reviewer, Aditi Rao'
 - tapOn:
     id: task-row-effort
 - scrollUntilVisible:
@@ -192,28 +164,53 @@ tags: [tasks, now, android]
 - tapOn: Done
 - assertVisible: 'Estimated effort, 2.5 hours'
 
-# Review and people
+# Related tasks
 - scrollUntilVisible:
     element:
-      id: task-group-people
+      id: task-group-related
     direction: DOWN
     centerElement: true
     timeout: 60000
 - tapOn:
-    id: task-group-people
+    id: task-group-related
 - scrollUntilVisible:
     element:
-      id: task-row-collaborators
+      id: task-row-parent
     direction: DOWN
     centerElement: true
     timeout: 60000
 - tapOn:
-    id: task-row-reviewer
-- tapOn: 'Find a person'
-- inputText: 'Aditi'
+    id: task-row-dependencies
+- assertVisible: '.*cannot be finished until.*'
+- tapOn: 'Find a task'
+- inputText: 'BOQ'
 - hideKeyboard
-- tapOn: 'Aditi Rao.*'
-- assertVisible: 'Reviewer, Aditi Rao'
+- tapOn: 'Issue tower level 8 BOQ.*'
+- takeScreenshot: NewTask-dependencies
+- tapOn: Done
+- assertVisible: 'Depends on, Issue tower level 8 BOQ'
+- tapOn:
+    id: task-row-parent
+- tapOn: 'Find a task'
+- inputText: 'podium'
+- hideKeyboard
+- tapOn: 'Release revised podium drawings.*'
+
+# Collaborators, repeat and tags
+- scrollUntilVisible:
+    element:
+      id: task-group-more
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+- tapOn:
+    id: task-group-more
+- scrollUntilVisible:
+    element:
+      id: task-row-tags
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row-collaborators
 - tapOn: 'Find a person'
@@ -226,12 +223,22 @@ tags: [tasks, now, android]
 - tapOn: 'Sameer Joshi.*'
 - tapOn: Done
 - assertVisible: 'Collaborators, 2 people'
+- tapOn:
+    id: task-row-tags
+- tapOn: 'Operations'
+- tapOn:
+    id: task-tag
+- inputText: 'Night work'
+- hideKeyboard
+- takeScreenshot: NewTask-tags
+- tapOn: Done
+- assertVisible: 'Tags, Operations, Night work'
 - scrollUntilVisible:
     element:
       id: task-filled
     direction: UP
     timeout: 40000
-- assertVisible: '13 of 14 filled'
+- assertVisible: '6 of 8 filled'
 - takeScreenshot: NewTask-all-filled
 - tapOn:
     id: task-create

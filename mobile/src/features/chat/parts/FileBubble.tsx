@@ -1,17 +1,19 @@
 import { StyleSheet, Text, View } from "react-native";
 import { formatFileSize } from "../../../../../shared/communication/channelFiles";
+import { deletedAttachmentText } from "../../../../../shared/communication/media";
 import { icons, type AppIcon } from "../../../ui/icons";
 import { color, size, space, stroke, text } from "../../../ui/theme";
 import { Bubble, SignLine, type BubbleFrameProps } from "./Bubble";
 
-// uploading: on its way. checking: the server scans it. refused: the check said no. gone: deleted or missing
-export type FileState = "ready" | "uploading" | "checking" | "refused" | "gone";
+// uploading: on its way. checking: the server scans it. refused: the check said no. gone: missing. deleted: by the person who sent it
+export type FileState = "ready" | "uploading" | "checking" | "refused" | "gone" | "deleted";
 
 export const FILE_STATE: Record<Exclude<FileState, "ready">, { icon: AppIcon; words: string }> = {
   uploading: { icon: icons.upload, words: "Uploading" },
   checking: { icon: icons.security, words: "Checking the file" },
   refused: { icon: icons.notAllowed, words: "This file was refused" },
   gone: { icon: icons.missing, words: "File is no longer available" },
+  deleted: { icon: icons.remove, words: deletedAttachmentText },
 };
 
 export type FileBubbleProps = BubbleFrameProps & {

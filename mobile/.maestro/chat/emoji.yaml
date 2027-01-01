@@ -48,12 +48,14 @@ tags: [chat, now, android]
 
 # A reaction, and away again
 - longPressOn: '${".*" + QA_MESSAGE_TEXT + ".*"}'
+- takeScreenshot: ChatReact
 - tapOn: React with folded hands
 - extendedWaitUntil:
-    visible: Take away your folded hands
+    visible: 'Reactions: 🙏 1, also from you'
     timeout: 15000
-- takeScreenshot: ChatReact
+- takeScreenshot: ChatReacted
+- longPressOn: '${".*" + QA_MESSAGE_TEXT + ".*"}'
 - tapOn: Take away your folded hands
 - extendedWaitUntil:
-    visible: React with folded hands
+    notVisible: 'Reactions: .*also from you'
     timeout: 15000

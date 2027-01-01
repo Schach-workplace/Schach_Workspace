@@ -10,6 +10,8 @@ import { MenuRow } from "../../../ui/MenuRow";
 import { useMessage } from "../../../ui/Message";
 import { Sheet } from "../../../ui/Sheet";
 import { color, space, text } from "../../../ui/theme";
+import { ReportButtons, ReportFields } from "../../safety/ReportFields";
+import { useReport } from "../../safety/report";
 import { splitSentence } from "../../shell/messages";
 import type { Message } from "../../shell/workspaceTypes";
 import { useMessageActions } from "../logic/useMessageActions";
@@ -33,11 +35,12 @@ export type MoreActionsSheetProps = {
   children?: ReactNode; // rows of the slots
 };
 
-type Step = "menu" | "seen" | "delete";
+type Step = "menu" | "seen" | "delete" | "report";
 const TITLE: Record<Step, string> = {
   menu: "Message",
   seen: "Who has seen it",
   delete: "Delete this message?",
+  report: "Report this message",
 };
 
 // Everything for one message that has no icon in the bar. The question and the list of people stand in the same
@@ -58,6 +61,7 @@ export function MoreActionsSheet({
       else say({ kind: "failed", ...splitSentence(words) });
     },
   });
+  const report = useReport(company, { kind: "message", conversationId: conversation, messageId: message.id }, () => leave(onDone));
   function leave(to: () => void) {
     setStep("menu");
     setError("");
@@ -89,8 +93,8 @@ export function MoreActionsSheet({
       open={open}
       title={TITLE[step]}
       onClose={close}
-      busy={busy}
-      error={error}
+      busy={busy || report.busy}
+      error={step === "report" ? report.error || undefined : error}
       actions={
         step === "delete" ? (
           <>
@@ -106,6 +110,8 @@ export function MoreActionsSheet({
               testID="chat-delete-confirm"
             />
           </>
+        ) : step === "report" ? (
+          <ReportButtons report={report} onBack={close} />
         ) : undefined
       }
     >
@@ -114,6 +120,8 @@ export function MoreActionsSheet({
           <Text style={styles.words}>Everybody in this chat sees “Message removed” in its place.</Text>
           <Text style={styles.final}>You cannot undo this.</Text>
         </View>
+      ) : step === "report" ? (
+        <ReportFields report={report} intro="The founder, the CEO and the administrators of your company see this message and your report." />
       ) : step === "seen" && receipts ? (
         <SeenByList receipts={receipts} sequence={message.sequence} names={names} />
       ) : (
@@ -136,6 +144,9 @@ export function MoreActionsSheet({
             testID="chat-copy-link"
           />
           {children}
+          {rights.report ? (
+            <MenuRow icon={icons.missing} label="Report" danger onPress={() => setStep("report")} testID="chat-report" />
+          ) : null}
           {rights.remove ? (
             <MenuRow icon={icons.remove} label="Delete" danger onPress={() => setStep("delete")} testID="chat-delete" />
           ) : null}

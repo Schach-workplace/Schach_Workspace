@@ -1,5 +1,5 @@
-// M4-T02.1: the 14 folded fields of a new task: which are filled, the words of each row, and the short line of a
-// closed group.
+// M4-T02.1: the 14 further fields of a new task: which stand open, which are folded, the words of each row, and the
+// short line of a closed group.
 import { taskEffort, taskTags } from "../../../../shared/taskValidation";
 import { taskStatus } from "../../taskPresentation";
 import type { TaskCreateDraft, TaskField } from "../../taskCreateModel";
@@ -13,7 +13,7 @@ export type DetailField =
   | "status" | "startDate" | "effort" | "recurrence"
   | "reviewer" | "approval" | "collaborators";
 
-export type TaskGroupId = "work" | "links" | "plan" | "people";
+export type TaskGroupId = "review" | "related" | "more";
 
 export type TaskGroup = {
   id: TaskGroupId;
@@ -22,25 +22,35 @@ export type TaskGroup = {
   fields: readonly DetailField[];
 };
 
+/**
+ * The rows that always stand open, in the order of the website. Who knows the website or the PWA finds every field at
+ * the same place and under the same name (owner, 1 January 2027).
+ */
+export const OPEN_ROWS = {
+  work: ["outcome", "checklist"],
+  place: ["status", "department", "project"],
+  start: ["startDate"],
+} as const satisfies Record<string, readonly DetailField[]>;
+
+/** The folded rest, also in the order of the website. */
 export const TASK_GROUPS: readonly TaskGroup[] = [
-  { id: "work", title: "The work", hint: "Outcome, checklist, tags", fields: ["outcome", "checklist", "tags"] },
   {
-    id: "links",
-    title: "Department, project and links",
-    hint: "Department, project, parent task",
-    fields: ["department", "project", "parent", "dependencies"],
+    id: "review",
+    title: "Review & delivery",
+    hint: "Reviewer, effort, approval",
+    fields: ["reviewer", "effort", "approval"],
   },
   {
-    id: "plan",
-    title: "Plan and effort",
-    hint: "Status, start date, effort",
-    fields: ["status", "startDate", "effort", "recurrence"],
+    id: "related",
+    title: "Related tasks",
+    hint: "Depends on, parent task",
+    fields: ["dependencies", "parent"],
   },
   {
-    id: "people",
-    title: "Review and people",
-    hint: "Reviewer, approval, collaborators",
-    fields: ["reviewer", "approval", "collaborators"],
+    id: "more",
+    title: "Collaborators, repeat and tags",
+    hint: "Who helps, repeat, tags",
+    fields: ["collaborators", "recurrence", "tags"],
   },
 ];
 
@@ -89,15 +99,14 @@ export function detailWords(draft: DetailValues, work: WorkData): Record<DetailF
   };
 }
 
-/** "1 of 14 filled" */
+/** "1 of 8 filled": the folded fields. The others can be seen. */
 export const filledLine = (words: Record<DetailField, string>) =>
   `${FIELDS.filter((field) => words[field]).length} of ${FIELDS.length} filled`;
 
 /** The line of a group: what is set inside, or what could be set there. */
 export function groupLine(group: TaskGroup, words: Record<DetailField, string>): string {
   const set = group.fields.filter((field) => words[field]);
-  // The outcome can be a long text: the row has it, the line only says that it is there
-  return set.length ? set.map((field) => (field === "outcome" ? "Outcome" : words[field])).join(", ") : group.hint;
+  return set.length ? set.map((field) => words[field]).join(", ") : group.hint;
 }
 
 const FROM_PROJECT = [

@@ -77,6 +77,9 @@ type CommunicationMedia struct {
 	CreatedAt       string `json:"createdAt"`
 	ExpiresAt       string `json:"expiresAt"`
 	DurationMs      int64  `json:"-" gorm:"not null;default:0"`
+	// DeletedBy is the person who deleted the file to free storage. The chat
+	// then says so; a file that went for another reason leaves it empty.
+	DeletedBy string `json:"-" gorm:"size:80;not null;default:''"`
 }
 
 func mediaType(name string, bytes []byte) (string, error) {

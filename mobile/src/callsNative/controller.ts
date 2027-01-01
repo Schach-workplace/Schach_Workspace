@@ -146,7 +146,7 @@ export async function answerFromNative(ctx: AnswerContext, action: NativeCallAct
   try {
     check = await ctx.prejoin(kind);
   } catch (e) {
-    return fail("failed", e instanceof Error ? e.message : "Workplace could not check the microphone.");
+    return fail("failed", e instanceof Error ? e.message : "Workspace could not check the microphone.");
   }
   if (!check.ok) return fail("failed", check.blocking);
   let reservationId = "";

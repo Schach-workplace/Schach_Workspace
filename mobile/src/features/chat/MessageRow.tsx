@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { View } from "react-native";
-import { attachmentUnavailable, chatMediaBody } from "../../../../shared/communication/media";
+import { attachmentDeleted, attachmentUnavailable, chatMediaBody } from "../../../../shared/communication/media";
 import { messageReceipt, type ReceiptsView } from "../../../../shared/communication/receipts";
 import { messageMentionTargets, messagePreview } from "../../../../shared/communication/richText";
 import { forwardSourceText, omittedAttachmentsText } from "../../../../shared/communication/scheduling";
@@ -16,6 +16,7 @@ import { FileBubble } from "./parts/FileBubble";
 import { linkActions, MessageText, type LinkTarget } from "./parts/MessageText";
 import { TaskButton } from "./parts/TaskButton";
 import { documentName } from "./select/messageWords";
+import type { ViewRef } from "./parts/OverMessage";
 import { ReactionSign } from "./parts/ReactionSign";
 import { ThreadLine } from "./threads/ThreadLine";
 import { VoiceNote } from "./VoiceNote";
@@ -35,6 +36,7 @@ export type MessageTools = {
   playing: string; // the voice note that plays
   onPlay: (id: string) => void;
   onOptions: (message: Message) => void; // chooses the message, or lets go of it
+  chosenRow?: Ref<ViewRef>; // the one chosen message, for the signs that float over it
   chosen?: readonly string[]; // while messages are chosen, a tap on a photo or a file chooses too
   onGoTo: (messageId: string) => void;
   onLink: (target: LinkTarget) => void;
@@ -76,7 +78,7 @@ export function MessageRow(props: MessageRowProps) {
   const { message, tools } = props;
   const chosen = !!tools.chosen?.includes(message.id);
   return (
-    <View testID={chosen ? "chat-chosen" : undefined}>
+    <View ref={chosen ? tools.chosenRow : undefined} collapsable={false} testID={chosen ? "chat-chosen" : undefined}>
       <Bubbles {...props} />
       {tools.onThread ? (
         <ThreadLine
@@ -186,7 +188,7 @@ function Bubbles({ message: m, follows, tools: t }: MessageRowProps) {
     );
 
   // One photo keeps its words under it
-  const single = media.length === 1 && m.images?.some(({ id }) => id === media[0]) && !attachmentUnavailable(m, media[0]);
+  const single = media.length === 1 && m.images?.some(({ id }) => id === media[0]) && !attachmentUnavailable(m, media[0]) && !attachmentDeleted(m, media[0]);
   const rows: ReactNode[] = [];
   if (body && !single)
     rows.push(
@@ -204,7 +206,9 @@ function Bubbles({ message: m, follows, tools: t }: MessageRowProps) {
     const image = m.images?.find((file) => file.id === id);
     const recording = m.recordings?.find((file) => file.id === id);
     const document = m.documents?.find((file) => file.id === id);
-    if (attachmentUnavailable(m, id))
+    // The server does not send the name of a deleted file any more. Alone in a message, the words are its name
+    if (attachmentDeleted(m, id)) rows.push(<FileBubble key={id} {...part} fileName={fileName || "File"} file="deleted" />);
+    else if (attachmentUnavailable(m, id))
       rows.push(<FileBubble key={id} {...part} fileName={(image ?? recording ?? document)?.fileName ?? (fileName || "File")} file="gone" />);
     else if (image)
       rows.push(

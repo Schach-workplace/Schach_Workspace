@@ -5,8 +5,8 @@ import { Directory, File, FileMode, Paths } from "expo-file-system";
 import { AppState } from "react-native";
 import { client } from "../../../client";
 
-/** path: the address on the server, behind /api. name: with its ending, "drawing.pdf". */
-export type PhoneFile = { path: string; name: string };
+/** path: the address on the server, behind /api. name: with its ending, "drawing.pdf". text: makes the words of a file that the server does not have as a file. */
+export type PhoneFile = { path: string; name: string; text?: () => Promise<string> };
 
 /** The server does not have the file any more. */
 export class FileGone extends Error {}
@@ -37,13 +37,19 @@ export const mimeOf = (name: string): string | undefined => TYPES[endingOf(name)
 export const safeName = (name: string) =>
   name.replace(/[\\/:*?"<>|\n\r\t]/g, "-").replace(/^\.+/, "").trim().slice(-120) || "file";
 
-async function download({ path }: PhoneFile, target: File) {
+async function download({ path, text }: PhoneFile, target: File) {
   const generation = client.generation;
   try {
-    await File.downloadFileAsync(client.endpoint + "/api" + path, target, {
-      headers: { Authorization: "Bearer " + client.token },
-      idempotent: true,
-    });
+    if (text) {
+      const words = await text();
+      target.create();
+      target.write(words);
+    } else {
+      await File.downloadFileAsync(client.endpoint + "/api" + path, target, {
+        headers: { Authorization: "Bearer " + client.token },
+        idempotent: true,
+      });
+    }
   } catch (error) {
     if (/\b(status:?|HTTP) (404|410)\b/.test((error as Error).message)) throw new FileGone();
     throw error;

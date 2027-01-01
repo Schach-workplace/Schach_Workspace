@@ -5,11 +5,13 @@ import { icons } from "../../ui/icons";
 import { TextButton } from "../../ui/TextButton";
 import { IconButton } from "../../ui/TopBar";
 import { border, color, floatingShadow, radius, size, space, text, tone } from "../../ui/theme";
+import type { Message } from "../shell/workspaceTypes";
 import { clockWords, dayKey, dayWords } from "./logic/chatTime";
 import { MessageRow, type MessageTools } from "./MessageRow";
 import { CallLine } from "./parts/CallLine";
 import { isChatCall, type ChatCall, type ChatEntry } from "./parts/chatEntries";
 import { DayChip } from "./parts/DayChip";
+import { OverMessage, useOverMessage } from "./parts/OverMessage";
 
 export type MessageListProps = {
   listRef: RefObject<FlatList<ChatEntry> | null>;
@@ -33,6 +35,7 @@ export type MessageListProps = {
     onRecap: (call: ChatCall) => void;
   };
   after?: ReactNode; // after the newest message: what waits, who types
+  over?: { message: Message; children: ReactNode }; // floats over this message: the quick reactions
   waits?: boolean; // my first message waits: the chat does not say "No messages yet" above it
 };
 
@@ -55,8 +58,11 @@ export function MessageList({
   scrolling,
   call,
   after,
+  over,
   waits,
 }: MessageListProps) {
+  const float = useOverMessage(over?.message.id ?? "");
+  const shown: MessageTools = over ? { ...tools, chosenRow: float.row } : tools;
   const filled = entries.length > 0;
   const now = new Date();
   const start = (
@@ -92,6 +98,21 @@ export function MessageList({
         onEndReachedThreshold={1} // older messages come one screen before the end
         scrollEventThrottle={16}
         {...scrolling}
+        onLayout={(event) => {
+          scrolling.onLayout?.(event);
+          float.look();
+        }}
+        onContentSizeChange={(width, height) => {
+          scrolling.onContentSizeChange?.(width, height);
+          float.look();
+        }}
+        onScrollBeginDrag={(event) => {
+          scrolling.onScrollBeginDrag?.(event);
+          float.hide();
+        }}
+        onScrollEndDrag={float.look}
+        onMomentumScrollBegin={float.hide}
+        onMomentumScrollEnd={float.look}
         ListHeaderComponent={filled ? <>{after}</> : undefined}
         ListFooterComponent={filled ? start : <>{after}</>}
         ListEmptyComponent={
@@ -125,16 +146,19 @@ export function MessageList({
                   follows={follows}
                   onCall={call.onCall && (() => call.onCall?.(item))}
                   onOpen={() => call.onOpen(item)}
-                  onRecap={() => call.onRecap(item)}
+                  onRecap={item.hasTranscript ? () => call.onRecap(item) : undefined}
                   testID="chat-call"
                 />
               ) : (
-                <MessageRow message={item} follows={follows} tools={tools} />
+                <MessageRow message={item} follows={follows} tools={shown} />
               )}
             </View>
           );
         }}
       />
+      <OverMessage layer={float.layer} place={float.place} own={over?.message.senderId === tools.me}>
+        {over?.children}
+      </OverMessage>
       {newCount > 0 ? (
         <View style={styles.newest}>
           <IconButton

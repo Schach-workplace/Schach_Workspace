@@ -28,11 +28,11 @@ func TestGeneralAlertTexts(t *testing.T) {
 		"notice:comment", "notice:nudge", "notice:review", "notice:finance", "notice:work_request", "notice:guide_review", "Unexpected private text"}
 	for _, kind := range kinds {
 		title := generalAlertTitle(kind, 0)
-		if title == "" || len(title) > 40 || strings.Contains(title, "Workspace") || strings.Contains(title, "private") {
+		if title == "" || len(title) > 40 || strings.Contains(title, "Workplace") || strings.Contains(title, "private") {
 			t.Errorf("%s = %q", kind, title)
 		}
 	}
-	if generalAlertTitle("message_created", 1) != "New message" || generalAlertTitle("message_created", 3) != "3 new messages" || generalAlertBody() != "Open Workplace for details." {
+	if generalAlertTitle("message_created", 1) != "New message" || generalAlertTitle("message_created", 3) != "3 new messages" || generalAlertBody() != "Open Workspace for details." {
 		t.Error("number or name of the app")
 	}
 	for kind, want := range map[string]bool{"message_created": true, "message_mention": true, "meeting_invitation": true, eventCallMissed: false} {

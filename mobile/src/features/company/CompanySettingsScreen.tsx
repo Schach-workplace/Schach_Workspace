@@ -151,6 +151,13 @@ function Settings() {
                   testID="company-chat-rules"
                 />
                 <ListRow
+                  title="Reported content"
+                  second="Messages, people and AI answers that somebody reported"
+                  lead={<IconBox icon={icons.notAllowed} />}
+                  onPress={() => router.push({ pathname: "/company/reported", params })}
+                  testID="company-reported"
+                />
+                <ListRow
                   title="Repeating tasks and reminders"
                   second={actions.busy ? "Checking what is due…" : "They run by themselves. You can also start them."}
                   trail="Run now"

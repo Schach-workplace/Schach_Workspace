@@ -34,7 +34,7 @@ ${body}
 /** Both versions follow the app: App Store Connect wants the same numbers. */
 function extensionInfoPlist() {
   return plist(`  <key>CFBundleDevelopmentRegion</key><string>$(DEVELOPMENT_LANGUAGE)</string>
-  <key>CFBundleDisplayName</key><string>Workplace</string>
+  <key>CFBundleDisplayName</key><string>Workspace</string>
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>

@@ -14,3 +14,6 @@ export function BrandMark({ height }: { height: number }) {
     </Svg>
   );
 }
+
+/** For a drawing that holds the whole logo. */
+BrandMark.shape = SHAPE;

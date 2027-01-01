@@ -53,7 +53,7 @@ export type InboxMoment = HomeMoment & {
 
 export type InboxRoute =
   | AttentionRoute
-  | { pathname: "/team-requests" | "/(tabs)/project-list"; params: { company: string; view?: "from" } }
+  | { pathname: (typeof LIST_OF_KIND)[string]["pathname"]; params: { company: string; view?: "from" } }
   | { pathname: "/meetings"; params: { company: string; view: "recordings"; chat: string; occurrence?: string } }
   | {
       pathname: "/meeting/[id]";
@@ -280,6 +280,9 @@ const WORK_KINDS = {
   blocker: { icon: "blocked", tone: "red" },
   milestone: { icon: "priority", tone: "grey" }, // the flag
   recording_expiring: { icon: "record", tone: "red" },
+  content_report: { icon: "notAllowed", tone: "red" },
+  content_report_answer: { icon: "done", tone: "green" },
+  account_deleted: { icon: "removedPerson", tone: "grey" },
 } as const satisfies Record<string, Look>;
 type WorkKind = keyof typeof WORK_KINDS;
 
@@ -327,9 +330,11 @@ const own = <T>(table: Record<string, T>, key: string): T | undefined => (Object
 const kindOf = ({ kind, title }: WorkUpdate): string => kind || (own(TITLE_KIND, title) ?? "");
 
 /** The server names no record in these, only its words do. So a tap opens the list. */
-const LIST_OF_KIND: Record<string, { pathname: "/team-requests" | "/(tabs)/project-list"; icon: IconName }> = {
+const LIST_OF_KIND: Record<string, { pathname: "/team-requests" | "/(tabs)/project-list" | "/company/reported" | "/people"; icon: IconName }> = {
   work_request: { pathname: "/team-requests", icon: "requests" },
   milestone: { pathname: "/(tabs)/project-list", icon: "projects" },
+  content_report: { pathname: "/company/reported", icon: "info" },
+  account_deleted: { pathname: "/people", icon: "people" },
 };
 
 function updateRoute(one: WorkUpdate, company: string): InboxRoute | undefined {

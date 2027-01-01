@@ -90,7 +90,7 @@ describe("only allowed fields", () => {
       { ...task("1"), tags: ["Site"], checklist: [{ id: "c", text: "Check", done: true }] },
     ]);
     const work = {
-      company: { id: "a", name: "Schach", timezone: "Asia/Kolkata", currency: "INR" },
+      company: { id: "a", name: "Schach", slug: "schach", timezone: "Asia/Kolkata", currency: "INR" },
       me: { id: "u", name: "Rohan", role: "founder", email: "r@test", salaryMinor: 90000 },
       people: [{ id: "p", name: "Dev", email: "d@test", salary: 90000 }],
       budgets: [{ id: "b", amountMinor: 90000 }], expenses: [{ id: "e", amountMinor: 90000 }],

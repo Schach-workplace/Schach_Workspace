@@ -3,10 +3,17 @@ import { act, createElement, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { EMPTY_NAV, type NavSnapshot } from "../../../../../shared/communication/spaces";
+import { clearCompanyPeople } from "../../../../../shared/communication/companyPeople";
 import { useNewChat, type NewChatPlace, type NewChatWorkspace } from "./useNewChat";
 
-const env = vi.hoisted(() => ({ request: vi.fn() }));
-vi.mock("../../../client", () => ({ client: { request: env.request } }));
+const env = vi.hoisted(() => ({ request: vi.fn(), directory: vi.fn() }));
+vi.mock("../../../client", () => ({
+  client: {
+    request: (path: string, ...rest: unknown[]) =>
+      path.includes("/search/people") ? env.directory(path) : env.request(path, ...rest),
+  },
+}));
+vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => w }));
 
 const refresh = vi.fn(async () => {});
 const onOpen = vi.fn();
@@ -49,6 +56,8 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.clearAllMocks();
   env.request.mockResolvedValue({ id: "new" });
+  clearCompanyPeople();
+  env.directory.mockResolvedValue({ people: [] });
   root = createRoot(document.createElement("div"));
 });
 afterEach(async () => {
@@ -99,6 +108,29 @@ it("shows only active other people, and a group needs a name and people", async 
   // Another kind starts again with nobody chosen.
   await act(async () => state.setKind("channel"));
   expect(state.ids).toEqual([]);
+});
+
+it("offers everybody of the company, also people of other departments", async () => {
+  env.directory.mockResolvedValue({
+    people: [
+      { id: "me", name: "Me" }, { id: "alex", name: "Alex Roy" }, { id: "old", name: "Alex Old" },
+      { id: "fin", name: "Asha Finance", title: "Accountant" },
+    ],
+  });
+  await render();
+  expect(state.people.map(({ id, title }) => [id, title])).toEqual([
+    ["alex", undefined], ["fin", "Accountant"], ["sam", undefined],
+  ]);
+  expect(state.readPeopleAgain).toBeUndefined();
+});
+
+it("keeps the known people and can read again when the list of the company fails", async () => {
+  env.directory.mockRejectedValue(new Error("No internet"));
+  await render();
+  expect(state.people.map(({ id }) => id)).toEqual(["alex", "sam"]);
+  env.directory.mockResolvedValue({ people: [{ id: "fin", name: "Asha Finance" }] });
+  await act(async () => state.readPeopleAgain?.());
+  expect(state.people.map(({ id }) => id)).toEqual(["alex", "fin", "sam"]);
 });
 
 it("makes a channel in its space, and another space takes the category away", async () => {

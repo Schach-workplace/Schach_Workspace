@@ -5,6 +5,7 @@ import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { icons } from "../../ui/icons";
 import { border, color, radius, size, space, stroke, text } from "../../ui/theme";
 import { useTextSize } from "../../ui/useMotion";
+import type { CompanyLook } from "../look/companyLook";
 import { HomePress } from "./HomePress";
 import { piecesOf, type MonthNumber } from "./monthNumber";
 import { PICTURE, PictureScene, pictureView, ProductLayer, smallPictureView } from "./ProductPicture";
@@ -20,20 +21,21 @@ export type HomeHeroProps = {
   period: string;
   userId: string;
   visible: boolean;
+  look?: CompanyLook;
   onOpenKpis: () => void;
 };
 
-export function HomeHero({ number, period, userId, visible, onOpenKpis }: HomeHeroProps) {
+export function HomeHero({ number, period, userId, visible, look = "schach", onOpenKpis }: HomeHeroProps) {
   const { width } = useWindowDimensions();
   const { scale } = useTextSize();
-  const { product, changed, paused, canPause, toggle } = usePictures(userId, visible);
+  const { product, changed, paused, canPause, toggle } = usePictures(userId, visible, look);
   const stacked = scale >= STACK_FROM;
-  const view = stacked ? smallPictureView(width) : pictureView(width);
+  const view = stacked ? smallPictureView(width, look) : pictureView(width);
   const wide = Math.max(1, scale);
 
   const picture = (
     <View aria-hidden testID="home-picture" style={[styles.picture, { width, height: view.height }]}>
-      <PictureScene view={view} />
+      <PictureScene view={view} look={look} />
       <Animated.View
         key={product.id}
         entering={changed ? FadeIn.duration(FADE_MS) : undefined}

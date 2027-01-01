@@ -25,14 +25,6 @@ tags: [smoke, tasks]
 - assertVisible: 'Deadline is missing'
 - scrollUntilVisible:
     element:
-      id: task-group-work
-    direction: DOWN
-    centerElement: true
-    timeout: 60000
-- tapOn:
-    id: task-group-work
-- scrollUntilVisible:
-    element:
       id: task-row-checklist
     direction: DOWN
     centerElement: true

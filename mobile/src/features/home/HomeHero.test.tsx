@@ -24,8 +24,8 @@ vi.mock("../shell/lastCompany", () => ({
   },
 }));
 vi.mock("react-native-svg", () => {
-  const part = ({ children, d, fill, height }: { children?: ReactNode; d?: string; fill?: string; height?: number }) =>
-    createElement("i", { "data-svg": "", "data-d": d, "data-fill": fill, "data-height": height }, children);
+  const part = ({ children, d, fill, height, width, r }: { children?: ReactNode; d?: string; fill?: string; height?: number; width?: number; r?: number }) =>
+    createElement("i", { "data-svg": "", "data-d": d, "data-fill": fill, "data-height": height, "data-width": width, "data-r": r }, children);
   return {
     default: part, Circle: part, ClipPath: part, Defs: part, G: part,
     LinearGradient: part, Path: part, Rect: part, Stop: part,
@@ -145,8 +145,11 @@ describe("the pieces", () => {
     scaffolding: '[data-d="M0 0H30M0 13H30"]:first-child',
     cuplock: '[data-d="M0 -.6L7 -4.6H55.4L48.4 -.6z"]',
     screens: '[data-height="150"]',
+    flights: '[data-r="4.4"], [data-d^="M21 16v"]',
+    hotels: '[data-width="19"][data-fill="#FFE2A8"], [data-width="19"][data-fill="#F88918"]', // check-ui-ok: inside the picture
+    visas: '[data-r="12"]',
   };
-  it.each(PRODUCTS.map(({ id }) => id))("%s has every number of pieces, and an orange one is next", async (product) => {
+  it.each([...PRODUCTS.schach, ...PRODUCTS.karotrip].map(({ id }) => id))("%s has every number of pieces, and an orange one is next", async (product) => {
     for (let fixed = 0; fixed <= 18; fixed++) {
       const next = fixed < 18;
       await act(async () =>
@@ -157,16 +160,26 @@ describe("the pieces", () => {
 });
 
 describe("the changing pictures", () => {
-  const name = () => PRODUCTS.find((one) => host.textContent?.includes(one.name))?.id;
+  const name = () => [...PRODUCTS.schach, ...PRODUCTS.karotrip].find((one) => host.textContent?.includes(one.name))?.id;
 
   it("begins with Mivan, shows all five and begins again", async () => {
     await show();
     const seen = [name()];
-    for (let i = 0; i < PRODUCTS.length; i++) {
+    for (let i = 0; i < PRODUCTS.schach.length; i++) {
       await pass(PICTURE_MS);
       seen.push(name());
     }
     expect(seen).toEqual(["mivan", "aluminium", "scaffolding", "cuplock", "screens", "mivan"]);
+  });
+
+  it("shows the three pictures of KaroTrip in its look", async () => {
+    await show({ look: "karotrip" });
+    const seen = [name()];
+    for (let i = 0; i < PRODUCTS.karotrip.length; i++) {
+      await pass(PICTURE_MS);
+      seen.push(name());
+    }
+    expect(seen).toEqual(["flights", "hotels", "visas", "flights"]);
   });
 
   it("stops with the button, and still stands after the next start", async () => {

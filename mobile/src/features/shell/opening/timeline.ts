@@ -1,6 +1,7 @@
 // M2-T08.4: every time, distance and curve of the opening, from the table in
 // references/opening.md; the curves the table leaves out come from the design
 // screens Splash*.html. Only numbers and pure functions, no drawing.
+import type { CompanyLook } from "../../look/companyLook";
 
 export type Bezier = readonly [number, number, number, number];
 export const CURVES = {
@@ -124,6 +125,22 @@ export const FOOT = 418;
 
 export interface Box { x: number; y: number; width: number; height: number }
 
+/** The flight of KaroTrip on the opening: one unit of its picture (390 x 306, as on Home) is so large. */
+export const FLIGHT_SCALE = 1.5;
+
+/** The parts of the flight. The way is flown while the panels of the building are fixed. */
+export const FLIGHT = {
+  hills: { start: 250, length: 420, curve: "A" },
+  globe: { start: 300, length: 620, curve: "A" },
+  places: [
+    { start: 760, length: 300, curve: "A" },
+    { start: 860, length: 300, curve: "A" },
+    { start: 960, length: 300, curve: "A" },
+  ],
+  route: { start: 900, length: 300, curve: "show" },
+  plane: { start: 1100, length: 950, curve: "swing" },
+} as const satisfies Record<string, Move | readonly Move[]>;
+
 export interface OpeningLayout {
   /** The mark of the system splash, in the middle. */
   markFirst: Box;
@@ -147,16 +164,41 @@ export interface OpeningLayout {
 export const DESIGN = { width: 390, height: 844, top: 44 } as const;
 /** Top bar: row 52 and 6 below. */
 const BAR = 58;
+/** With 200% text the safety line is this much taller. The building gives it the room, so that no word stands on the crane. */
+const LINE_GROWS = 80;
 
 /**
  * Places for any phone: the picture stays 390 wide in the middle, the logo
- * hangs from the top, the building stands at the bottom.
+ * hangs from the top, the building stands at the bottom. With larger text it
+ * stands lower, and its foot is below the edge of the phone.
  */
-export function openingLayout({ width, height, top }: { width: number; height: number; top: number }): OpeningLayout {
+export function openingLayout(
+  { width, height, top, fontScale = 1 }: { width: number; height: number; top: number; fontScale?: number },
+  look: CompanyLook = "schach",
+): OpeningLayout {
   const left = (width - DESIGN.width) / 2;
   const down = top - DESIGN.top;
   const bar = top + BAR;
-  const buildingY = height - DESIGN.height + 283.5;
+  const lower = Math.round(Math.min(Math.max(fontScale - 1, 0), 1) * LINE_GROWS);
+  const buildingY = height - DESIGN.height + 283.5 + lower;
+  if (look === "karotrip") {
+    // Its mark is the name over the full width of the logo; the flight stands on the lower edge of the phone.
+    const mark = (w: number) => ({ width: w, height: w / 2.0624 });
+    const [first, inLogo, home] = [mark(150), mark(260), mark(64)];
+    const tall = 306 * FLIGHT_SCALE;
+    return {
+      markFirst: { x: (width - first.width) / 2, y: (height - first.height) / 2, ...first },
+      mark: { x: left + 65, y: 92 + down, ...inLogo },
+      markHome: { x: 16, y: top + (52 - home.height) / 2, ...home },
+      logo: { x: left + 65, y: 92 + down, width: 260 },
+      safetyLine: { x: left + 30, y: 274 + down, width: 330 },
+      building: { x: left - 98, y: height - tall, width: DESIGN.width * FLIGHT_SCALE, height: tall },
+      buildingHome: { x: left, y: bar, width: DESIGN.width, height: 306 },
+      foot: height,
+      sheetFrom: height,
+      sheetTo: bar + 306,
+    };
+  }
   return {
     markFirst: { x: (width - 88) / 2, y: (height - 130) / 2, width: 88, height: 130 },
     mark: { x: left + 60, y: 104 + down, width: 52, height: 78 },

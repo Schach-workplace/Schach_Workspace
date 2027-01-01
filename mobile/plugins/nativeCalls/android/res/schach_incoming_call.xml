@@ -40,7 +40,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginLeft="10dp"
-        android:text="Workplace"
+        android:text="Workspace"
         android:textColor="#FFFFFF"
         android:textSize="17sp" />
     </LinearLayout>

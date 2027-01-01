@@ -77,7 +77,7 @@ const work = (role: string) => ({
 });
 const workspace = (role = "founder", more: object = {}) => ({
   company: "c",
-  session: { user: { id: "u", name: "Asha Verma" } },
+  session: { user: { id: "u", name: "Asha Verma" }, companies: [] as { id: string; name: string }[] },
   foreground: true,
   appActive: true,
   saved: null,
@@ -153,6 +153,10 @@ describe("what each role sees", () => {
     const round = [...host.querySelectorAll('[data-testid^="home-shortcut-"]')].map((one) => one.getAttribute("aria-label"));
     expect(round).toEqual(shortcuts);
     expect(host.textContent?.includes("You can read, but not change.")).toBe(role === "viewer");
+    // Right under the picture, above every list: on a phone they must be seen without scrolling
+    const last = [...host.querySelectorAll('[data-testid^="home-shortcut-"]')].at(-1)!;
+    const list = host.querySelector('[role="heading"]')!;
+    expect(last.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
@@ -225,7 +229,7 @@ describe("whose data it is", () => {
 
   it.each([
     ["another company", { company: "d" }],
-    ["another person", { session: { user: { id: "other", name: "Ravi" } } }],
+    ["another person", { session: { user: { id: "other", name: "Ravi" }, companies: [] } }],
   ])("shows nothing of %s", async (_name, more) => {
     env.w = workspace("founder", more);
     await show();

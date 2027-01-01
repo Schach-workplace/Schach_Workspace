@@ -1,110 +1,121 @@
-// M7-T07.5: the reactions of one chosen message: how many there are, the quick row, and the drawer for any other emoji.
-// A change shows at once and goes back when the server refuses it (useMessageReactions). Keep this part on the
-// page until the answer is there: it tells a failure with the message card.
+// M7-T07.5: reacting to one chosen message. The quick signs float over the message, as in WhatsApp (owner, 1 January
+// 2027). The plus opens the drawer for any other emoji in the place of the keyboard.
+// Keep these parts on the page until the answer is there: they tell a failure with the message card.
 import { useEffect, useEffectEvent, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { COMMUNICATION_REACTIONS } from "../../../../../shared/communication/reactions";
+import { COMMUNICATION_REACTIONS, type ReactionSummary } from "../../../../../shared/communication/reactions";
 import { icons } from "../../../ui/icons";
 import { useMessage } from "../../../ui/Message";
-import { Notice } from "../../../ui/Notice";
-import { border, color, radius, size, space, stroke, text } from "../../../ui/theme";
+import { border, color, floatingShadow, radius, size, space, stroke, text } from "../../../ui/theme";
 import { splitSentence } from "../../shell/messages";
 import { useMessageReactions } from "../logic/useMessageActions";
-import { ReactionSign } from "../parts/ReactionSign";
 import { EmojiDrawer } from "./EmojiDrawer";
 import { emojiName } from "./emojiData";
 
 export type MessageReactionsProps = {
   root: string; // /companies/{company}/conversations/{chat}
-  message: { id: string; revision: number };
-  anyEmoji?: boolean; // false: an older server, only its own seven work and there is no plus
+  message: { id: string; revision: number; reactions?: readonly ReactionSummary[] };
+  onDone: () => void; // the server has it
 };
 
-const QUICK = ["👍", "🙏", "👏", "✅", "❤️", "😂"];
+export const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 const ALLOWED: readonly string[] = COMMUNICATION_REACTIONS.map(({ emoji }) => emoji);
 
-export function MessageReactions({ root, message, anyEmoji = true }: MessageReactionsProps) {
+// Away as soon as one is chosen. A refusal brings it back and says why
+function useReacting({ root, message, onDone }: MessageReactionsProps) {
   const say = useMessage();
-  const { reactions, busy, react, loadError, retryLoad, problem } = useMessageReactions(root, message);
-  const [all, setAll] = useState(false);
-  const Plus = icons.add;
+  const { reactions, react, problem } = useMessageReactions(root, message);
+  const [sent, setSent] = useState(false);
+  const known = reactions ?? message.reactions;
 
   const tell = useEffectEvent((words: string) => say({ kind: "failed", ...splitSentence(words) }));
   useEffect(() => {
     if (problem) tell(problem);
   }, [problem]);
 
-  function toggle(emoji: string) {
-    setAll(false);
-    if (busy) return;
-    void react(reactions?.find((one) => one.emoji === emoji) ?? { emoji, count: 0, reacted: false });
-  }
+  return {
+    sent,
+    isMine: (emoji: string) => !!known?.find((one) => one.emoji === emoji)?.reacted,
+    toggle(emoji: string) {
+      if (sent) return;
+      setSent(true);
+      void react(known?.find((one) => one.emoji === emoji) ?? { emoji, count: 0, reacted: false }).then(
+        (taken) => (taken ? onDone() : setSent(false)),
+      );
+    },
+  };
+}
 
-  if (all) return <EmojiDrawer mode="react" onEmoji={toggle} onClose={() => setAll(false)} />;
+export function MessageReactions({
+  anyEmoji = true,
+  onMore,
+  ...props
+}: MessageReactionsProps & {
+  anyEmoji?: boolean; // false: an older server, only its own seven work and there is no plus
+  onMore: () => void;
+}) {
+  const { sent, isMine, toggle } = useReacting(props);
+  const Plus = icons.add;
+  if (sent) return null;
   return (
-    <View testID="message-reactions" style={styles.box}>
-      {loadError ? (
-        <Notice kind="red" text={loadError} action={{ label: "Try again", onPress: retryLoad }} />
-      ) : reactions?.some(({ count }) => count > 0) ? (
-        <View style={styles.now}>
-          <ReactionSign reactions={reactions.map(({ emoji, count, reacted }) => ({ emoji, count, mine: reacted }))} />
-        </View>
-      ) : null}
-      <View accessibilityLabel="React" style={styles.row}>
-        {(anyEmoji ? QUICK : ALLOWED).map((emoji) => {
-          const mine = !!reactions?.find((one) => one.emoji === emoji)?.reacted;
-          return (
-            <Pressable
-              key={emoji}
-              onPress={() => toggle(emoji)}
-              accessibilityRole="button"
-              accessibilityLabel={mine ? `Take away your ${emojiName(emoji)}` : `React with ${emojiName(emoji)}`}
-              aria-selected={mine}
-              style={({ pressed }) => [styles.key, mine && styles.mine, pressed && styles.pressed]}
-            >
-              <Text style={text.emojiReaction}>{emoji}</Text>
-            </Pressable>
-          );
-        })}
-        {anyEmoji ? (
+    <View testID="message-reactions" accessibilityLabel="React" style={styles.bubble}>
+      {(anyEmoji ? QUICK : ALLOWED).map((emoji) => {
+        const mine = isMine(emoji);
+        return (
           <Pressable
-            onPress={() => setAll(true)}
+            key={emoji}
+            onPress={() => toggle(emoji)}
             accessibilityRole="button"
-            accessibilityLabel="More emoji"
-            testID="reaction-more"
-            style={({ pressed }) => [styles.key, pressed && styles.pressed]}
+            accessibilityLabel={mine ? `Take away your ${emojiName(emoji)}` : `React with ${emojiName(emoji)}`}
+            aria-selected={mine}
+            style={({ pressed }) => [styles.key, mine && styles.mine, pressed && styles.pressed]}
           >
-            <Plus size={size.icon} color={color.ink} strokeWidth={stroke.icon} />
+            <Text style={text.emojiReaction}>{emoji}</Text>
           </Pressable>
-        ) : null}
-      </View>
+        );
+      })}
+      {anyEmoji ? (
+        <Pressable
+          onPress={onMore}
+          accessibilityRole="button"
+          accessibilityLabel="More emoji"
+          testID="reaction-more"
+          style={({ pressed }) => [styles.key, styles.more, pressed && styles.pressed]}
+        >
+          <Plus size={size.icon} color={color.ink} strokeWidth={stroke.icon} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
 
-const KEY_WIDTH = 44; // 48 in the design; seven of them must fit on 360
+/** Any other emoji. */
+export function ReactionDrawer({ onClose, ...props }: MessageReactionsProps & { onClose: () => void }) {
+  const { sent, toggle } = useReacting(props);
+  return sent ? null : <EmojiDrawer mode="react" onEmoji={toggle} onClose={onClose} />;
+}
 
 const styles = StyleSheet.create({
-  box: {
-    paddingVertical: space.snug,
-    paddingHorizontal: space.md,
-    gap: space.sm,
-    borderTopWidth: border.line,
-    borderTopColor: color.line,
-    backgroundColor: color.card,
-  },
-  now: { paddingTop: space.md, alignItems: "flex-start" },
-  row: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: space.snug },
-  key: {
-    minWidth: KEY_WIDTH,
-    minHeight: size.floating,
-    borderWidth: border.control,
-    borderColor: color.soft,
+  bubble: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    padding: space.xs,
+    borderWidth: border.line,
+    borderColor: color.line,
     borderRadius: radius.pill,
-    backgroundColor: color.soft,
+    backgroundColor: color.card,
+    ...floatingShadow,
+  },
+  key: {
+    minWidth: size.touch,
+    minHeight: size.touch,
+    borderWidth: border.control,
+    borderColor: color.card,
+    borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
   },
-  mine: { borderColor: color.ink },
+  mine: { borderColor: color.ink, backgroundColor: color.soft },
+  more: { backgroundColor: color.soft },
   pressed: { backgroundColor: color.track },
 });

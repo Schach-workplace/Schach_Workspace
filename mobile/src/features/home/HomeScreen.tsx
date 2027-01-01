@@ -15,7 +15,8 @@ import { isOffline, PageFrame } from "../shell/PageFrame";
 import { useConnection } from "../shell/useConnection";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { ListTask } from "../tasks/taskGroups";
-import { BrandMark } from "./BrandMark";
+import { CompanyMark } from "../look/CompanyMark";
+import { useCompanyLook } from "../look/useCompanyLook";
 import { HomeHero } from "./HomeHero";
 import {
   greeting,
@@ -54,6 +55,7 @@ export function HomeScreen() {
   const w = useWorkspace();
   const focused = useIsFocused();
   const { large } = useTextSize();
+  const look = useCompanyLook();
   const [refreshing, setRefreshing] = useState(false);
   const visible = focused && w.appActive;
   const now = useClock(visible);
@@ -101,16 +103,17 @@ export function HomeScreen() {
           period={monthPeriod(now, zone)}
           userId={me.id}
           visible={visible}
+          look={look}
           // Who may not see KPIs (useKpis.ts) has the goals
           onOpenKpis={() => router.push({ pathname: overviewAvailable(me.role) ? "/kpis" : "/goals", params })}
         />
         {me.role === "viewer" ? <Text style={styles.readOnly}>You can read, but not change.</Text> : null}
-        {me.role==="member" && source.live && w.work && <RolePriorities work={w.work} now={now} openTask={openTask}/>}
         <HomeShortcuts
           shortcuts={homeShortcuts(me.role)}
           claims={source.claims}
           onOpen={(id) => router.push({ pathname: SHORTCUT_PAGE[id], params })}
         />
+        {me.role==="member" && source.live && w.work && <RolePriorities work={w.work} now={now} openTask={openTask}/>}
         {shows("needs") ? (
           <NeedsYouNow list={needs} onOpen={(route) => (route ? router.push(route) : openInbox())} />
         ) : null}
@@ -158,8 +161,8 @@ export function HomeScreen() {
   return (
     <PageFrame
       page="/home"
-      title={greeting(source?.me.name ?? w.session?.user.name ?? "", source?.zone ?? HOME_ZONE, now, large)}
-      before={<BrandMark height={MARK_HEIGHT} />}
+      title={greeting(source?.me.name ?? w.session?.user.name ?? "", source?.zone ?? HOME_ZONE, now, large || look === "karotrip")} // the wide logo leaves less room
+      before={<CompanyMark look={look} height={MARK_HEIGHT} />}
       saved="home"
       offlineTitle="Home needs internet"
       onRefresh={() => void refresh()}

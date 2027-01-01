@@ -41,12 +41,12 @@ tags: [tasks, now, android]
 - tapOn: 'High'
 - scrollUntilVisible:
     element:
-      id: task-group-people
+      id: task-group-review
     direction: DOWN
     centerElement: true
     timeout: 60000
 - tapOn:
-    id: task-group-people
+    id: task-group-review
 - scrollUntilVisible:
     element:
       id: task-row-reviewer
@@ -62,12 +62,12 @@ tags: [tasks, now, android]
 - assertVisible: 'Reviewer, Aditi Rao'
 - scrollUntilVisible:
     element:
-      id: task-group-work
-    direction: UP
+      id: task-group-more
+    direction: DOWN
     centerElement: true
     timeout: 60000
 - tapOn:
-    id: task-group-work
+    id: task-group-more
 - scrollUntilVisible:
     element:
       id: task-row-tags
@@ -83,6 +83,12 @@ tags: [tasks, now, android]
 - tapOn: Done
 
 # The checklist: rename one, remove one, add a saved list
+- scrollUntilVisible:
+    element:
+      id: task-row-checklist
+    direction: UP
+    centerElement: true
+    timeout: 60000
 - tapOn:
     id: task-row-checklist
 - tapOn: '${"Rename " + QA_CHECK_ONE}'
@@ -101,7 +107,7 @@ tags: [tasks, now, android]
 # The deadline needs a reason
 - scrollUntilVisible:
     element: 'In a week.*'
-    direction: UP
+    direction: DOWN
     centerElement: true
     timeout: 60000
 - tapOn: 'In a week.*'
@@ -139,14 +145,6 @@ tags: [tasks, now, android]
     visible:
       id: edit-task
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      id: task-group-plan
-    direction: DOWN
-    centerElement: true
-    timeout: 60000
-- tapOn:
-    id: task-group-plan
 - scrollUntilVisible:
     element:
       id: task-row-progress

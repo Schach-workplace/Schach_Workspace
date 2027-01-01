@@ -10,14 +10,15 @@ import { splitSentence } from "../shell/messages";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import { allowAlerts, rememberAsked, shouldAskForAlerts } from "./allowAlerts";
 
-// The opening (3.2 seconds) must be over before a sheet covers the page
-const WAIT_MS = 3500;
+// The person sees Home first, and then the question
+const WAIT_MS = 1500;
 
-export function AskAlertsSheet() {
+/** openingOver: a slow start makes the opening longer, so only the opening itself knows when the page is free. */
+export function AskAlertsSheet({ openingOver }: { openingOver: boolean }) {
   const w = useWorkspace();
   const say = useMessage();
   const userId = w.session?.user.id ?? "";
-  const calm = w.onScreen && !!w.company && !!w.device && !w.call;
+  const calm = openingOver && w.onScreen && !!w.company && !!w.device && !w.call;
   const [askFor, setAskFor] = useState(""); // the person who gets the question
   const [busy, setBusy] = useState(false);
 
@@ -38,10 +39,11 @@ export function AskAlertsSheet() {
     };
   }, [calm, userId]);
 
-  const close = () => {
+  const close = (note: "later" | "asked") => {
     setAskFor("");
-    void rememberAsked(userId);
+    void rememberAsked(userId, note);
   };
+  const later = () => close("later");
   const allow = async () => {
     setBusy(true);
     try {
@@ -59,7 +61,7 @@ export function AskAlertsSheet() {
       });
     } finally {
       setBusy(false);
-      close();
+      close("asked");
     }
   };
 
@@ -67,11 +69,11 @@ export function AskAlertsSheet() {
     <Sheet
       open={!!askFor && askFor === userId && !w.call}
       title="Hear calls and messages"
-      onClose={close}
+      onClose={later}
       busy={busy}
       actions={
         <>
-          <Button label="Not now" onPress={close} testID="ask-alerts-later" />
+          <Button label="Not now" onPress={later} testID="ask-alerts-later" />
           <Button kind="primary" label="Allow" onPress={() => void allow()} busy={busy} testID="ask-alerts-allow" />
         </>
       }

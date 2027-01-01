@@ -13,7 +13,7 @@ appId: ${QA_APP_ID}
     env:
       QA_CLEAR_STATE: "true"
 - extendedWaitUntil:
-    visible: Sign in to Workplace
+    visible: Sign in to Workspace
     timeout: 90000
 # The app must show the test server before a password is typed. This part stands below the first view.
 # A release build shows no server. run.ps1 sets QA_RELEASE only for the build of build-android.ps1 -Release, and that
@@ -37,5 +37,5 @@ appId: ${QA_APP_ID}
       - assertVisible:
           text: "${'(Staging · )?https?://' + QA_SERVER_HOST.split('.').join('[.]') + '/?( · Use fictional accounts only[.])?'}"
       - scrollUntilVisible:
-          element: Sign in to Workplace
+          element: Sign in to Workspace
           direction: UP

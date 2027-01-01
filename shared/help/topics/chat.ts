@@ -14,7 +14,7 @@ export const chatHelp: readonly HelpArticle[] = [
       steps: [
         "Open **Connect** in the menu on the left.",
         "Press the plus sign **New conversation** above the list of chats.",
-        "Leave **Direct message** chosen and press the name of the person. The chat opens.",
+        "You see everybody in your company. Press the name of the person. The chat opens.",
         "Write your message below and press Enter.",
       ],
     },
@@ -23,12 +23,12 @@ export const chatHelp: readonly HelpArticle[] = [
       open: "/(tabs)/chats",
       steps: [
         "Open **Chat** and press **New chat**.",
-        "Leave **One person** chosen. Use **Find a person** when the list is long.",
+        "You see everybody in your company. Use **Find a person** when the list is long.",
         "Press the name. The chat opens.",
         "Write your message and press **Send**.",
       ],
     },
-    tips: ["Only you two can read a private chat. You cannot add a third person. Make a group for that."],
+    tips: ["You can write to everybody in your company, also to people of other teams and departments.", "Only you two can read a private chat. You cannot add a third person. Make a group for that."],
     problems: [
       {
         problem: "The app says: You cannot write to this person.",
@@ -51,7 +51,7 @@ export const chatHelp: readonly HelpArticle[] = [
       open: "connect",
       steps: [
         "Open **Connect** and press the plus sign **New conversation**.",
-        "Choose **Private group** or **Channel**.",
+        "Press **New group** or **New channel**.",
         "Write the **Conversation name**.",
         "For a channel, choose the **Channel type**: **Standard channel**, **Private channel** or **Announcement channel**.",
         "Choose the people in **Members**.",
@@ -62,7 +62,7 @@ export const chatHelp: readonly HelpArticle[] = [
       where: ["Chat", "New chat"],
       open: "/(tabs)/chats",
       steps: [
-        "For a group: open **Chat**, press **New chat** and choose **Group**.",
+        "For a group: open **Chat**, press **New chat** and then **New group**.",
         "Write the **Group name**, press the names of the people, then press **Create**.",
         "For a channel: open **Chat**, press **More for chats**, then **Spaces and channels**, then **New channel**.",
         "Write the **Name** and choose the **Kind**: **Standard**, **Private** or **Announcement**.",
@@ -73,6 +73,7 @@ export const chatHelp: readonly HelpArticle[] = [
       "Standard channel: everybody in the company can find it and join.",
       "Private channel: only invited people see it.",
       "Announcement channel: everybody can read it, only the owner and the moderators write.",
+      "You can choose everybody in your company, also people of other teams and departments.",
       "You are the owner of what you make. You can add people later.",
     ],
     problems: [
@@ -220,7 +221,7 @@ export const chatHelp: readonly HelpArticle[] = [
       ],
     },
     tips: [
-      "One file can have up to 25 MB.",
+      "One file can have up to 25 MB. All your files together can have 5 GB, see **My storage** in My account.",
       "The app sends up to 10 files together. The website sends one file at a time.",
       "You can send photos, videos, sounds, PDF, text and CSV files.",
       "To keep a photo, open it. Then press Save in the app, or Download original on the website.",
@@ -230,7 +231,7 @@ export const chatHelp: readonly HelpArticle[] = [
       { problem: "The upload stops when the internet is weak.", answer: "Leave the chat open. The upload goes on when the internet is back." },
       { problem: "The app says that the file cannot be checked right now.", answer: "Every file is checked for harmful content first. Try again in a few minutes." },
     ],
-    related: ["send-a-voice-note", "open-files-and-boards-of-a-chat"],
+    related: ["see-my-storage", "send-a-voice-note", "open-files-and-boards-of-a-chat"],
   },
   {
     id: "send-a-voice-note",
@@ -318,8 +319,8 @@ export const chatHelp: readonly HelpArticle[] = [
       open: "/(tabs)/chats",
       steps: [
         "Open the chat and hold your finger on the message.",
-        "Press one of the signs. Press the plus **More emoji** to choose any other emoji.",
-        "Press the same sign again to take it away.",
+        "Press one of the signs that float over the message. Press the plus **More emoji** to choose any other emoji.",
+        "To take your sign away, hold the message again and press the same sign.",
       ],
     },
     tips: ["Your own sign has a dark or orange edge.", "In the app you can also press the signs under a message to open its options."],
@@ -329,7 +330,7 @@ export const chatHelp: readonly HelpArticle[] = [
     id: "forward-a-message",
     topic: "chat",
     title: "Forward, copy or share a message",
-    summary: "Send the text of a message to another chat, copy its words, or copy a link to it.",
+    summary: "Send a message to another chat, copy its words, or copy a link to it.",
     words: ["forward", "copy", "link", "share", "send to another chat"],
     web: {
       where: ["Connect"],
@@ -353,7 +354,7 @@ export const chatHelp: readonly HelpArticle[] = [
       ],
     },
     tips: [
-      "Only the text goes along. Photos and files are not forwarded.",
+      "In the app the photos and files go along too. They are your own copies and use your storage. The website forwards only the text.",
       "A link opens only for people who can read the chat.",
       "People who cannot read the first chat see only that the message comes from a private chat.",
     ],
@@ -372,7 +373,7 @@ export const chatHelp: readonly HelpArticle[] = [
     title: "Change or delete a message",
     summary: "Correct a message that you sent, or take it away for everybody.",
     words: ["edit", "remove", "correct", "undo", "mistake", "wrong"],
-    who: "You can change only your own messages. In the app the owner and the moderators can also delete messages of others.",
+    who: "You can change only your own messages. In the app the owner and the moderators can also delete messages of others. The founder, the CEO and the company admin can remove a message that somebody reported.",
     web: {
       where: ["Connect"],
       open: "connect",
@@ -394,6 +395,7 @@ export const chatHelp: readonly HelpArticle[] = [
     tips: [
       "Others see that a message was edited.",
       "After you delete it, everybody sees “Message removed” in its place. You cannot undo this.",
+      "The photos and files of the message go too. They do not use your storage any more.",
     ],
     problems: [
       { problem: "There is no Edit.", answer: "A forwarded message and the invitation to a meeting cannot be changed. You can delete a forwarded message and write a new one." },
@@ -857,7 +859,7 @@ export const chatHelp: readonly HelpArticle[] = [
       open: "/(tabs)/chats",
       steps: [
         "Open the private chat with the person and press the name at the top.",
-        "Press the last row, **Block** with the name of the person, and confirm with **Block**.",
+        "Press **Block** with the name of the person, and confirm with **Block**.",
         "To take the block away, press **Unblock** with the name in the same place.",
       ],
     },
@@ -866,7 +868,7 @@ export const chatHelp: readonly HelpArticle[] = [
       "The person gets no notice about the block.",
       "In groups and channels you still see each other.",
     ],
-    related: ["start-a-private-chat", "mute-a-chat"],
+    related: ["report-a-message-or-a-person", "start-a-private-chat", "mute-a-chat"],
   },
   {
     id: "see-how-long-a-chat-is-kept",
@@ -940,5 +942,34 @@ export const chatHelp: readonly HelpArticle[] = [
       { problem: "An old message is not in the list on the website.", answer: "Close the window, load older messages in the chat first, and start again." },
     ],
     related: ["forward-a-message", "see-how-long-a-chat-is-kept"],
+  },
+  {
+    id: "report-a-message-or-a-person",
+    topic: "chat",
+    title: "Report a message or a person",
+    summary: "Tell the leaders of your company when a message or a person insults, threatens or cheats.",
+    words: ["report", "abuse", "harassment", "insult", "hate", "threat", "spam", "fraud", "complain", "bad message"],
+    app: {
+      where: ["Chat"],
+      open: "/(tabs)/chats",
+      steps: [
+        "For a message: open the chat, hold your finger on the message, press **More actions**, then **Report**.",
+        "For a person: open the private chat, press the name at the top, then **Report** with the name of the person. In a group press the name of the person first.",
+        "Choose the reason.",
+        "Write in **What happened?** what the leaders must know. You can leave it empty, but not with **Something else**.",
+        "Press **Send report**.",
+      ],
+    },
+    tips: [
+      "The founder, the CEO and the company admin see your report with your name. The person that you report is not told.",
+      "You get a notice when somebody checked your report.",
+      "You can block the person too. Then you get no private messages and calls from this person.",
+      "Is somebody in danger? Call the police first.",
+    ],
+    problems: [
+      { problem: "There is no Report in the menu of a message.", answer: "You can report only messages of other people." },
+      { problem: "It says that nobody can check the report.", answer: "You report the only leader of the company. Write to the address on the page Privacy policy. You open it under My account." },
+    ],
+    related: ["block-a-person", "check-reported-content"],
   },
 ];

@@ -16,9 +16,9 @@ tags: [chat, now, android]
 - tapOn:
     id: chat-new-button
 - extendedWaitUntil:
-    visible: Group
+    visible: New group
     timeout: 15000
-- tapOn: Group
+- tapOn: New group
 - extendedWaitUntil:
     visible:
       id: group-create

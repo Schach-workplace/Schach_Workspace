@@ -49,5 +49,17 @@
   "sign-out-a-lost-device": {
     "web": ["frontend/src/views/InboxSettings.tsx", "frontend/src/components/DeviceSessions.tsx"],
     "app": ["mobile/src/features/account/AccountScreen.tsx", "mobile/src/features/account/security/DevicesScreen.tsx"]
+  },
+  "see-my-storage": {
+    "web": ["frontend/src/views/InboxSettings.tsx", "frontend/src/components/MyStorage.tsx", "shared/communication/storage.ts"],
+    "app": ["mobile/src/features/account/AccountScreen.tsx", "mobile/src/features/account/storage/MyStorageScreen.tsx", "shared/communication/storage.ts"]
+  },
+  "delete-my-account": {
+    "web": ["frontend/src/views/InboxSettings.tsx", "frontend/src/components/DeleteAccount.tsx"],
+    "app": ["mobile/src/features/account/AccountScreen.tsx", "mobile/src/features/account/DeleteAccountScreen.tsx"]
+  },
+  "read-the-privacy-policy-and-the-terms": {
+    "web": ["frontend/src/views/InboxSettings.tsx", "frontend/src/components/DeleteAccount.tsx"],
+    "app": ["mobile/src/features/account/AccountScreen.tsx"]
   }
 }

@@ -66,7 +66,7 @@ export function notSentMessage(
   const action = tryAgain ? { action: { label: "Try again", onPress: tryAgain } } : {};
   if (withoutAnswer(error))
     return connected
-      ? { kind: "failed", title: "We cannot reach Workplace", detail: "Try again in a moment.", ...action }
+      ? { kind: "failed", title: "We cannot reach Workspace", detail: "Try again in a moment.", ...action }
       : { kind: "failed", title: "No internet", detail: "Try again when you are online.", ...action };
   const detail = error instanceof Error ? error.message.trim() : "";
   return { kind: "failed", title, ...(detail ? { detail } : {}), ...action };

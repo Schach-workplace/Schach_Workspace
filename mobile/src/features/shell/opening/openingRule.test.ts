@@ -108,7 +108,7 @@ describe("loading takes long", () => {
   it("does not call a server that fails No internet", () => {
     expect(step({ elapsed: 9999, noServer: true })).toBe("slow");
     expect(step({ elapsed: 10_000, noServer: true })).toBe("noServer");
-    expect(openingWords("noServer")).toBe("We cannot reach Workplace. Try again.");
+    expect(openingWords("noServer")).toBe("We cannot reach Workspace. Try again.");
     // Without internet the server cannot answer either.
     expect(step({ elapsed: 10_000, offline: true, noServer: true })).toBe("offline");
     expect((["play", "slow", "offline", "noServer", "toHome"] as const).filter(canTryAgain)).toEqual(["offline", "noServer"]);

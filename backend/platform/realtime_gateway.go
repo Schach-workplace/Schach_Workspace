@@ -525,7 +525,11 @@ func (g *realtimeGateway) unregister(c *gatewayConn) {
 			ttl = 0
 		}
 		// Under g.mu: ordered with heartbeats (see publishDevice).
-		g.publishDevice(c, device, ttl, true, now)
+		seen := time.Time{}
+		if device.inUse() {
+			seen = now
+		}
+		g.publishDevice(c, device, ttl, true, seen)
 		if len(g.conns) == 0 && g.running {
 			g.stopRun()
 			g.running = false

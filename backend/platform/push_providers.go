@@ -110,7 +110,7 @@ func nativePushData(hint PushHint) (map[string]string, string) {
 
 // appName is the name of the app in every text of an alert (D-NOTIF-05). Builds
 // from before keep the texts of nativePushTitle.
-const appName = "Workplace"
+const appName = "Workspace"
 
 // alertDeliveryPreview: this build of the app asks this server for the names
 // and words of an alert (GET .../notifications/{event}/preview), so it gets the
@@ -215,6 +215,12 @@ func generalAlertTitle(kind string, count int) string {
 		return "Your expense was decided"
 	case "notice:work_request":
 		return "Your request was answered"
+	case "notice:" + contentReportKind:
+		return "New report to check"
+	case "notice:" + contentReportAnswer:
+		return "Your report was checked"
+	case "notice:account_deleted":
+		return "An account was deleted"
 	}
 	return "New in " + appName
 }
@@ -319,6 +325,12 @@ func nativePushTitle(hint PushHint) string {
 		return "Guide sent back"
 	case "notice:guide_published":
 		return "Guide published"
+	case "notice:" + contentReportKind:
+		return "New report to check"
+	case "notice:" + contentReportAnswer:
+		return "Your report was checked"
+	case "notice:account_deleted":
+		return "An account was deleted"
 	}
 	if hint.ConversationID != "" {
 		return "Conversation update"

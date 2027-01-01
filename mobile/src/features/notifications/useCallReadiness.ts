@@ -1,6 +1,6 @@
 // M10-T06.2: can calls ring on this phone, and what is missing.
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { openPhoneSettings, phoneCallSettings, type PhoneCallSettings } from "../../callsNative/bridge";
 import { shouldResumePush } from "../../callsNative/pushResume";
 import { useMessage } from "../../ui/Message";
@@ -152,14 +152,19 @@ export function useCallReadiness() {
     // Switched on over there for this page: that was the yes of the person
     if (opened && alerts?.granted && !wanted) await turnOn("alerts");
   });
-  const { foreground } = w;
+  // The phone itself says when the app is in front again. "foreground" of the workspace stays true while the person
+  // is away only for a moment, and that is just how long a switch in the phone settings takes.
   useEffect(() => {
-    if (!foreground || !userId) return;
+    if (!userId) return;
     void look();
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") void look();
+    });
     return () => {
+      listener.remove();
       run.current++;
     };
-  }, [foreground, userId]);
+  }, [userId]);
 
   const openSettings = (row: ReadinessRow) => {
     alertSettingsOpened.current = row.id === "alerts";

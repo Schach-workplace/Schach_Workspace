@@ -24,6 +24,7 @@ import {
   type RoomInvitation,
 } from '../../../shared/communication/membership';
 import type { Conversation, Member } from './types';
+import { useEverybody } from './useCompanyPeople';
 import type { WorkspaceData } from '../types';
 
 type Command = <T>(path: string, body: unknown, method?: string) => Promise<T>;
@@ -67,7 +68,8 @@ export default function RoomMembership({
   const [bans, setBans] = useState<RoomBan[]>([]);
   const [banTarget, setBanTarget] = useState('');
   const [banReason, setBanReason] = useState('');
-  const name = (id: string) => data.people.find((p) => p.id === id)?.name ?? 'Company member';
+  const colleagues = useEverybody(companyId, data.people, data.me.id).people;
+  const name = (id: string) => [...data.people, ...colleagues].find((p) => p.id === id)?.name ?? 'Company member';
   const run = async (fn: () => Promise<unknown>) => {
     try {
       await fn();
@@ -140,9 +142,7 @@ export default function RoomMembership({
       setInvitee('');
     });
 
-  const outsiders = data.people.filter(
-    (p) => p.active && p.id !== data.me.id && !members.some((m) => m.userId === p.id),
-  );
+  const outsiders = colleagues.filter((p) => !members.some((m) => m.userId === p.id));
 
   return (
     <div className="connect-settings-block" aria-label="Membership">
@@ -269,8 +269,8 @@ export default function RoomMembership({
             Ban from this channel
             <WorkspaceSelect value={banTarget} onValueChange={setBanTarget}>
               <SelectOption value="">Choose a person</SelectOption>
-              {data.people
-                .filter((p) => p.id !== data.me.id && !bans.some((b) => b.userId === p.id))
+              {colleagues
+                .filter((p) => !bans.some((b) => b.userId === p.id))
                 .map((p) => (
                   <SelectOption key={p.id} value={p.id}>
                     {p.name}

@@ -4,21 +4,33 @@
 import { StyleSheet, View } from "react-native";
 import Svg, { Circle, G, Path, Rect } from "react-native-svg";
 import { pictureParts } from "../../ui/BuildingPicture";
+import type { CompanyLook } from "../look/companyLook";
 import { ALL_PIECES, type Pieces } from "./monthNumber";
+import { Flights, Hills, Hotels, Visas } from "./TripPicture";
 
 const { paint, Shades, Line, Crane, Storey, SteelAndDeck, PanelShape, pieceLook, Pins, Platform, Person, ARMS, Hook, many, r } =
   pictureParts;
 
-export type Product = "mivan" | "aluminium" | "scaffolding" | "cuplock" | "screens";
+export type Product = "mivan" | "aluminium" | "scaffolding" | "cuplock" | "screens" | TripProduct;
+type TripProduct = "flights" | "hotels" | "visas";
+const TRIPS = { flights: Flights, hotels: Hotels, visas: Visas } as const;
+const isTrip = (product: Product): product is TripProduct => product in TRIPS;
 
 /** In the order of the design. The opening ends with the first one, so Home begins with it. */
-export const PRODUCTS: readonly { id: Product; name: string }[] = [
-  { id: "mivan", name: "Mivan formwork" },
-  { id: "aluminium", name: "Aluminium formwork" },
-  { id: "scaffolding", name: "Aluminium scaffolding" },
-  { id: "cuplock", name: "Cuplock scaffolding" },
-  { id: "screens", name: "Safety screens" },
-];
+export const PRODUCTS: Record<CompanyLook, readonly { id: Product; name: string }[]> = {
+  schach: [
+    { id: "mivan", name: "Mivan formwork" },
+    { id: "aluminium", name: "Aluminium formwork" },
+    { id: "scaffolding", name: "Aluminium scaffolding" },
+    { id: "cuplock", name: "Cuplock scaffolding" },
+    { id: "screens", name: "Safety screens" },
+  ],
+  karotrip: [
+    { id: "flights", name: "Flights" },
+    { id: "hotels", name: "Hotels" },
+    { id: "visas", name: "Visas" },
+  ],
+};
 
 export const PICTURE = { width: 390, height: 306 } as const;
 
@@ -31,7 +43,11 @@ export function pictureView(phone: number, size = 1): PictureView {
   return { width: phone * size, height: PICTURE.height * size, viewBox: `${-left} 0 ${phone} ${PICTURE.height}` };
 }
 /** With large text the picture stands under the number: smaller, and only the building and the crane. */
-export const smallPictureView = (phone: number): PictureView => ({ width: phone, height: 226, viewBox: "146 20 244 286" });
+export const smallPictureView = (phone: number, look: CompanyLook = "schach"): PictureView => ({
+  width: phone,
+  height: 226,
+  viewBox: look === "schach" ? "146 20 244 286" : "92 76 298 230", // the whole way of the plane
+});
 
 // Colours inside the pictures. They are part of the drawing, not of the theme.
 const ink = {
@@ -69,7 +85,13 @@ const ink = {
 const ARM_FROM = 208;
 
 /** City, ground, crane and the three storeys. The same behind every product. */
-export function PictureScene({ view }: { view: PictureView }) {
+export function PictureScene({ view, look = "schach" }: { view: PictureView; look?: CompanyLook }) {
+  if (look === "karotrip")
+    return (
+      <Svg {...view}>
+        <Hills />
+      </Svg>
+    );
   return (
     <Svg {...view}>
       <Shades names={["front", "side", "glass"]} />
@@ -478,7 +500,7 @@ function Screens({ fixed, next }: Pieces) {
   );
 }
 
-const DRAWING = { mivan: Mivan, aluminium: Aluminium, scaffolding: Scaffolding, cuplock: Cuplock, screens: Screens } as const;
+const DRAWING = { mivan: Mivan, aluminium: Aluminium, scaffolding: Scaffolding, cuplock: Cuplock, screens: Screens, ...TRIPS } as const;
 
 export type ProductProps = { product: Product; pieces: Pieces; view: PictureView };
 
@@ -500,7 +522,7 @@ export function ProductPicture(props: ProductProps) {
   return (
     <View aria-hidden style={[styles.picture, { width: props.view.width, height: props.view.height }]}>
       <View style={StyleSheet.absoluteFill}>
-        <PictureScene view={props.view} />
+        <PictureScene view={props.view} look={isTrip(props.product) ? "karotrip" : "schach"} />
       </View>
       <View style={StyleSheet.absoluteFill}>
         <ProductLayer {...props} />

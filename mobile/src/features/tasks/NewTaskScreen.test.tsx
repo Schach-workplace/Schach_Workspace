@@ -147,8 +147,9 @@ const press = (label: string) =>
   });
 const type = (label: string, value: string) =>
   act(async () => {
-    const field = find(label) as HTMLInputElement;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
+    const field = find(label) as HTMLInputElement | HTMLTextAreaElement;
+    const kind = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+    Object.getOwnPropertyDescriptor(kind.prototype, "value")!.set!.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
 const title = () => (find("Task title") as HTMLInputElement | undefined)?.value;
@@ -174,12 +175,34 @@ describe("creating", () => {
     expect(posts()).toHaveLength(1);
     expect(posts()[0]).toMatchObject({
       title: "Check formwork before the pour", ownerId: "me", dueDate: "2026-12-31", deadlineMode: "all_day",
-      priority: "medium", status: "todo", startDate: "", estimatedHours: 0, reviewerId: "aditi", requiresApproval: false,
+      priority: "medium", status: "todo", startDate: "2026-12-24", estimatedHours: 0, reviewerId: "aditi", requiresApproval: false,
     });
     expect(said()).toEqual({ kind: "done", title: "Task created", detail: "The owner can see it now." });
     expect(env.free).toHaveBeenCalledOnce();
     expect(env.router.back).toHaveBeenCalledOnce();
     expect(env.w.refresh).toHaveBeenCalledWith("tasks");
+  });
+
+  it("stands in the order of the website, so that nobody has to search", async () => {
+    await show();
+    const words = host.textContent!;
+    const order = ["Start from a template", "Task title", "Outcome & context", "Checklist", "Accountable owner", "Status",
+      "Department", "Project", "Priority", "Start date", "Deadline", "Deadline type", "More details", "Review & delivery",
+      "Related tasks", "Collaborators, repeat and tags"];
+    let at = -1;
+    for (const label of order) {
+      const next = words.indexOf(label, at + 1);
+      expect([label, next > at]).toEqual([label, true]);
+      at = next;
+    }
+  });
+
+  it("takes the outcome on the page, without a second page", async () => {
+    await show();
+    await fillIn();
+    await type("Outcome & context", "The podium is measured.");
+    await press("Create task");
+    expect(posts()[0]).toMatchObject({ description: "The podium is measured." });
   });
 
   it("goes to Tasks when no page is under it", async () => {
@@ -215,7 +238,7 @@ describe("creating", () => {
       ],
     };
     await show();
-    await press("Review and people");
+    await press("Collaborators, repeat and tags");
     await press("Collaborators, Nobody");
     await type("Find a person", "sales man");
     await press("Sales Manager");
@@ -225,7 +248,6 @@ describe("creating", () => {
     await type("Find a person", "special");
     expect(find("Sales Manager")).toBeUndefined();
     await press("Sales Specialist");
-    await press("Department, project and links");
     expect(find("Department, Sales")).toBeTruthy();
 
     await press("Department, Sales");
@@ -267,9 +289,9 @@ describe("creating", () => {
   it("still requires approval when the user enables it and chooses another owner", async () => {
     env.w.work.people.find(({ id }: { id: string }) => id === "ananya").managerId = "aditi";
     await show();
-    await press("Review and people");
-    expect(find("Independent approval")?.getAttribute("aria-checked")).toBe("false");
-    await press("Independent approval");
+    await press("Review & delivery");
+    expect(find("Require independent approval")?.getAttribute("aria-checked")).toBe("false");
+    await press("Require independent approval");
     await press("Accountable owner");
     await press("Ananya Nair");
     await fillIn();
@@ -324,7 +346,7 @@ describe("something is missing", () => {
   it("needs the time of a specific time", async () => {
     await show();
     await fillIn();
-    await press("Specific time");
+    await press("At a specific time");
     expect(note()).toContain("Time is missing");
     await press("Create task");
     expect(alerts()).toEqual(["Choose the time, or set the deadline to all day."]);
@@ -342,7 +364,7 @@ describe("something is missing", () => {
     await show();
     await type("Task title", "Night work");
     await press("Tomorrow");
-    await press("Specific time");
+    await press("At a specific time");
     await press("Finish by");
     await press("Hour 1");
     await press("Minutes 30");
@@ -359,7 +381,7 @@ describe("something is missing", () => {
 
   it("puts the time zone of the company first", async () => {
     await show();
-    await press("Specific time");
+    await press("At a specific time");
     await press("Time zone, India, IST");
     const rows = [...host.querySelectorAll('[role="dialog"] [role="radio"]')].map((row) => row.getAttribute("aria-label"));
     expect(rows.slice(0, 2)).toEqual(["India, IST, Time zone of your company", "UTC"]);
@@ -413,7 +435,7 @@ describe("the task was not sent", () => {
     await show();
     await fillIn();
     await press("Create task");
-    // Three seconds later the strip says "We cannot reach Workplace". The phone itself is online
+    // Three seconds later the strip says "We cannot reach Workspace". The phone itself is online
     env.strip = { state: "off", server: true };
     await show();
     await press("Try again");
@@ -526,13 +548,13 @@ it("names what a template could not decide", async () => {
   expect(title()).toBe("Inspect machine");
   expect(note()).toContain("Reviewer is missing");
   expect(alerts()).toEqual(["Choose a reviewer."]);
-  expect(find("The work, 1 check")).toBeTruthy();
+  expect(find("Checklist, 1 check")).toBeTruthy();
 });
 
 it("has room for text of 200%", async () => {
   env.large = true;
   await show();
-  await press("Specific time");
+  await press("At a specific time");
   for (const element of host.querySelectorAll<HTMLElement>("*")) {
     const hasWords = [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent?.trim());
     if (!hasWords) continue;

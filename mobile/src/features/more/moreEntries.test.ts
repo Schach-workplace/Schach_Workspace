@@ -39,7 +39,9 @@ describe("the pages of More", () => {
     expect(all.includes("/overview")).toBe(overview);
     // Both are for managers
     expect(all.includes("/kpis")).toBe(overview);
-    expect(all.length).toBe(opens().length - (finance ? 0 : 1) - (overview ? 0 : 2));
+    const reported = ["founder", "ceo", "admin"].includes(role ?? "");
+    expect(all.includes("/company/reported")).toBe(reported);
+    expect(all.length).toBe(opens().length - (finance ? 0 : 1) - (overview ? 0 : 2) - (reported ? 0 : 1));
   });
 
   it("has only settings of the person without company data, also with a known role", () => {

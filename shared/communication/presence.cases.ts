@@ -233,7 +233,11 @@ export function registerPresenceCases(
     roster.apply({ snapshot: true, users: [{ userId: "u1", status: "dnd" }] });
     expect(roster.get("u2")).toBeUndefined();
     expect(roster.get("u1")).toEqual({ status: "dnd" });
-    // Last seen is only kept for offline people.
+    // Everybody who is not here has a time, and nobody who is here.
+    for (const status of ["away", "dnd"] as const) {
+      roster.apply({ users: [{ userId: "u1", status, lastSeenAt: "2026-12-16T10:31:00Z" }] });
+      expect(roster.get("u1")).toEqual({ status, lastSeenAt: "2026-12-16T10:31:00Z" });
+    }
     roster.apply({ users: [{ userId: "u1", status: "online", lastSeenAt: "2026-12-16T10:31:00Z" }] });
     expect(roster.get("u1")).toEqual({ status: "online" });
     b();

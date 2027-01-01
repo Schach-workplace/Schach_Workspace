@@ -14,6 +14,7 @@ export type MorePath =
   | "/calls"
   | "/calendar"
   | "/company-settings"
+  | "/company/reported"
   | "/finance"
   | "/goals"
   | "/growth"
@@ -153,6 +154,11 @@ const ENTRIES: readonly MoreEntry[] = [
     id: "company-settings", title: "Company settings", icon: "place", group: "Settings", opens: "/company-settings",
     words: "Company details, branding, financial year and workflow Tools",
   },
+  // For the founder and the administrators. Its place is Company settings
+  {
+    id: "reported", title: "Reported content", icon: "notAllowed", group: "Settings", opens: "/company/reported",
+    searchOnly: true, words: "report message person AI answer abuse harassment spam complaint safety",
+  },
   // Not in the drawing (owner, 26 December 2026)
   {
     id: "help", title: "Help", icon: "question", group: "Settings", opens: "/help", always: true,
@@ -184,6 +190,7 @@ export function moreEntries({ ready, role, companies }: MoreRights): MoreEntry[]
     if (!ready && !always) return false;
     if (opens === "/finance") return role !== "viewer";
     if (opens === "/overview" || opens === "/kpis") return !!role && overviewAvailable(role);
+    if (opens === "/company/reported") return ["founder", "ceo", "admin"].includes(role ?? "");
     if (opens === "switch-company") return companies > 1;
     return true;
   });

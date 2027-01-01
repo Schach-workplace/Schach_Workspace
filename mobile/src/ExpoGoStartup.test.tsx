@@ -10,6 +10,7 @@ const env = vi.hoisted(() => ({
   active: false,
   signedIn: true,
   locked: false,
+  terms: undefined as boolean | undefined,
   missingNativeCall: false,
   events: [] as string[],
   stored: new Map<string, string>(),
@@ -114,11 +115,14 @@ vi.mock("./client", () => ({ client: env.client }));
 vi.mock("./features/auth/FirstPasswordScreen", () => ({
   FirstPasswordScreen: () => createElement("form", {}, "Choose your password"),
 }));
+vi.mock("./features/safety/TermsScreen", () => ({
+  TermsScreen: ({ version }: { version: string }) => createElement("form", {}, `Accept the terms ${version}`),
+}));
 vi.mock("./features/shell/WorkspaceProvider", () => ({
   useWorkspace: () => ({
     company: "company",
     call: env.active ? { id: "call" } : null,
-    session: env.signedIn ? { user: { id: "person" }, companies: [{ id: "company" }], passwordChangeRequired: env.locked } : null,
+    session: env.signedIn ? { user: { id: "person" }, companies: [{ id: "company" }], passwordChangeRequired: env.locked, termsVersion: "2027-01", termsAccepted: env.terms } : null,
     restoring: false,
     work: env.work,
     saved: env.saved,
@@ -161,6 +165,7 @@ afterEach(async () => {
   env.active = false;
   env.signedIn = true;
   env.locked = false;
+  env.terms = undefined;
   env.platform = "android";
   env.missingNativeCall = false;
   env.stored.clear();
@@ -214,6 +219,25 @@ it("keeps all protected routes and calls out of the restored temporary-password 
   expect(env.opening).toMatchObject({ signedIn: true, ready: true });
 });
 
+it("shows the terms of use before every page until they are accepted", async () => {
+  env.go = true;
+  env.terms = false;
+  const { default: Layout } = await import("./app/_layout");
+  const c = await render(Layout);
+  // Its buttons are in safety.test.tsx
+  expect(c.textContent).toContain("Accept the terms 2027-01");
+  expect(c.textContent).not.toContain("Workspace routes");
+  expect(env.opening).toMatchObject({ signedIn: true, ready: true });
+  env.terms = true;
+  await again();
+  expect(c.textContent).toContain("Workspace routes");
+  expect(c.textContent).not.toContain("Accept the terms");
+  // A server from before says nothing about them
+  env.terms = undefined;
+  await again();
+  expect(c.textContent).toContain("Workspace routes");
+});
+
 it("preserves the navigator through the sign-in and shows the routes after a signed-out relaunch", async () => {
   env.go = true;
   env.signedIn = false;
@@ -224,6 +248,10 @@ it("preserves the navigator through the sign-in and shows the routes after a sig
     .filter((element) => element.textContent === "Workspace routes")
     .at(-1);
   expect(navigator).toBeDefined();
+  // The opening stays until the page Sign in is there, else a white page shows between them
+  expect(env.opening).toMatchObject({ signedIn: null, interrupted: false });
+  env.path = "/login";
+  await again();
   expect(env.opening).toMatchObject({ signedIn: false, interrupted: false });
   env.signedIn = true;
   env.work = {};
@@ -386,6 +414,9 @@ it("waits for a session that got no answer, but opens Sign in after a refused on
   expect(env.opening).toMatchObject({ signedIn: null, offline: false, noServer: true });
   expect(container.querySelector('[data-testid="opening"]')?.textContent).toBe("noServer");
   env.client.token = ""; // the workspace forgets it with 401, 403 and 404
+  await again();
+  expect(env.opening).toMatchObject({ signedIn: null });
+  env.path = "/login"; // where the app goes without a session
   await again();
   expect(env.opening).toMatchObject({ signedIn: false });
   expect(container.querySelector('[data-testid="opening"]')).toBeNull();

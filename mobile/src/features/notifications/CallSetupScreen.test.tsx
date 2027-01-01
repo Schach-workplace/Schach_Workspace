@@ -25,6 +25,7 @@ const env = vi.hoisted(() => ({
   phone: null as unknown,
   open: vi.fn(async (_page: string) => {}),
   askMicrophone: vi.fn(async () => ({})),
+  appState: new Set<(state: string) => void>(),
 }));
 vi.mock("./useCallReadiness", async (original) => {
   const real = await original<typeof import("./useCallReadiness")>();
@@ -80,6 +81,13 @@ vi.mock("react-native", async () => {
         return env.os;
       },
     },
+    AppState: {
+      currentState: "active",
+      addEventListener: (_type: string, tell: (state: string) => void) => {
+        env.appState.add(tell);
+        return { remove: () => void env.appState.delete(tell) };
+      },
+    },
     AccessibilityInfo: {
       addEventListener: () => ({ remove() {} }),
       isReduceMotionEnabled: async () => true,
@@ -100,6 +108,11 @@ const show = () =>
   });
 const row = (id: string) => host.querySelector<HTMLElement>(`[data-testid="call-setup-${id}"]`);
 const says = (id: string) => row(id)?.getAttribute("aria-label") ?? "";
+const toFront = (state: "active" | "background") =>
+  act(async () => {
+    for (const tell of env.appState) tell(state);
+    await settle();
+  });
 const press = (element: HTMLElement | null) =>
   act(async () => {
     if (!element) throw new Error(`Nothing to press in ${host.innerHTML}`);
@@ -152,11 +165,10 @@ it("checks again when the person comes back, without a new start", async () => {
   expect(alert()).toContain("other people cannot hear you");
   await press(row("fix"));
   expect(env.open.mock.calls).toEqual([["app"]]);
-  env.w.foreground = false;
-  await show();
+  // Away only for a moment: the workspace stays as it is, and only the phone tells it
+  await toFront("background");
   env.microphone = yes;
-  env.w.foreground = true;
-  await show();
+  await toFront("active");
   expect(alert()).toBe("");
   expect(says("microphone")).toContain(", On.");
 });

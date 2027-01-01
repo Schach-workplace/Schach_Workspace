@@ -55,10 +55,10 @@ const splash: NonNullable<ExpoConfig["plugins"]> = installed(
       [
         "expo-splash-screen",
         {
-          // The orange mark, 88 x 130, in the middle of a square picture. The plugin fits a
-          // picture into a square of imageWidth, so the width here is the height of the mark.
-          image: "./assets/opening/splash-mark.png",
-          imageWidth: 130,
+          // The mark and the name of the app, no company. AppMark in features/look shows the same file in the same size.
+          // Android 12 and newer changes it to the open company (modules/schach-splash-look).
+          image: "./assets/look/splash-workspace.png",
+          imageWidth: 160,
           resizeMode: "contain",
           backgroundColor: charcoal,
         },
@@ -69,7 +69,7 @@ const splash: NonNullable<ExpoConfig["plugins"]> = installed(
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   // The visible name only (D-NOTIF-05). The identifiers keep the old word, so updates keep working.
-  name: staging ? "Workplace Staging" : "Workplace",
+  name: staging ? "Workspace Staging" : "Workspace",
   slug: "workspace",
   owner: "nishantjaiswals-team",
   extra: {

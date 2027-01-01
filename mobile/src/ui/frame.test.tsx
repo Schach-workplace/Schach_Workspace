@@ -221,7 +221,7 @@ describe("ConnectionStrip", () => {
     await show(<ConnectionStrip state="off" onAction={onAction} />);
     await press("Open internet settings");
     await show(<ConnectionStrip state="off" server onAction={onAction} />);
-    expect(host.textContent).toContain("We cannot reach Workplace");
+    expect(host.textContent).toContain("We cannot reach Workspace");
     await press("Try again");
     expect(onAction.mock.calls).toEqual([["settings"], ["tryAgain"]]);
   });

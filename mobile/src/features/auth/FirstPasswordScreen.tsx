@@ -43,7 +43,7 @@ export function FirstPasswordScreen({ onSaved }: FirstPasswordScreenProps) {
               <View style={styles.answer}>
                 <Notice
                   kind="red"
-                  text={unreachable ? "We cannot reach Workplace. Check your internet, then try again." : formError}
+                  text={unreachable ? "We cannot reach Workspace. Check your internet, then try again." : formError}
                 />
               </View>
             ) : null}

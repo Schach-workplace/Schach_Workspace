@@ -4084,6 +4084,32 @@ table tbody.table-page-trigger > tr > td,
   border-bottom: 1px solid #edf2f8;
   padding: 23px 26px;
 }
+.reported-item {
+  padding: 16px 26px;
+  border-bottom: 1px solid #edf2f8;
+}
+.reported-item h3 {
+  font-size: 15px;
+}
+.reported-item > p,
+.reported-item blockquote {
+  font-size: 13px;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.reported-item blockquote {
+  padding: 10px 12px;
+  background: #f4f5f6;
+}
+.reported-item .form-actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  border-top: 0;
+  padding-top: 6px;
+}
+.reported-note {
+  padding: 16px 26px;
+}
 .settings-section .section-header h2 {
   font-size: 14px;
   color: #829cbe;
@@ -8496,4 +8522,117 @@ table tbody.table-page-trigger > tr > td,
   .topbar {
     height: calc(59px + env(safe-area-inset-top));
   }
+}
+/* My storage */
+.storage-sums {
+  display: grid;
+  gap: 12px;
+  padding: 20px 26px;
+}
+.storage-used {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+.storage-bar {
+  width: 100%;
+  height: 12px;
+  appearance: none;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--line);
+}
+.storage-bar::-webkit-progress-bar {
+  background: var(--line);
+}
+.storage-bar::-webkit-progress-value {
+  background: var(--ink);
+}
+.storage-bar::-moz-progress-bar {
+  background: var(--ink);
+}
+.storage-bar-full::-webkit-progress-value {
+  background: var(--destructive);
+}
+.storage-bar-full::-moz-progress-bar {
+  background: var(--destructive);
+}
+.storage-warning {
+  color: var(--destructive);
+}
+.storage-problem {
+  padding: 16px 25px 0;
+}
+.storage-kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.storage-kinds button {
+  display: grid;
+  gap: 2px;
+  min-height: 52px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 13px;
+  text-align: left;
+}
+.storage-kinds button[aria-pressed='true'] {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.storage-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  font-size: 13px;
+}
+.storage-tools select {
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.storage-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.storage-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 26px;
+  border-top: 1px solid var(--line);
+}
+.storage-list li > input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.storage-list li > div {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.storage-list li > div > span {
+  color: #5d636f;
+}
+.settings-section > .storage-list ~ p,
+.settings-section > .storage-list ~ button,
+.settings-section > .storage-sums ~ p {
+  margin: 12px 26px;
 }

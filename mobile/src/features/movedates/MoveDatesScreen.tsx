@@ -97,7 +97,7 @@ function MoveDatesPage({ source, work }: { source: MoveSource; work: WorkData })
     const answer = await plan.preview();
     if (answer.kind === "refused") setRefused(answer);
     else if (answer.kind === "lost")
-      say({ kind: "failed", title: "We could not reach Workplace", detail: "Nothing was moved. Try again." });
+      say({ kind: "failed", title: "We could not reach Workspace", detail: "Nothing was moved. Try again." });
     else if (answer.kind === "ok") setTried(false);
   }
 

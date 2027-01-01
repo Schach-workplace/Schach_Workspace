@@ -28,6 +28,8 @@ export interface CallTrace {
   moved?: boolean;
   /** The sound never came through. */
   failed?: boolean;
+  /** Something of the other person arrived here. false: the two never talked, also when the server counts a time. */
+  heard?: boolean;
 }
 
 export type OneCallProps = { person: CallPerson; note: (news: CallTrace) => void };
@@ -48,11 +50,14 @@ export function OneCall({ person, note }: OneCallProps) {
   const [talked, setTalked] = useState(talksNow);
   if (talksNow && !talked) setTalked(true);
   const ringing = !talked && !talksNow;
+  const [heard, setHeard] = useState(media.remoteMedia);
+  if (media.remoteMedia && !heard) setHeard(true);
   const over = !!reconnectEnd || !!media.failure || gone || facts?.live === false;
   useRingTone(ringing && !over && facts?.word !== "connecting" ? "waiting" : null, id);
 
   const tell = useEffectEvent(note);
   useEffect(() => tell({ startedByMe, facts, gone }), [startedByMe, facts, gone]);
+  useEffect(() => tell({ heard }), [heard]);
   useEffect(() => {
     if (reconnectEnd === "handed_off") tell({ moved: true });
   }, [reconnectEnd]);

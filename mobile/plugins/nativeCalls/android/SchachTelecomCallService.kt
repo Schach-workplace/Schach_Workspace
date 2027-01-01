@@ -89,7 +89,7 @@ class SchachTelecomCallService : Service() {
       SchachLockedCallActivity.refresh()
     } catch (e: Exception) {
       // Keep the phoneCall service running: the call stays up and the
-      // notification asks the person to open Workplace to enable the microphone.
+      // notification asks the person to open Workspace to enable the microphone.
       blocked(call)
     }
   }
@@ -204,7 +204,7 @@ class SchachTelecomCallService : Service() {
 
     /**
      * Asks the running service to add the microphone type. From the
-     * background the service keeps phoneCall and shows "open Workplace to
+     * background the service keeps phoneCall and shows "open Workspace to
      * enable the microphone"; the app asks again when it is resumed.
      */
     fun microphone(context: Context, callId: String) {

@@ -1,4 +1,4 @@
-// M4-T01.3: the part of a new task that must be filled, and the folded details under it.
+// M4-T01.3: a new task, in the order of the website: the fields that most tasks need, and the folded rest under them.
 import { useMemo, useState, type Ref } from "react";
 import { StyleSheet, Text, View, type TextInputInstance } from "react-native";
 import { Card } from "../../ui/Card";
@@ -14,9 +14,10 @@ import { TimeField, timeLabel } from "../../ui/TimeField";
 import { color, radius, size, space, stroke, text } from "../../ui/theme";
 import { useTextSize } from "../../ui/useMotion";
 import type { WorkData } from "../shell/workspaceTypes";
+import { outcomeHelp } from "./OutcomeSheet";
 import { NewTaskRows, type OnPlace, type TaskErrors } from "./NewTaskRows";
 import { TaskChoiceSheet } from "./TaskChoiceSheet";
-import { detailWords, filledLine, type TaskGroupId } from "./taskFormGroups";
+import { OPEN_ROWS, type TaskGroupId } from "./taskFormGroups";
 import { ErrorLine, TemplateRow } from "./TaskFormParts";
 import { asChoices, onlyOwnTasks, taskOwners } from "./taskPeople";
 import { canRepeat, REPEAT_NEEDS_ALL_DAY } from "./taskRepeat";
@@ -39,7 +40,7 @@ const COUNT_FROM = 200; // the counter comes only near the limit
 
 export const DEADLINE_TYPES = [
   { value: "all_day", label: "All day" },
-  { value: "timed", label: "Specific time" },
+  { value: "timed", label: "At a specific time" },
 ] as const;
 export const PRIORITIES = [
   { value: "critical", label: "Critical" },
@@ -65,161 +66,170 @@ export function TaskForm({ form, work, errors, open, onToggle, onTemplate, onPla
     <View style={styles.form}>
       <TemplateRow name={draft.template?.name} onPress={onTemplate} />
 
-      <View ref={(view) => onPlace("title", view)} collapsable={false}>
-        <Field
-          ref={titleRef}
-          loose
-          label="Task title"
-          required
-          placeholder="What needs to be done?"
-          value={draft.title}
-          onChangeText={(title) => update({ title })}
-          editable={!form.locked}
-          help={titleLength > COUNT_FROM ? `${titleLength} of ${TITLE_MOST} characters` : undefined}
-          error={errors.title}
-          testID="task-title"
-        />
-      </View>
-
-      <View ref={(view) => onPlace("owner", view)} collapsable={false}>
-        {!work.taskAssignments && onlyOwnTasks(work, owners) && draft.ownerId === work.me.id ? (
-          <FieldFrame loose label="Accountable owner" required help="You can create tasks for yourself.">
-            <View style={styles.fixed}>
-              <icons.person size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} />
-              <Text style={styles.fixedName}>{owner.name}</Text>
-            </View>
-          </FieldFrame>
-        ) : (
-          <PersonPicker
-            loose
-            label="Accountable owner"
-            required
-            alwaysSearch
-            people={asChoices(work, owners)}
-            value={draft.ownerId ? [draft.ownerId] : []}
-            onChange={([id]) => form.chooseOwner(id)}
-            intro={draft.ownerDepartmentFilter
-              ? "Showing people in the selected department. Choose All departments to see everyone."
-              : undefined}
-            error={errors.owner}
-          />
-        )}
-      </View>
-
-      <View ref={(view) => onPlace("deadline", view)} collapsable={false}>
-        <DateChoice
-          label="Deadline"
-          required
-          value={draft.dueDate}
-          onChange={(dueDate) => update({ dueDate, instant: "" })}
-          timeZone={zone}
-          min={form.today}
-          valueNote={timed ? draft.wallTime && timeLabel(draft.wallTime) : "end of the day"}
-          sheetTitle="Pick the deadline"
-          error={errors.deadline}
-        />
-      </View>
-
-      <View ref={(view) => onPlace("time", view)} collapsable={false}>
-        <Text style={styles.label}>Deadline type</Text>
-        <ChoiceSwitch
-          equal
-          label="Deadline type"
-          options={DEADLINE_TYPES}
-          value={draft.deadlineMode}
-          onChange={(deadlineMode) => {
-            const allowed = canRepeat(deadlineMode, draft.recurrence);
-            setWantsTime(!allowed);
-            if (allowed) update({ deadlineMode, instant: "" });
-          }}
-        />
-        {wantsTime && !timed && draft.recurrence !== "none" ? (
-          <View style={styles.below}>
-            <Notice
-              text={REPEAT_NEEDS_ALL_DAY}
-              action={{
-                label: "Do not repeat",
-                onPress: () => {
-                  setWantsTime(false);
-                  update({ recurrence: "none", deadlineMode: "timed", instant: "" });
-                },
-              }}
-            />
-          </View>
-        ) : null}
-        {timed ? (
+      {/* The order of the website: who comes from there finds every field at its place */}
+      <NewTaskRows form={form} work={work} errors={errors} open={open} onToggle={onToggle} onPlace={onPlace}>
+        {(rows) => (
           <>
-            <View style={[styles.below, styles.time, large && styles.stacked]}>
-              <View style={large ? undefined : styles.clock}>
-                <TimeField
-                  label="Finish by"
-                  value={draft.wallTime}
-                  start="16:00"
-                  onChange={(wallTime) => update({ wallTime, instant: "" })}
-                />
-              </View>
-              <View style={large ? undefined : styles.zone}>
-                <SelectField
-                  label="Time zone"
-                  icon={icons.internet}
-                  value={zoneName(timezone)}
-                  onPress={() => setZones(true)}
-                />
-              </View>
+            <View ref={(view) => onPlace("title", view)} collapsable={false}>
+              <Field
+                ref={titleRef}
+                loose
+                label="Task title"
+                required
+                placeholder="What needs to get done?"
+                value={draft.title}
+                onChangeText={(title) => update({ title })}
+                editable={!form.locked}
+                help={titleLength > COUNT_FROM ? `${titleLength} of ${TITLE_MOST} characters` : undefined}
+                error={errors.title}
+                testID="task-title"
+              />
             </View>
-            <ErrorLine error={errors.time} />
-          </>
-        ) : null}
-        {timed && deadline.choices.length ? (
-          <View ref={(view) => onPlace("instant", view)} collapsable={false} style={styles.twice}>
-            <FieldFrame label="This time happens twice. Which one?" required error={errors.instant}>
-              <Card flush>
-                <View accessibilityRole="radiogroup" accessibilityLabel="This time happens twice. Which one?">
-                  {deadline.choices.map((instant, index) => (
-                    <RadioRow
-                      key={instant}
-                      label={index === 0 ? "The first one" : "The second one"}
-                      detail={twiceLabel(instant, timezone)}
-                      selected={draft.instant === instant}
-                      onPress={() => update({ instant })}
-                    />
-                  ))}
+
+            <View ref={(view) => onPlace("outcome", view)} collapsable={false}>
+              <Field
+                loose
+                multiline
+                label="Outcome & context"
+                placeholder="Give the owner the context they need…"
+                value={draft.description}
+                onChangeText={(description) => update({ description })}
+                editable={!form.locked}
+                help={outcomeHelp(draft.description)}
+                error={errors.outcome}
+                testID="task-outcome"
+              />
+            </View>
+
+            {rows(["checklist"])}
+
+            <View ref={(view) => onPlace("owner", view)} collapsable={false}>
+              {!work.taskAssignments && onlyOwnTasks(work, owners) && draft.ownerId === work.me.id ? (
+                <FieldFrame loose label="Accountable owner" required help="You can create tasks for yourself.">
+                  <View style={styles.fixed}>
+                    <icons.person size={size.fieldIcon} color={color.sub} strokeWidth={stroke.icon} />
+                    <Text style={styles.fixedName}>{owner.name}</Text>
+                  </View>
+                </FieldFrame>
+              ) : (
+                <PersonPicker
+                  loose
+                  label="Accountable owner"
+                  required
+                  alwaysSearch
+                  people={asChoices(work, owners)}
+                  value={draft.ownerId ? [draft.ownerId] : []}
+                  onChange={([id]) => form.chooseOwner(id)}
+                  intro={draft.ownerDepartmentFilter
+                    ? "Showing people in the selected department. Choose All departments to see everyone."
+                    : undefined}
+                  error={errors.owner}
+                />
+              )}
+            </View>
+
+            {rows(OPEN_ROWS.place)}
+
+            <View>
+              <Text style={styles.label}>Priority</Text>
+              <ChoiceSwitch<string>
+                equal
+                label="Priority"
+                options={PRIORITIES}
+                value={draft.priority}
+                onChange={(priority) => update({ priority })}
+              />
+            </View>
+
+            {rows(OPEN_ROWS.start)}
+
+            <View ref={(view) => onPlace("deadline", view)} collapsable={false}>
+              <DateChoice
+                label="Deadline"
+                required
+                value={draft.dueDate}
+                onChange={(dueDate) => update({ dueDate, instant: "" })}
+                timeZone={zone}
+                min={form.today}
+                valueNote={timed ? draft.wallTime && timeLabel(draft.wallTime) : "end of the day"}
+                sheetTitle="Pick the deadline"
+                error={errors.deadline}
+              />
+            </View>
+
+            <View ref={(view) => onPlace("time", view)} collapsable={false}>
+              <Text style={styles.label}>Deadline type</Text>
+              <ChoiceSwitch
+                equal
+                label="Deadline type"
+                options={DEADLINE_TYPES}
+                value={draft.deadlineMode}
+                onChange={(deadlineMode) => {
+                  const allowed = canRepeat(deadlineMode, draft.recurrence);
+                  setWantsTime(!allowed);
+                  if (allowed) update({ deadlineMode, instant: "" });
+                }}
+              />
+              {wantsTime && !timed && draft.recurrence !== "none" ? (
+                <View style={styles.below}>
+                  <Notice
+                    text={REPEAT_NEEDS_ALL_DAY}
+                    action={{
+                      label: "Do not repeat",
+                      onPress: () => {
+                        setWantsTime(false);
+                        update({ recurrence: "none", deadlineMode: "timed", instant: "" });
+                      },
+                    }}
+                  />
                 </View>
-              </Card>
-            </FieldFrame>
-          </View>
-        ) : null}
-      </View>
-
-      <View>
-        <Text style={styles.label}>Priority</Text>
-        <ChoiceSwitch<string>
-          equal
-          label="Priority"
-          options={PRIORITIES}
-          value={draft.priority}
-          onChange={(priority) => update({ priority })}
-        />
-      </View>
-
-      <View style={styles.details}>
-        <View style={styles.heading}>
-          <Text accessibilityRole="header" style={styles.section}>
-            More details
-          </Text>
-          <Text style={styles.filled} testID="task-filled">
-            {filledLine(detailWords(draft, work))}
-          </Text>
-        </View>
-        <NewTaskRows
-          form={form}
-          work={work}
-          errors={errors}
-          open={open}
-          onToggle={onToggle}
-          onPlace={onPlace}
-        />
-      </View>
+              ) : null}
+              {timed ? (
+                <>
+                  <View style={[styles.below, styles.time, large && styles.stacked]}>
+                    <View style={large ? undefined : styles.clock}>
+                      <TimeField
+                        label="Finish by"
+                        value={draft.wallTime}
+                        start="16:00"
+                        onChange={(wallTime) => update({ wallTime, instant: "" })}
+                      />
+                    </View>
+                    <View style={large ? undefined : styles.zone}>
+                      <SelectField
+                        label="Time zone"
+                        icon={icons.internet}
+                        value={zoneName(timezone)}
+                        onPress={() => setZones(true)}
+                      />
+                    </View>
+                  </View>
+                  <ErrorLine error={errors.time} />
+                </>
+              ) : null}
+              {timed && deadline.choices.length ? (
+                <View ref={(view) => onPlace("instant", view)} collapsable={false} style={styles.twice}>
+                  <FieldFrame label="This time happens twice. Which one?" required error={errors.instant}>
+                    <Card flush>
+                      <View accessibilityRole="radiogroup" accessibilityLabel="This time happens twice. Which one?">
+                        {deadline.choices.map((instant, index) => (
+                          <RadioRow
+                            key={instant}
+                            label={index === 0 ? "The first one" : "The second one"}
+                            detail={twiceLabel(instant, timezone)}
+                            selected={draft.instant === instant}
+                            onPress={() => update({ instant })}
+                          />
+                        ))}
+                      </View>
+                    </Card>
+                  </FieldFrame>
+                </View>
+              ) : null}
+            </View>
+          </>
+        )}
+      </NewTaskRows>
 
       <TaskChoiceSheet
         open={zones}
@@ -256,8 +266,4 @@ const styles = StyleSheet.create({
   clock: { width: TIME_WIDTH },
   zone: { flex: 1, minWidth: 0 },
   twice: { marginTop: space.lg },
-  details: { gap: space.near },
-  heading: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", columnGap: space.md },
-  section: { ...text.section, color: color.ink },
-  filled: { ...text.meta, color: color.sub },
 });

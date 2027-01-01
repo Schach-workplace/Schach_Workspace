@@ -15,6 +15,7 @@ const env = vi.hoisted(() => ({
   openTool: vi.fn(),
   favourite: vi.fn(async () => {}),
   meta: {} as object,
+  there: {} as Record<string, object>,
   tool: (words: string) => ({ default: () => words }),
   w: {
     company: "c",
@@ -47,6 +48,9 @@ vi.mock("./details/ChatSessions", () => ({
     createElement("button", { "data-testid": "details-webinar", onClick: onWebinar }, "Sessions of today."),
 }));
 vi.mock("expo-router", () => ({ router: { push: env.push } }));
+vi.mock("./details/usePeerPresence", () => ({
+  usePresenceOf: (_company: string, people: string[]) => (id: string) => (people.includes(id) ? env.there[id] : undefined),
+}));
 vi.mock("./work/chatPages", () => ({ openChatPage: env.openPage, useCanOpenChatPages: () => true }));
 vi.mock("./slots/chatPages", () => ({ openChatPage: env.openTool, useChatPages: () => ({ canPin: false }) }));
 vi.mock("../../navStore", () => ({
@@ -95,6 +99,7 @@ const direct = { ...group, id: "d", kind: "dm", title: "", peerId: "dev", peerNa
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.clearAllMocks();
+  env.there = {};
   env.request.mockImplementation(async (path: string, method?: string) => {
     if (path.endsWith("/retention")) return {};
     return method ? { ok: true } : env.meta;
@@ -179,6 +184,16 @@ describe("a group", () => {
     expect(host.textContent).toContain("People, 3");
     expect([...host.querySelectorAll('[data-testid="details-person"]')].map((row) => row.getAttribute("aria-label"))).toEqual([
       "You, Owner", "Neha Rao, Moderator", "Dev Kulkarni, Can only read",
+    ]);
+  });
+
+  it("says for every other person if they are here or when they were last here", async () => {
+    const at = new Date();
+    at.setHours(0, 5, 0, 0);
+    env.there = { me: { status: "online" }, neha: { status: "online" }, dev: { status: "away", lastSeenAt: at.toISOString() } };
+    await show("owner");
+    expect([...host.querySelectorAll('[data-testid="details-person"]')].map((row) => row.getAttribute("aria-label"))).toEqual([
+      "You, Owner", "Neha Rao, Moderator, Online", "Dev Kulkarni, Can only read, Last seen today at 12:05 am",
     ]);
   });
 

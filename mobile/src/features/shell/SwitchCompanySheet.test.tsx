@@ -26,6 +26,8 @@ const env = vi.hoisted(() => ({
   order: [] as string[],
 }));
 vi.mock("./WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
+vi.mock("../look/splashLook", () => ({ setSplashLook: async () => {} }));
+vi.mock("react-native-svg", () => ({ default: () => null, Path: () => null, Rect: () => null }));
 vi.mock("expo-router", () => ({ router: { dismissTo: env.dismissTo } }));
 vi.mock("../../ui/Message", () => ({ useMessage: () => env.say, MessageLayer: () => null }));
 vi.mock("../../ui/icons", () => {
@@ -98,6 +100,19 @@ it("lists every company with its first letter and its line of business", async (
   expect(find("second Works. Practice company")?.textContent).toBe("Ssecond WorksPractice company");
   // No line of business: no second line
   expect(find("Third Works")?.textContent).toBe("TThird Works");
+});
+
+it("shows the mark of a company that has its own look", async () => {
+  const before = env.w.session.companies;
+  env.w.session.companies = [
+    { id: "c_1", name: "Schach Engineers", industry: "Formwork" },
+    { id: "c_2", name: "KaroTrip", industry: "Travel" },
+    { id: "c_3", name: "Third Works", industry: "" },
+  ];
+  await show();
+  const signs = [...host.querySelectorAll('[data-testid^="company-sign-"]')].map((one) => one.getAttribute("data-testid"));
+  expect(signs).toEqual(["company-sign-schach", "company-sign-karotrip"]);
+  env.w.session.companies = before;
 });
 
 it("switches with one tap, opens Home first and says it when the new company is open", async () => {

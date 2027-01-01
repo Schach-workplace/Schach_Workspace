@@ -162,8 +162,9 @@ tags: [chat, now, two-phones, android]
       - longPressOn: "${'.*: Good morning ' + QA_RUN + '.*'}"
       - tapOn: React with thumbs up
       - extendedWaitUntil:
-          visible: Take away your thumbs up
+          visible: 'Reactions: 👍 1, also from you'
           timeout: 15000
+      - longPressOn: "${'.*: Good morning ' + QA_RUN + '.*'}"
       - tapOn:
           id: chat-reply
       - tapOn: 'Message .*'

@@ -32,7 +32,7 @@ it("never says Saved on this phone", async () => {
 
 it("does not call a silent server No internet", async () => {
   const result = await submit(() => Promise.reject(offline), true);
-  expect(!result.sent && result.message.title).toBe("We cannot reach Workplace");
+  expect(!result.sent && result.message.title).toBe("We cannot reach Workspace");
 });
 
 it("shows the reason of a refusal and keeps the text", async () => {

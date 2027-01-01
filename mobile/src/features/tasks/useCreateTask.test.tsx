@@ -232,7 +232,7 @@ describe("projects", () => {
     env.client.request.mockResolvedValueOnce({ project: fixed });
     await open("p1");
     expect(env.client.request).toHaveBeenCalledWith("/companies/c/projects/p1");
-    expect(form.draft).toMatchObject({ projectId: "p1", ownerId: "dev", reviewerId: "me", requiresApproval: true });
+    expect(form.draft).toMatchObject({ projectId: "p1", ownerId: "dev", reviewerId: "me", requiresApproval: false });
     expect(form.changed).toBe(false);
     expect(prefilled).toHaveBeenCalledOnce();
   });
@@ -268,7 +268,7 @@ describe("projects", () => {
     env.client.request.mockResolvedValueOnce({ project: fixed });
     await act(async () => form.chooseProject("p1"));
     await act(async () => form.chooseOwner("boss"));
-    expect(form.draft).toMatchObject({ projectId: "p1", ownerId: "boss", reviewerId: "me", requiresApproval: true });
+    expect(form.draft).toMatchObject({ projectId: "p1", ownerId: "boss", reviewerId: "me", requiresApproval: false });
   });
 
   it("asks for the rules of the project again when the form comes back with its kept words", async () => {
@@ -277,7 +277,7 @@ describe("projects", () => {
     await close();
     await open();
     await act(async () => form.chooseOwner("boss"));
-    expect(form.draft).toMatchObject({ projectId: "p1", ownerId: "boss", reviewerId: "me", requiresApproval: true });
+    expect(form.draft).toMatchObject({ projectId: "p1", ownerId: "boss", reviewerId: "me", requiresApproval: false });
   });
 
   it("sends nothing while a project loads, and offers to load it again", async () => {

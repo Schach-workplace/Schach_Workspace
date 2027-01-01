@@ -19,7 +19,7 @@ Until someone sets a policy, old and new replicas delete the same things, so ste
 
 - Messages and files are kept forever and recordings 10 days, unless the deployment or an administrator chose a time. `COMMUNICATION_MESSAGE_RETENTION_DAYS` and `COMMUNICATION_MEDIA_RETENTION_DAYS` accept `forever` or a number of days. **A server that still names 365 and 90 in its environment goes on deleting after that time:** set both to `forever`.
 - A server from before this change deletes files at the 90 days that it stamped on them, and recordings without a notice. Replace every replica, as in step 3 above. Before a rollback, move the stamps of files forward as in the section below.
-- The disk grows. 5 GiB per person and 25 GiB per company are the limits (`COMMUNICATION_USER_QUOTA_BYTES`, `COMMUNICATION_COMPANY_QUOTA_BYTES`); when they are reached, no new file can be sent.
+- The disk grows. 5 GiB per person is the limit (`COMMUNICATION_USER_QUOTA_BYTES`), for chat files, recordings and meeting notes together. There is no limit for the company, so plan the disk for people x 5 GiB and watch it. A person with a full storage can send no file and start no recording.
 - Migration 128 adds `connect_call_recordings.expiry_warned_at`. The worker sends one update to the people of a recording three days before the end; only then the deletion job may delete it. A recording that is overdue already gets its three days first.
 
 ## Rolling the application back

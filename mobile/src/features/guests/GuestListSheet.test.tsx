@@ -89,11 +89,13 @@ it("has a word for every guest, and buttons only where something can be done", a
       guest("3", "Ann", { state: "removed", endReason: "denied" }),
       guest("4", "Raj", { state: "removed", endReason: "link_revoked" }),
       guest("5", "Mia", { state: "left" }),
+      guest("6", "Leo", { state: "removed", endReason: "meeting_ended" }),
+      guest("7", "Tom", { state: "removed", endReason: "removed" }),
     ],
   });
   await show();
   expect(all("Kiran, guest, Waiting to join, Glass Works, Today, 3:33 pm")).toHaveLength(1);
-  for (const words of ["Sam, guest, In the meeting", "Ann, guest, Not let in", "Raj, guest, Link stopped", "Mia, guest, Left"])
+  for (const words of ["Sam, guest, In the meeting", "Ann, guest, Not let in", "Raj, guest, Link stopped", "Mia, guest, Left", "Leo, guest, Access ended", "Tom, guest, Removed"])
     expect(all(words)).toHaveLength(1);
   for (const words of ["Approve Kiran", "Reject Kiran", "Remove Sam"]) expect(all(words)).toHaveLength(1);
   for (const words of ["Approve Sam", "Remove Ann", "Remove Mia"]) expect(all(words)).toHaveLength(0);

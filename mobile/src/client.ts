@@ -8,6 +8,8 @@ import { configuredServer, expoGoServerPinned, isStagingBuild } from "./serverCo
 import { AccessRule, provenLoss, type LossReason, type RefusalResult } from "./features/shell/accessRule";
 import { readLimit } from "./features/shell/connection";
 import { multipartFile } from "./multipart";
+import { isNewInstall, markInstalled } from "./newInstall";
+import { resetConnectScope } from "../../shared/communication/scopeStores";
 
 /**
  * T031: on iOS the session is stored readable after the first unlock (this
@@ -28,12 +30,17 @@ function vaultSet(name: string, value: string) {
 
 /** How long sign-out waits for the server before signing out locally. */
 export const logoutWaitMs = 5000;
+/** After a new install nobody waits for the end of the earlier session. */
+export const earlierSessionWaitMs = 60_000;
 export const companyNetworkMessage =
-  "Could not reach Workplace. Check Wi-Fi or mobile data, then try again.";
+  "Could not reach Workspace. Check Wi-Fi or mobile data, then try again.";
 export interface Session {
   user: { id: string; name: string; email?: string; isPlatformAdmin?: boolean };
   passwordChangeRequired?: boolean;
-  companies: { id: string; name: string; industry?: string }[];
+  /** The terms of use that the server has now. A server from before says nothing about them. */
+  termsVersion?: string;
+  termsAccepted?: boolean;
+  companies: { id: string; name: string; slug?: string; industry?: string }[];
 }
 /** M2-T04.2: what one request says about the connection. */
 export interface ServerContact {
@@ -162,7 +169,7 @@ export class NativeClient {
     const configured = this.configuredOrigin();
     if (configured && configured !== origin)
       throw new Error(
-        isStagingBuild() ? "Use the configured staging server." : "Open Expo Go with the Workplace server you want to use.",
+        isStagingBuild() ? "Use the configured staging server." : "Open Expo Go with the Workspace server you want to use.",
       );
     return origin;
   }
@@ -183,12 +190,14 @@ export class NativeClient {
       SecureStore.getItemAsync(endpointKey),
       SecureStore.getItemAsync(key),
     ]);
+    const before = await isNewInstall();
     if (current !== this.generation) return;
     try {
       const configured = this.configuredOrigin();
       const stored = endpoint ? this.address(endpoint) : "";
       this.endpoint = configured || stored;
       this.token = stored && stored === this.endpoint ? (token ?? "") : "";
+      if (before) await this.endEarlierInstall();
       if (!this.token) this.userId = "";
       // T031: a session stored by an older build moves to the lock-screen
       // readable class on the first unlocked start.
@@ -198,6 +207,15 @@ export class NativeClient {
       this.endpoint = "";
       await SecureStore.deleteItemAsync(key);
     }
+    await markInstalled();
+  }
+  /** The app was deleted and installed again: like a sign-out, because another person may hold the phone now. */
+  private async endEarlierInstall() {
+    const { token, endpoint } = this;
+    this.forgetToken();
+    if (token) void this.revokeSession(endpoint, token, earlierSessionWaitMs);
+    resetConnectScope("logout");
+    await this.vault;
   }
   async login(
     endpoint: string,
@@ -262,7 +280,7 @@ export class NativeClient {
     await cleared;
     return { confirmed: await confirmed };
   }
-  private async revokeSession(endpoint: string, token: string) {
+  private async revokeSession(endpoint: string, token: string, waitMs = logoutWaitMs) {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -276,7 +294,7 @@ export class NativeClient {
         timer = setTimeout(() => {
           controller.abort();
           resolve(false);
-        }, logoutWaitMs);
+        }, waitMs);
       });
       return await Promise.race([response, deadline]);
     } catch {
@@ -414,7 +432,7 @@ export class NativeClient {
   async requestCallKit<T>(path: string, method = "GET", body?: unknown): Promise<T> {
     if (!callKitPath.test(path)) throw Error("Choose a CallKit path.");
     const { token, endpoint } = this;
-    if (!token) throw new NativeApiError(401, "unauthenticated", "Sign in to Workplace to answer calls.");
+    if (!token) throw new NativeApiError(401, "unauthenticated", "Sign in to Workspace to answer calls.");
     const abort = new AbortController();
     this.callKitRequests.add(abort);
     const timer = setTimeout(() => abort.abort(), callKitRequestMs);
@@ -748,7 +766,7 @@ export class NativeClient {
     try {
       const { fetch: send } = await import("expo/fetch");
       // The file can hold anything, so the line between the parts is random
-      const boundary = "----Workplace" + Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10)).join("");
+      const boundary = "----Workspace" + Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10)).join("");
       const { body, contentType } = await multipartFile(file, name, boundary);
       if (abort.signal.aborted || endpoint !== this.endpoint || token !== this.token)
         throw Error("Company changed during evidence upload.");

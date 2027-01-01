@@ -137,7 +137,6 @@ describe('Connect everyday flows', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
     const dialog = screen.getByRole('dialog', { name: 'New conversation' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Direct message' }));
     expect(within(dialog).queryByLabelText('Conversation name')).toBeNull();
     expect(within(dialog).queryByText('Inactive Person')).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Alex Kumar' }));
@@ -146,6 +145,29 @@ describe('Connect everyday flows', () => {
     );
     expect(fixture.chat.command).toHaveBeenCalledWith('/conversations', {
       kind: 'dm',
+      participantIds: ['peer'],
+      public: false,
+    });
+  });
+  it('makes a group from the same page, and goes back to the people', async () => {
+    fixture.chat.command.mockImplementation(async (path: string) =>
+      path === '/conversations' ? { id: 'new-group' } : { conversations: [] },
+    );
+    render(<Connect />);
+    fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New group' }));
+    expect(screen.getByRole('dialog', { name: 'New group' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to people' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'New conversation' })).getByRole('button', { name: 'New group' }),
+    );
+    fireEvent.change(screen.getByLabelText('Conversation name'), { target: { value: 'Site team' } });
+    fireEvent.click(screen.getByText('Alex Kumar'));
+    fireEvent.click(screen.getByRole('button', { name: 'Create conversation' }));
+    await waitFor(() => expect(fixture.chat.select).toHaveBeenCalledWith('new-group'));
+    expect(fixture.chat.command).toHaveBeenCalledWith('/conversations', {
+      kind: 'group',
+      title: 'Site team',
       participantIds: ['peer'],
       public: false,
     });
@@ -159,7 +181,6 @@ describe('Connect everyday flows', () => {
     });
     render(<Connect />);
     fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Direct message' }));
     fireEvent.click(screen.getByRole('button', { name: 'Alex Kumar' }));
     await screen.findByRole('alert');
     expect(fixture.chat.select).not.toHaveBeenCalled();

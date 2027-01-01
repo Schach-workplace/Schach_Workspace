@@ -20,7 +20,7 @@ export type CxEndedReason = (typeof CX_ENDED)[keyof typeof CX_ENDED];
 export const CALLKIT_REVALIDATE_MS = 4000;
 
 /** Shown when there is no name (the same words as in SchachCallKitController.swift). */
-export const GENERAL_CALL_NAME = "Workplace call";
+export const GENERAL_CALL_NAME = "Workspace call";
 /**
  * The iPhone may be locked while it rings, and the app does not know here
  * whether this phone may show names of groups. The VoIP push brings the name
@@ -172,7 +172,7 @@ export function answerFailureReason(error: unknown): CxEndedReason {
   return CX_ENDED.failed;
 }
 
-export const SIGN_IN_TO_ANSWER = "Sign in to Workplace to answer calls.";
+export const SIGN_IN_TO_ANSWER = "Sign in to Workspace to answer calls.";
 
 /** The explanation shown in the app afterwards (no content, caller name only). */
 export function answerFailureMessage(error: unknown, callerName: string) {

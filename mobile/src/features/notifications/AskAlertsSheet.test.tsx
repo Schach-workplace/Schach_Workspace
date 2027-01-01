@@ -51,7 +51,7 @@ vi.mock("react-native", async () => {
 
 let root: Root;
 let host: HTMLElement;
-const show = () => act(async () => root.render(<AskAlertsSheet />));
+const show = (openingOver = true) => act(async () => root.render(<AskAlertsSheet openingOver={openingOver} />));
 const wait = (ms = 5000) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 const dialog = () => host.querySelector('[role="dialog"]');
 const press = (label: string) =>
@@ -82,6 +82,18 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   vi.useRealTimers();
+});
+
+it("never covers the opening, also when a slow start makes it long", async () => {
+  root = createRoot(host);
+  await show(false);
+  await wait(30_000);
+  expect(dialog()).toBeNull();
+  await show(true);
+  await wait(1000); // Home is there alone first
+  expect(dialog()).toBeNull();
+  await wait(1000);
+  expect(dialog()?.textContent).toContain("Hear calls and messages");
 });
 
 it("explains first and asks the phone only after Allow", async () => {

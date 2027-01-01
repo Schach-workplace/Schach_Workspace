@@ -816,10 +816,11 @@ func TestRecordingArtifactVerification(t *testing.T) {
 	if rec := f.rec(id); rec.State != recordingFailed || rec.Reason != "artifact_invalid" {
 		t.Fatalf("%+v", rec)
 	}
-	// Quota: a full company quota fails the ingest.
-	f.s.opts.MediaCompanyQuotaBytes = 10
+	// A recording that began is kept, also when it fills the storage of the
+	// person: a meeting cannot be recorded again.
+	f.s.opts.MediaUserQuotaBytes = 10
 	id = f.ready(fakeMP4("over quota"))
-	if rec := f.rec(id); rec.State != recordingFailed || rec.Reason != "quota_exceeded" {
+	if rec := f.rec(id); rec.State != recordingReady || rec.ArtifactSize <= 10 {
 		t.Fatalf("%+v", rec)
 	}
 }

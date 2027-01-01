@@ -25,13 +25,16 @@ type Message struct {
 	Tasks     []MessageTask                  `json:"tasks,omitempty" gorm:"-"`
 	// Attachments whose stored bytes are missing; clients show them as unavailable.
 	UnavailableMediaIDs []string `json:"unavailableMediaIds,omitempty" gorm:"-"`
-	ID                  string   `json:"id" gorm:"primaryKey;size:80"`
-	CompanyID           string   `json:"-" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
-	ConversationID      string   `json:"conversationId" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
-	SenderID            string   `json:"senderId" gorm:"uniqueIndex:message_send"`
-	ClientMessageID     string   `json:"clientMessageId" gorm:"uniqueIndex:message_send"`
-	RequestHash         string   `json:"-"`
-	Body                string   `json:"body"`
+	// DeletedMediaIDs: the person who sent these files deleted them to free
+	// storage (personal_storage.go).
+	DeletedMediaIDs []string `json:"deletedMediaIds,omitempty" gorm:"-"`
+	ID              string   `json:"id" gorm:"primaryKey;size:80"`
+	CompanyID       string   `json:"-" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
+	ConversationID  string   `json:"conversationId" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
+	SenderID        string   `json:"senderId" gorm:"uniqueIndex:message_send"`
+	ClientMessageID string   `json:"clientMessageId" gorm:"uniqueIndex:message_send"`
+	RequestHash     string   `json:"-"`
+	Body            string   `json:"body"`
 	// Format names the body's grammar (T021): "" is legacy plain text and is
 	// omitted, so older builds see the same JSON as before.
 	Format    string `json:"format,omitempty" gorm:"not null;default:''"`
@@ -172,7 +175,7 @@ func projectMessages(tx *gorm.DB, a *conversationScope, rows []Message) []Messag
 	media := map[string][]CommunicationMedia{}
 	if len(mediaOwners) > 0 {
 		var attachments []CommunicationMedia
-		if e := tx.Select("id", "message_id", "file_name", "mime_type", "size", "duration_ms", "expires_at", "state").Where("company_id=? AND conversation_id=? AND message_id IN ? AND state IN ?", a.CompanyID, a.Conversation.ID, mediaOwners, shownMediaStates).Find(&attachments).Error; e == nil {
+		if e := tx.Select("id", "message_id", "file_name", "mime_type", "size", "duration_ms", "expires_at", "state", "deleted_by").Where("company_id=? AND conversation_id=? AND message_id IN ? AND (state IN ? OR deleted_by<>?)", a.CompanyID, a.Conversation.ID, mediaOwners, shownMediaStates, "").Find(&attachments).Error; e == nil {
 			for _, attachment := range attachments {
 				media[attachment.MessageID] = append(media[attachment.MessageID], attachment)
 			}
@@ -191,6 +194,10 @@ func projectMessages(tx *gorm.DB, a *conversationScope, rows []Message) []Messag
 		}
 		for _, attachment := range media[m.ID] {
 			if !in(attachment.ID, m.MediaIDs...) {
+				continue
+			}
+			if attachment.DeletedBy != "" {
+				m.DeletedMediaIDs = append(m.DeletedMediaIDs, attachment.ID)
 				continue
 			}
 			if expiry, e := time.Parse(time.RFC3339Nano, attachment.ExpiresAt); e == nil && now.Before(expiry) {
@@ -383,6 +390,26 @@ func narrowMentions(m *Message, ids *[]string, all *bool) error {
 	return nil
 }
 
+// saveMessageRevision writes a changed or removed message with its history row.
+func saveMessageRevision(tx *gorm.DB, m *Message, mentionsBefore []string) error {
+	m.Revision++
+	m.UpdatedAt = nowString()
+	if e := tx.Save(m).Error; e != nil {
+		return e
+	}
+	if e := tx.Create(&MessageRevision{CompanyID: m.CompanyID, ConversationID: m.ConversationID, MessageID: m.ID, Revision: m.Revision, Body: m.Body, Format: m.Format, Removed: m.Removed, CreatedAt: m.UpdatedAt}).Error; e != nil {
+		return e
+	}
+	// T022: a removal, or an edit that changes mentions, recomputes the
+	// thread from its live messages (count, newest reply, participation).
+	if m.Removed || !sameStringSet(mentionsBefore, m.MentionIDs) {
+		if e := refreshThreadOf(tx, m.CompanyID, m.ConversationID, m.ID, m.ReplyToID); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
 func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		ExpectedRevision int64   `json:"expectedRevision"`
@@ -446,6 +473,14 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 			m.Format = ""
 			m.Removed = true
 			kind = "message_removed"
+			// Nobody can open the files of a removed message, so they stop using
+			// the storage of their sender. A hold still keeps the bytes
+			// (RunMediaCleanup).
+			if len(m.MediaIDs) > 0 {
+				if e := tx.Model(&CommunicationMedia{}).Where("company_id=? AND message_id=? AND state<>?", m.CompanyID, m.ID, "purged").Update("expires_at", nowString()).Error; e != nil {
+					return e
+				}
+			}
 		} else {
 			if input.Body == nil {
 				return invalid("Supply a message body.")
@@ -463,20 +498,8 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 			m.Body = *input.Body
 			m.Format = format
 		}
-		m.Revision++
-		m.UpdatedAt = nowString()
-		if e := tx.Save(&m).Error; e != nil {
+		if e := saveMessageRevision(tx, &m, mentionsBefore); e != nil {
 			return e
-		}
-		if e := tx.Create(&MessageRevision{CompanyID: a.CompanyID, ConversationID: m.ConversationID, MessageID: m.ID, Revision: m.Revision, Body: m.Body, Format: m.Format, Removed: m.Removed, CreatedAt: m.UpdatedAt}).Error; e != nil {
-			return e
-		}
-		// T022: a removal, or an edit that changes mentions, recomputes the
-		// thread from its live messages (count, newest reply, participation).
-		if m.Removed || !sameStringSet(mentionsBefore, m.MentionIDs) {
-			if e := refreshThreadOf(tx, a.CompanyID, m.ConversationID, m.ID, m.ReplyToID); e != nil {
-				return e
-			}
 		}
 		result = projectMessage(tx, a, m)
 		return appendCommunicationEvent(tx, a, kind, m.ID, m.Sequence)

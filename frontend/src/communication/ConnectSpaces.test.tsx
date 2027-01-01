@@ -155,7 +155,7 @@ describe('Connect spaces and navigation (T019)', () => {
   it('creates an announcement channel inside the space and category it was started from', async () => {
     render(<Connect />);
     fireEvent.click(await screen.findByRole('button', { name: 'New channel in Planning' }));
-    const dialog = screen.getByRole('dialog', { name: 'New conversation' });
+    const dialog = screen.getByRole('dialog', { name: 'New channel' });
     fireEvent.change(within(dialog).getByLabelText('Conversation name'), { target: { value: 'launch' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Announcement channel' }));
     fireEvent.change(within(dialog).getByLabelText(/Topic/), { target: { value: 'Launch news' } });

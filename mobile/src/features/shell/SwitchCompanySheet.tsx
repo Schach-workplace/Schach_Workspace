@@ -10,6 +10,8 @@ import { ListRow } from "../../ui/ListRow";
 import { useMessage } from "../../ui/Message";
 import { Sheet } from "../../ui/Sheet";
 import { color, keepsSize, size, space, stroke, text } from "../../ui/theme";
+import { CompanyMark } from "../look/CompanyMark";
+import { ownLook } from "../look/companyLook";
 import { keptForms } from "./keepForm";
 import { tabHref } from "./tabs";
 import { useWorkspace } from "./WorkspaceProvider";
@@ -20,6 +22,9 @@ export type SwitchCompanySheetProps = {
   open: boolean;
   onClose: () => void;
 };
+
+/** All signs have one width, so that the names stand in one line. */
+const SIGN = { width: 76, helmet: 36, karotrip: 64 } as const;
 
 // The choice that waits until the new company is open. It is kept outside the sheet, because the
 // page with the sheet goes away with the old company.
@@ -55,7 +60,7 @@ export function SwitchCompanySheet({ open, onClose }: SwitchCompanySheetProps) {
           <ListRow
             key={one.id}
             title={one.name}
-            lead={<FirstLetter name={one.name} />}
+            lead={<CompanySign company={one} />}
             second={second}
             trail={here ? <OpenMark /> : undefined}
             spokenLabel={[one.name, second].filter(Boolean).join(". ")}
@@ -83,6 +88,17 @@ export function SwitchCompanySheet({ open, onClose }: SwitchCompanySheetProps) {
 function whatIsLost(call: boolean, form: boolean): string {
   if (call && form) return "Switching ends your current call and clears unsaved forms.";
   return call ? "Switching ends your current call." : "Switching clears unsaved forms in the current company.";
+}
+
+/** The mark of the company, on charcoal as everywhere. A company without a look of its own has its first letter. */
+function CompanySign({ company }: { company: Company }) {
+  const look = ownLook(company);
+  if (!look) return <FirstLetter name={company.name} />;
+  return (
+    <View style={[styles.box, styles.sign]} testID={`company-sign-${look}`}>
+      {look === "schach" ? <CompanyMark look={look} height={SIGN.helmet} /> : <CompanyMark look={look} width={SIGN.karotrip} />}
+    </View>
+  );
 }
 
 function FirstLetter({ name }: { name: string }) {
@@ -130,6 +146,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  sign: { width: SIGN.width, height: size.iconBox + space.xs, backgroundColor: color.bar },
   letter: { ...text.screenTitle, color: color.ink },
   open: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.snug },
   openWord: { ...text.label, color: color.ink },

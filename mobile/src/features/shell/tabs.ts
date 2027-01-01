@@ -76,6 +76,7 @@ export const PAGES: Readonly<Record<string, PageRow>> = {
 
   // Chat and calls
   "/chat/new": form("chats", "New conversation", "/chats"),
+  "/chat/new-group": form("chats", "New group", "/chat/new"),
   "/chat/spaces": page("chats", "Spaces and channels", "/chats"),
   "/chat/space": form("chats", "Space", "/chat/spaces"),
   "/chat/channel": form("chats", "New channel", "/chat/spaces"),
@@ -99,6 +100,8 @@ export const PAGES: Readonly<Record<string, PageRow>> = {
   "/account/two-step": alone("more", "Two-step sign-in", "/account"),
   "/account/email": alone("more", "Change email", "/account", "Back to Account"),
   "/account/password": alone("more", "Change password", "/account", "Back to Account"),
+  "/account/storage": alone("more", "My storage", "/account", "Back to Account"),
+  "/account/delete": alone("more", "Delete my account", "/account", "Back to Account"),
   "/help": page("more", "Help", "/more"),
   "/help/topic": page("more", "topic", "/help"),
   "/help/[id]": page("more", "help article", "/help", "Back"),
@@ -109,6 +112,7 @@ export const PAGES: Readonly<Record<string, PageRow>> = {
   "/company-settings": page("more", "Company settings", "/more"),
   "/company/activity-record": page("more", "Activity record", "/company-settings"),
   "/company/chat-rules": page("more", "Chat and recording rules", "/company-settings"),
+  "/company/reported": page("more", "Reported content", "/company-settings"),
   "/company/edit": form("more", "Company details", "/company-settings"),
   "/overview": page("more", "Overview", "/more"),
   "/meetings": page("more", "Meetings", "/more"),

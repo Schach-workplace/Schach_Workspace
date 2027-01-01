@@ -54,7 +54,6 @@ type Options struct {
 	MetricSink                       func(RequestMetric)
 	MediaLimitBytes                  int64
 	MediaUserQuotaBytes              int64
-	MediaCompanyQuotaBytes           int64
 	MediaRetentionDays               int
 	UnusedUploadHours                int
 	MessageRetentionDays             int
@@ -442,6 +441,10 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ChatHistoryEntry{}); err != nil {
 		return err
 	}
+	// Reports about messages, people and AI answers (migration 131).
+	if err := db.AutoMigrate(&ContentReport{}); err != nil {
+		return err
+	}
 	// People of a call: invited, rung, asked to unmute (migration 120).
 	if err := db.AutoMigrate(&CommunicationCallPerson{}); err != nil {
 		return err
@@ -494,9 +497,6 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	if opts.MediaUserQuotaBytes == 0 {
 		opts.MediaUserQuotaBytes = 5 << 30
 	}
-	if opts.MediaCompanyQuotaBytes == 0 {
-		opts.MediaCompanyQuotaBytes = 25 << 30
-	}
 	if opts.MediaRetentionDays == 0 {
 		opts.MediaRetentionDays = keepForeverDays
 	}
@@ -510,7 +510,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 		opts.MessageRetentionDays = keepForeverDays
 	}
 	opts.MediaLimitBytes = clampMediaLimit(opts.MediaLimitBytes)
-	if opts.MediaLimitBytes < 1 || opts.MediaUserQuotaBytes < opts.MediaLimitBytes || opts.MediaCompanyQuotaBytes < opts.MediaUserQuotaBytes || opts.MediaRetentionDays < 1 || opts.UnusedUploadHours < 1 || opts.MessageRetentionDays < 1 {
+	if opts.MediaLimitBytes < 1 || opts.MediaUserQuotaBytes < opts.MediaLimitBytes || opts.MediaRetentionDays < 1 || opts.UnusedUploadHours < 1 || opts.MessageRetentionDays < 1 {
 		return nil, errors.New("Invalid communication capacity or retention limits")
 	}
 	if opts.ReportArtifactTTL == 0 {
@@ -689,6 +689,9 @@ func (s *Server) routes() {
 	s.route("POST /api/auth/email/request", s.requestEmailChange)
 	s.route("POST /api/auth/email/confirm", s.confirmEmailChange)
 	s.passwordResetRoutes()
+	s.accountRulesRoutes()
+	s.personalStorageRoutes()
+	s.contentReportRoutes()
 	s.invitationRoutes()
 	s.workRequestRoutes()
 	s.route("GET /api/companies", s.companies)

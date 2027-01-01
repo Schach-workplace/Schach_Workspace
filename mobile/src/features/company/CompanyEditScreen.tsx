@@ -95,7 +95,7 @@ export function CompanyEditScreen({ adding = false }: CompanyEditScreenProps) {
             title={adding ? "You cannot add a company" : "You cannot change the company"}
             detail={
               adding
-                ? "Only the administrator of Workplace can add one."
+                ? "Only the administrator of Workspace can add one."
                 : "Only the founder, the CEO and a Company admin can change it."
             }
           />

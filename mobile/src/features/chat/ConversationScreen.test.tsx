@@ -77,7 +77,7 @@ vi.mock("./logic/useThread", () => ({
 vi.mock("./MessageList", () => ({
   MessageList: (props: any) => {
     env.list = props;
-    return createElement("div", {}, `${props.entries.length} entries`);
+    return createElement("div", {}, `${props.entries.length} entries`, props.over?.children);
   },
 }));
 vi.mock("./parts/VoiceWaveforms", () => ({
@@ -93,7 +93,10 @@ vi.mock("./slots/AttachSlot", () => ({
 vi.mock("./slots/InCallSlot", () => ({ InCallSlot: () => null }));
 vi.mock("./slots/ThreadSlot", () => ({ ThreadSlot: () => null }));
 vi.mock("./emoji/MessageReactions", () => ({
-  MessageReactions: ({ message }: any) => createElement("p", {}, `Reactions of ${message.id}`),
+  MessageReactions: ({ message, onMore, onDone }: any) =>
+    createElement("p", {}, `Reactions of ${message.id}`, createElement("button", { onClick: onMore }, "Any emoji"), createElement("button", { onClick: onDone }, "Reacted")),
+  ReactionDrawer: ({ message, onClose }: any) =>
+    createElement("p", {}, `Drawer for ${message.id}`, createElement("button", { onClick: onClose }, "Close the drawer")),
 }));
 vi.mock("./forward/ForwardScreen", () => ({
   ForwardScreen: ({ messages, words }: any) =>
@@ -285,6 +288,22 @@ describe("chosen messages", () => {
     expect(env.copy).toHaveBeenCalledWith("The slab is finished.\nGood work.", "Messages", env.say);
     expect(env.list.tools.chosen).toEqual([]);
     expect(host.textContent).toContain("Phoenix site team");
+  });
+
+  it("floats the quick reactions over the message, and opens the drawer for any other emoji", async () => {
+    await show(room, { messages: [message, mine] });
+    await choose(message);
+    expect(env.list.over.message.id).toBe("m1");
+    const tap = (words: string) =>
+      act(async () => [...host.querySelectorAll("button")].find((one) => one.textContent === words)!.click());
+    await tap("Any emoji");
+    expect(env.list.over).toBeUndefined();
+    expect(host.textContent).toContain("Drawer for m1");
+    await tap("Close the drawer");
+    expect(env.list.over.message.id).toBe("m1");
+    await tap("Reacted");
+    expect(env.list.over).toBeUndefined();
+    expect(env.list.tools.chosen).toEqual([]);
   });
 
   it("puts my old text back in the message box", async () => {

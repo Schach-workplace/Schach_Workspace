@@ -28,8 +28,9 @@ it.each([
 ])("says the time in the list of chats: %s", (at, words) => expect(listTimeWords(at, now)).toBe(words));
 
 it.each([
-  ["2026-12-24T16:02:00", "Last seen 4:02 pm"],
-  ["2026-12-23T16:02:00", "Last seen yesterday, 4:02 pm"],
-  ["2026-12-21T16:02:00", "Last seen Monday, 21 December, 4:02 pm"],
-  [undefined, "Last seen recently"],
+  ["2026-12-24T16:02:00", "Last seen today at 4:02 pm"],
+  ["2026-12-23T16:02:00", "Last seen yesterday at 4:02 pm"],
+  ["2026-12-21T16:02:00", "Last seen 21 Dec at 4:02 pm"],
+  ["2025-12-21T16:02:00", "Last seen 21 Dec 2025 at 4:02 pm"],
+  [undefined, "Offline"],
 ])("says when a person was there: %s", (at, words) => expect(lastSeenWords(at, now)).toBe(words));
