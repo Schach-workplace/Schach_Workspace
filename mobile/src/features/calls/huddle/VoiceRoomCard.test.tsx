@@ -57,11 +57,18 @@ it("is not there when the chat has nothing to join", async () => {
   expect(host.innerHTML).toBe("");
 });
 
-it("starts a huddle", async () => {
-  await show({});
-  expect(host.textContent).toContain("Huddle");
+it("does not offer a huddle in a group where nobody talks", async () => {
+  await show({ canJoin: true });
+  expect(host.innerHTML).toBe("");
+  await show({ canJoin: true, canManage: true });
+  expect(host.innerHTML).toBe("");
+});
+
+it("starts a voice room", async () => {
+  await show({ voiceRoom: room() });
+  expect(host.textContent).toContain("Site office");
   expect(host.textContent).toContain("Nobody is here yet");
-  expect(button()!.getAttribute("aria-label")).toBe("Start, Huddle");
+  expect(button()!.getAttribute("aria-label")).toBe("Start, Site office");
   await act(async () => button()!.click());
   expect(onJoin).toHaveBeenCalledOnce();
 });

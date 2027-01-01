@@ -262,7 +262,7 @@ export const callsHelp: readonly HelpArticle[] = [
       where: ["Chat"],
       open: "/calls",
       steps: [
-        "Open **Chat** and tap the group.",
+        "Open **Chat** and tap the group that has a voice room.",
         "Tap **Start** on the card at the top of the chat, or **Join** when people are in already.",
         "To talk only while you hold a button, tap **More** and turn on **Push to talk**.",
         "Tap the red button **Leave** to go.",
@@ -270,6 +270,7 @@ export const callsHelp: readonly HelpArticle[] = [
     },
     tips: [
       "Nobody's phone rings. People see in the chat that the room is open.",
+      "A huddle is started on the website. While people talk in it, the group shows **Join** in the app too.",
       "On the website you can turn on Push to talk in the huddle and hold the space bar while you speak.",
       "On a stage you join as a listener with your microphone off. Ask to speak, and a moderator can bring you on stage.",
     ],
