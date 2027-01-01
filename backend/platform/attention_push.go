@@ -35,9 +35,9 @@ const inboxNoticeFreshness = 15 * time.Minute
 
 // alertingNotices are the updates of the Inbox that alert the phone: a new
 // comment, a request for an update, accepted work or work sent back, a decided
-// expense and the answer to a request. The other updates have an item that
+// expense, the answer to a request and the finished minutes of a meeting. The other updates have an item that
 // alerts, or only stand in the Inbox.
-const alertingNotices = `(n.kind IN ('comment','nudge')
+const alertingNotices = `(n.kind IN ('comment','nudge','` + minutesReadyKind + `')
 	OR n.kind='review' AND n.title IN ('Task approved','Changes requested')
 	OR n.kind='finance' AND n.title IN ('Expense approved','Expense rejected')
 	OR n.kind='work_request' AND n.title IN ('Your work request has a timeline','Your work request was declined'))`

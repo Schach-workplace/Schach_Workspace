@@ -61,11 +61,16 @@ func recapTokens(text string) int {
 
 // recapParts cuts the sources into consecutive parts of about one call.
 func recapParts(sources []GroundedSource) [][]GroundedSource {
+	return recapPartsOf(sources, recapPartTokens)
+}
+
+// recapPartsOf cuts the sources into consecutive parts of about max tokens.
+func recapPartsOf(sources []GroundedSource, max int) [][]GroundedSource {
 	parts := [][]GroundedSource{}
 	start, size := 0, 0
 	for i, source := range sources {
 		tokens := recapTokens(source.Text) + 12
-		if i > start && size+tokens > recapPartTokens {
+		if i > start && size+tokens > max {
 			parts = append(parts, sources[start:i])
 			start, size = i, 0
 		}
@@ -74,9 +79,62 @@ func recapParts(sources []GroundedSource) [][]GroundedSource {
 	return append(parts, sources[start:])
 }
 
-// generateMeetingRecap drafts each part and joins the answers in order. Each
-// answer is checked against its own part: an entry may cite only what the
-// model was shown for it.
+// recapDraft is what the model wrote about all parts together. dropped counts
+// the entries that were left out because they cite nothing they were shown.
+type recapDraft struct {
+	claims  []IntelligenceClaim
+	items   []IntelligenceRecapItem
+	dropped int
+}
+
+// askRecapModel gives one part to the local model.
+type askRecapModel func(part []GroundedSource) (ProviderOutput, error)
+
+// draftRecapParts drafts each part and joins the answers in order. Each answer
+// is checked against its own part: an entry may cite only what the model was
+// shown for it. A part that is too long is halved; with halveInvalid a part
+// with an unusable answer is halved once as well.
+func draftRecapParts(parts [][]GroundedSource, halveInvalid bool, ask askRecapModel) (recapDraft, error) {
+	type piece struct {
+		sources []GroundedSource
+		halved  bool
+	}
+	draft := recapDraft{}
+	waiting := []piece{}
+	for _, part := range parts {
+		waiting = append(waiting, piece{sources: part})
+	}
+	for len(waiting) > 0 {
+		part := waiting[0]
+		waiting = waiting[1:]
+		out, e := ask(part.sources)
+		answer := recapDraft{}
+		if e == nil {
+			keys := map[string]bool{}
+			for _, source := range part.sources {
+				keys[source.Key] = true
+			}
+			answer.claims, answer.items, answer.dropped, e = validateMeetingRecapOutput(out.Raw, keys)
+		}
+		var refused *apiError
+		if errors.As(e, &refused) && len(part.sources) > 1 {
+			tooLong, invalid := refused.Code == "source_too_large", refused.Code == "invalid_output" && halveInvalid && !part.halved
+			if tooLong || invalid {
+				half := len(part.sources) / 2
+				waiting = append([]piece{{part.sources[:half], part.halved || invalid}, {part.sources[half:], part.halved || invalid}}, waiting...)
+				continue
+			}
+		}
+		if e != nil {
+			return draft, e
+		}
+		draft.claims, draft.items = append(draft.claims, answer.claims...), append(draft.items, answer.items...)
+		draft.dropped += answer.dropped
+	}
+	return draft, nil
+}
+
+// generateMeetingRecap drafts the selection of a person.
 func (s *Server) generateMeetingRecap(ctx context.Context, job IntelligenceJob, manifest SourceManifest) (IntelligenceResult, error) {
 	result := IntelligenceResult{SchemaVersion: 1, Operation: meetingRecapOperation, SourceSetHash: manifest.SourceSetHash, Limitations: []string{"Generated content can be wrong. Citations identify provenance and do not prove a claim."}}
 	sources := recapGroundedSources(recapManifestSegments(manifest))
@@ -87,32 +145,14 @@ func (s *Server) generateMeetingRecap(ctx context.Context, job IntelligenceJob, 
 	if c := s.opts.Intelligence; c.SummaryTimeout > 0 && c.SummaryTimeout < timeout {
 		timeout = c.SummaryTimeout
 	}
-	parts := recapParts(sources)
-	for len(parts) > 0 {
-		part := parts[0]
-		parts = parts[1:]
+	draft, e := draftRecapParts(recapParts(sources), false, func(part []GroundedSource) (ProviderOutput, error) {
 		call, cancel := context.WithTimeout(ctx, timeout)
-		out, e := s.opts.Intelligence.Summary.Generate(call, GroundedInput{Operation: meetingRecapOperation, Sources: part, Language: job.Selection.Language, Facts: DeterministicFacts{}})
-		cancel()
-		var refused *apiError
-		if errors.As(e, &refused) && refused.Code == "source_too_large" && len(part) > 1 {
-			half := len(part) / 2
-			parts = append([][]GroundedSource{part[:half], part[half:]}, parts...)
-			continue
-		}
-		if e != nil {
-			return result, e
-		}
-		keys := map[string]bool{}
-		for _, source := range part {
-			keys[source.Key] = true
-		}
-		claims, items, dropped, e := validateMeetingRecapOutput(out.Raw, keys)
-		if e != nil {
-			return result, e
-		}
-		result.Claims, result.RecapItems = append(result.Claims, claims...), append(result.RecapItems, items...)
-		result.Dropped += dropped
+		defer cancel()
+		return s.opts.Intelligence.Summary.Generate(call, GroundedInput{Operation: meetingRecapOperation, Sources: part, Language: job.Selection.Language, Facts: DeterministicFacts{}})
+	})
+	result.Claims, result.RecapItems, result.Dropped = draft.claims, draft.items, draft.dropped
+	if e != nil {
+		return result, e
 	}
 	if len(result.Claims) == 0 {
 		return result, intelligenceError(422, "invalid_output")

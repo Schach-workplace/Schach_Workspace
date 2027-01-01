@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -778,7 +779,11 @@ func (s *Server) recapView(tx *gorm.DB, a *access, rc *recapScope, recap *Connec
 			if e != nil {
 				return nil, e
 			}
-			views = append(views, map[string]any{"id": item.ID, "title": item.Title, "description": item.Description, "segmentIds": item.SegmentIDs, "ownerId": item.OwnerID, "reviewerId": item.ReviewerID, "departmentId": item.DepartmentID, "dueDate": item.DueDate, "priority": item.Priority, "sourceHash": item.SourceHash, "task": task})
+			owner := item.OwnerID
+			if recap.Origin == recapOriginAuto && item.TaskID == nil {
+				owner = "" // the server chooses nobody
+			}
+			views = append(views, map[string]any{"id": item.ID, "title": item.Title, "description": item.Description, "segmentIds": item.SegmentIDs, "ownerId": owner, "reviewerId": item.ReviewerID, "departmentId": item.DepartmentID, "dueDate": item.DueDate, "priority": item.Priority, "sourceHash": item.SourceHash, "task": task})
 		}
 		out["items"] = views
 	}
@@ -976,12 +981,16 @@ func recapItemSourceHash(recap ConnectMeetingRecap, segments []recapSegment, tit
 // description the person reviewed, ending with the source times. The server
 // adds no transcript text. The reviewed text may quote the meeting; nothing
 // checks for that, and the reviewer sees the sources next to it.
-func recapItemFields(item ConnectMeetingRecapItem, segments []recapSegment) (map[string]json.RawMessage, error) {
+func recapItemFields(item ConnectMeetingRecapItem, segments []recapSegment, origin string) (map[string]json.RawMessage, error) {
 	times := []string{}
 	for _, seg := range segments {
 		times = append(times, recapTimestamp(seg.StartMS)+"-"+recapTimestamp(seg.EndMS))
 	}
-	description := strings.TrimSpace(item.Description + "\n\nFrom an approved meeting recap. Meeting times: " + strings.Join(times, ", ") + ".")
+	from := "From an approved meeting recap."
+	if origin == recapOriginAuto {
+		from = "From the minutes of a meeting, written by the computer."
+	}
+	description := strings.TrimSpace(item.Description + "\n\n" + from + " Meeting times: " + strings.Join(times, ", ") + ".")
 	fields := map[string]json.RawMessage{}
 	for key, value := range map[string]string{"title": item.Title, "description": description, "ownerId": item.OwnerID, "reviewerId": item.ReviewerID, "departmentId": item.DepartmentID, "dueDate": item.DueDate, "priority": item.Priority} {
 		if value == "" {
@@ -1074,7 +1083,7 @@ func (s *Server) recapCheck(tx *gorm.DB, a *access, rc *recapScope, recap Connec
 		hashes[hash] = true
 		item := ConnectMeetingRecapItem{ID: newID("rci"), CompanyID: recap.CompanyID, RecapID: recap.ID, Position: int64(i + 1), Title: in.Title, Description: in.Description, SegmentIDs: in.SegmentIDs, OwnerID: in.OwnerID, ReviewerID: in.ReviewerID, DepartmentID: in.DepartmentID, DueDate: in.DueDate, Priority: in.Priority, SourceHash: hash}
 		// The task engine's own rules, now rather than after approval.
-		if _, e := recapTask(tx, a, item, cited); e != nil {
+		if _, e := recapTask(tx, a, item, cited, recap.Origin); e != nil {
 			return nil, nil, e
 		}
 		people[in.OwnerID] = true
@@ -1104,8 +1113,8 @@ func (s *Server) recapBlocked(tx *gorm.DB, a *access, rc *recapScope, recap Conn
 	return blocked, nil
 }
 
-func recapTask(tx *gorm.DB, a *access, item ConnectMeetingRecapItem, segments []recapSegment) (Task, error) {
-	fields, e := recapItemFields(item, segments)
+func recapTask(tx *gorm.DB, a *access, item ConnectMeetingRecapItem, segments []recapSegment, origin string) (Task, error) {
+	fields, e := recapItemFields(item, segments, origin)
 	if e != nil {
 		return Task{}, e
 	}
@@ -1247,9 +1256,11 @@ func (s *Server) approveRecap(w http.ResponseWriter, r *http.Request) error {
 }
 
 // discardRecap withdraws a draft or an approved recap. Its author may do so
-// as long as they can open it, also in an archived room.
+// as long as they can open it, also in an archived room. The minutes that the
+// server wrote go together with the record they were made from.
 func (s *Server) discardRecap(w http.ResponseWriter, r *http.Request) error {
 	state := ""
+	var after func(context.Context)
 	e := s.withRecapCall(w, r, func(tx *gorm.DB, a *access, rc *recapScope) error {
 		recap, _, e := s.loadRecap(tx, a, rc, r.PathValue("recap"))
 		if e != nil {
@@ -1258,12 +1269,19 @@ func (s *Server) discardRecap(w http.ResponseWriter, r *http.Request) error {
 		if recap.CreatedBy != a.User.ID {
 			return denied()
 		}
-		e = markRecapStale(tx, &recap, recapStateDiscarded, "", a.User.ID)
+		if recap.Origin == recapOriginAuto && recap.State == recapStateApproved {
+			after, e = s.deleteMinutes(tx, rc.room, &recap, a.User.ID)
+		} else {
+			e = markRecapStale(tx, &recap, recapStateDiscarded, "", a.User.ID)
+		}
 		state = recap.State // a recap that was already stale stays stale
 		return e
 	})
 	if e != nil {
 		return e
+	}
+	if after != nil {
+		after(context.WithoutCancel(r.Context()))
 	}
 	return respond(w, 200, map[string]any{"id": r.PathValue("recap"), "state": state})
 }
@@ -1290,6 +1308,10 @@ type recapTaskPlan struct {
 // role (leaders, viewers, managers) are listed, and the author confirms them.
 func (s *Server) planRecapTask(tx *gorm.DB, a *access, rc *recapScope, recap ConnectMeetingRecap, item ConnectMeetingRecapItem, segments []recapSegment) (recapTaskPlan, error) {
 	plan := recapTaskPlan{}
+	if recap.Origin == recapOriginAuto {
+		// Nobody was chosen: the task belongs to the person who makes it.
+		item.OwnerID = a.User.ID
+	}
 	cited, ok := pickSegments(segments, item.SegmentIDs)
 	if !ok {
 		return plan, conflict()
@@ -1313,7 +1335,7 @@ func (s *Server) planRecapTask(tx *gorm.DB, a *access, rc *recapScope, recap Con
 	if len(blocked) > 0 {
 		return plan, recapDestinationDenied()
 	}
-	task, e := recapTask(tx, a, item, cited)
+	task, e := recapTask(tx, a, item, cited, recap.Origin)
 	if e != nil {
 		return plan, e
 	}
@@ -1337,17 +1359,19 @@ func (s *Server) planRecapTask(tx *gorm.DB, a *access, rc *recapScope, recap Con
 	if plan.roleReaders, e = s.recapBlocked(tx, a, rc, recap, plan.audience); e != nil {
 		return plan, e
 	}
-	var job IntelligenceJob
-	if e := tx.Omit("result_json").First(&job, "id=? AND company_id=?", *recap.JobID, recap.CompanyID).Error; e != nil {
+	if recap.Origin != recapOriginAuto {
+		var job IntelligenceJob
+		if e := tx.Omit("result_json").First(&job, "id=? AND company_id=?", *recap.JobID, recap.CompanyID).Error; e != nil {
+			return plan, e
+		}
+		if job.State != "ready" || !job.ExpiresAt.After(time.Now()) {
+			return plan, recapError(409, "recap_basis_expired", "This recap can no longer create tasks: its draft expired, or your access changed. Generate it again.")
+		}
+		plan.basis = &IntelligenceBasis{JobID: job.ID, ResultHash: job.ResultHash, SourceSetHash: job.SourceSetHash, operation: meetingRecapOperation}
+	}
+	if plan.fields, e = recapItemFields(item, cited, recap.Origin); e != nil {
 		return plan, e
 	}
-	if job.State != "ready" || !job.ExpiresAt.After(time.Now()) {
-		return plan, recapError(409, "recap_basis_expired", "This recap can no longer create tasks: its draft expired, or your access changed. Generate it again.")
-	}
-	if plan.fields, e = recapItemFields(item, cited); e != nil {
-		return plan, e
-	}
-	plan.basis = &IntelligenceBasis{JobID: job.ID, ResultHash: job.ResultHash, SourceSetHash: job.SourceSetHash, operation: meetingRecapOperation}
 	plan.payload = map[string]any{"recapId": recap.ID, "itemId": item.ID, "sourceHash": item.SourceHash, "task": plan.fields, "roleReaderIds": plan.roleReaders, "intelligenceBasis": plan.basis}
 	if plan.existing != nil { // the confirmation covers the task as it is now
 		plan.payload["existingTaskId"], plan.payload["differences"] = plan.existing.ID, plan.differences
@@ -1419,14 +1443,11 @@ func (s *Server) previewRecapTask(w http.ResponseWriter, r *http.Request) error 
 		if e != nil {
 			return e
 		}
-		m, e := s.intelligencePublicationManifest(tx, a, plan.basis, true)
+		hash, e := s.recapTaskReviewHash(tx, a, recap, plan)
 		if e != nil {
 			return e
 		}
-		if e = intelligencePublicationScope(m, recap.ConversationID, []string{recap.CallID}); e != nil {
-			return e
-		}
-		out = map[string]any{"outcome": "created", "fields": plan.fields, "audienceUserIds": plan.audience, "roleReaderIds": plan.roleReaders, "reviewHash": intelligenceReviewedHash(a, plan.basis, plan.payload, plan.audience),
+		out = map[string]any{"outcome": "created", "fields": plan.fields, "audienceUserIds": plan.audience, "roleReaderIds": plan.roleReaders, "reviewHash": hash,
 			"notice": "The task is visible to the listed people. Some may open it by role although they did not take part in the transcript. Roles can change this later."}
 		if plan.existing != nil {
 			view := taskLinkPreview(*plan.existing)
@@ -1439,6 +1460,35 @@ func (s *Server) previewRecapTask(w http.ResponseWriter, r *http.Request) error 
 		return e
 	}
 	return respond(w, 200, out)
+}
+
+// recapTaskReviewHash binds the confirmation of the author to what they saw.
+func (s *Server) recapTaskReviewHash(tx *gorm.DB, a *access, recap ConnectMeetingRecap, plan recapTaskPlan) (string, error) {
+	if recap.Origin == recapOriginAuto {
+		return minutesTaskHash(a, recap, plan)
+	}
+	m, e := s.intelligencePublicationManifest(tx, a, plan.basis, true)
+	if e != nil {
+		return "", e
+	}
+	if e = intelligencePublicationScope(m, recap.ConversationID, []string{recap.CallID}); e != nil {
+		return "", e
+	}
+	return intelligenceReviewedHash(a, plan.basis, plan.payload, plan.audience), nil
+}
+
+// admitRecapTask is the gate before the first write of a task: the reviewed
+// task must still be the current one.
+func (s *Server) admitRecapTask(tx *gorm.DB, a *access, recap ConnectMeetingRecap, plan recapTaskPlan, reviewHash string) error {
+	if recap.Origin == recapOriginAuto {
+		current, e := minutesTaskHash(a, recap, plan)
+		if e == nil && reviewHash != current {
+			e = conflict()
+		}
+		return e
+	}
+	plan.basis.ReviewHash = reviewHash
+	return s.intelligencePublicationFirstWrite(tx, a, plan.basis, recap.ConversationID, []string{recap.CallID}, plan.payload, plan.audience)
 }
 
 // createRecapTask turns one approved item into one task. The publication gate,
@@ -1467,9 +1517,7 @@ func (s *Server) createRecapTask(w http.ResponseWriter, r *http.Request) error {
 		if !input.ConfirmAudience {
 			return invalid("Confirm who can see the task.")
 		}
-		plan.basis.ReviewHash = input.ReviewHash
-		messages := []string{recap.CallID}
-		if e := s.intelligencePublicationFirstWrite(tx, a, plan.basis, recap.ConversationID, messages, plan.payload, plan.audience); e != nil {
+		if e := s.admitRecapTask(tx, a, recap, plan, input.ReviewHash); e != nil {
 			return e
 		}
 		if plan.existing != nil {
