@@ -153,7 +153,7 @@ export function useCreateTask({ work, project, prefilled, onPrefilled, onProject
         ...(clearsOwner ? {
           ownerId: "",
           reviewerId: manual.reviewerId ?? "",
-          requiresApproval: manual.requiresApproval ?? !!found?.defaultRequiresApproval,
+          requiresApproval: manual.requiresApproval ?? false,
         } : {}),
         manual,
       };

@@ -76,7 +76,7 @@ it("sends manual overrides and leaves project metadata out of the request", () =
   } as ProjectDetail["project"];
   const start = newTaskDraft(work);
   const selected = { ...start, ...projectAssignment(start, work, project) };
-  expect(selected).toMatchObject({ ownerId: "me", departmentId: "mine", requiresApproval: true });
+  expect(selected).toMatchObject({ ownerId: "me", departmentId: "mine", requiresApproval: false });
   const manual = { reviewerId: "outside", requiresApproval: true };
   const edited = { ...selected, ...manual, manual, estimatedHours: "2,5", tags: "qa, qa" };
   const cleared = { ...edited, ...projectAssignment(edited, work) };

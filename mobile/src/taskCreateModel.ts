@@ -60,7 +60,8 @@ export function projectAssignment(draft: TaskCreateDraft, work: WorkData, projec
     ownerId: assigned,
     departmentId: assignedOwner ? taskOwnerDefaults(assignedOwner, work).departmentId : prior.departmentId,
     reviewerId: reviewer?.id ?? "",
-    requiresApproval: !!project.defaultRequiresApproval,
+    // As on the website: a project does not switch the approval on. The person does (owner, 1 January 2027)
+    requiresApproval: prior.requiresApproval,
     ...manual,
   };
 }
