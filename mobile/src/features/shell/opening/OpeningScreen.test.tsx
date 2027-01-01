@@ -349,6 +349,16 @@ describe("the look of the company", () => {
     expect(isOpen()).toBe(false);
   });
 
+  it("tells once that it is over, and not before the page is free", async () => {
+    const onOver = vi.fn();
+    await open({ signedIn: true, ready: false, onOver });
+    await pass(8000); // a slow start
+    expect([isOpen(), onOver.mock.calls.length]).toEqual([true, 0]);
+    await change({ ready: true });
+    await pass(12_000);
+    expect([isOpen(), onOver.mock.calls.length]).toEqual([false, 1]);
+  });
+
   it("shows the name of the app, no company and no building, while nobody is signed in", async () => {
     phone.stored.set(LOOK_KEY, "none");
     await open({ signedIn: false, ready: false });

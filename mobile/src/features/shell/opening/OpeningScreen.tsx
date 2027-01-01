@@ -103,13 +103,19 @@ export type OpeningScreenProps = {
   /** The pieces that Home shows for this person (homePieces in features/home/homeParts.ts). */
   pieces?: Pieces;
   onTryAgain: () => void;
+  /** Once, when the opening is gone and the page is free. */
+  onOver?: () => void;
   onceADay?: boolean;
   /** The app. It is there from the first moment, so it loads at the same time. */
   children: ReactNode;
 };
 
-export function OpeningScreen({ children, ...facts }: OpeningScreenProps) {
+export function OpeningScreen({ children, onOver, ...facts }: OpeningScreenProps) {
   const [open, setOpen] = useState(true);
+  const tellOver = useEffectEvent(() => onOver?.());
+  useEffect(() => {
+    if (!open) tellOver();
+  }, [open]);
   return (
     <View style={styles.fill}>
       <View style={styles.fill} aria-hidden={open}>

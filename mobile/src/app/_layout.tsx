@@ -6,7 +6,7 @@ import { AtkinsonHyperlegibleNext_700Bold } from "@expo-google-fonts/atkinson-hy
 import { AtkinsonHyperlegibleNext_800ExtraBold } from "@expo-google-fonts/atkinson-hyperlegible-next/800ExtraBold";
 import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { View } from "react-native";
 import { router, Stack, usePathname } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -120,7 +120,7 @@ const pageLayout: ComponentProps<typeof Stack>["screenLayout"] = ({ route, child
 const FIRST_PAGES = ["/", "/home", "/login"];
 
 /** The opening over the pages (M2-T08). Calls and messages stay above it. */
-function Opening({ children }: { children: ReactNode }) {
+function Opening({ onOver, children }: { onOver: () => void; children: ReactNode }) {
   const workspace = useWorkspace();
   const { session, work, saved, call, error, restoring, restore, refresh } = workspace;
   const pathname = usePathname();
@@ -142,6 +142,7 @@ function Opening({ children }: { children: ReactNode }) {
       noServer={!!strip?.server || (!!error && !work)}
       interrupted={interrupted}
       pieces={homePieces(workspace, new Date())}
+      onOver={onOver}
       onTryAgain={() => void (session ? refresh() : restore()).catch(() => {})}
     >
       {children}
@@ -155,13 +156,14 @@ function WorkspaceRoutes() {
   useLateLink();
   const { session, foreground, company, policyEpoch, reloadSession } = useWorkspace();
   const locked = !!session?.passwordChangeRequired;
+  const [openingOver, setOpeningOver] = useState(false);
   const scope = session ? JSON.stringify([session.user.id, company, policyEpoch]) : null;
 
   return (
     <AppMessages scope={scope} enabled={foreground}>
       <StatusBar style="auto" />
       <View style={{ flex: 1, backgroundColor: color.page }}>
-        <Opening>
+        <Opening onOver={() => setOpeningOver(true)}>
           {locked ? (
             <FirstPasswordScreen key={session?.user.id} onSaved={() => reloadSession()} />
           ) : (
@@ -174,7 +176,7 @@ function WorkspaceRoutes() {
         <IncomingCallHost />
         <NativeCallHost />
         <IosCallKitHost />
-        <AskAlertsSheet />
+        <AskAlertsSheet openingOver={openingOver} />
       </>}
     </AppMessages>
   );
