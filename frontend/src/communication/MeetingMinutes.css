@@ -1,0 +1,35 @@
+/* The sign of the minutes stands beside the sign of a recording */
+.connect-call-signs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.connect-call-signs > .connect-recording-banner {
+  flex: 1 1 260px;
+}
+
+/* One part of a meeting that is over: its state, and what can be done */
+.meeting-minutes-result {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.meeting-minutes-result > p {
+  flex: 1 1 14rem;
+  margin: 0;
+  font-size: 0.9375rem;
+}
+.meeting-minutes-result > [role='alert'] {
+  flex-basis: 100%;
+  color: var(--destructive);
+}
+.meeting-minutes-files {
+  justify-content: flex-start;
+  margin-top: 0;
+}
+.meeting-exit-dialog .connect-error {
+  margin: 0;
+  padding: 12px 20px 0;
+}

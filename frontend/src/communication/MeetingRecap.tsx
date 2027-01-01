@@ -4,19 +4,27 @@
 // Nothing is shared and no task exists until the person approves, and each
 // item needs an owner they chose. The server re-checks everything; a recap
 // whose transcript changed arrives as "stale" with no text.
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { FieldGroup } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { SelectOption, WorkspaceSelect } from '@/components/ui/workspace-select';
-import { FileText, NotebookPen } from 'lucide-react';
+import { Download, FileText, NotebookPen, NotebookText } from 'lucide-react';
 import { ConnectModal } from './ConnectModal';
 import './MeetingDialogs.css';
 import { ApiError } from '../data/api';
 import { businessKey } from '../data/businessAttempts';
 import { communicationRequest } from './api';
+import { webCaptionApi } from './callCaptionsClient';
+import { Transcript } from './CallTranscripts';
+import { MinutesStatus } from './MeetingMinutes';
+import { useMeetingMinutes } from './useMeetingMinutes';
+import { saveTextFile } from './saveTextFile';
+import type { TranscriptLine } from '../../../shared/communication/callCaptions';
+import { minutesTitle, type MeetingMinutes } from '../../../shared/communication/meetingMinutes';
+import { minutesText } from '../../../shared/communication/storage';
 import {
   RECAP_POLL_MS,
   RECAP_STATE_LABEL,
@@ -75,14 +83,25 @@ const SEARCH_PEOPLE_FROM = 9;
 
 const NOT_HERE = 'There is no recap or transcript here for you.';
 
+/** A plain call has no minutes, so nothing tells that they are off. */
+const minutesShown = ({ state }: MeetingMinutes, ofMeeting: boolean) => state !== 'unavailable' && (ofMeeting || state !== 'off');
+/** The server writes the minutes by itself: until they are finished, only their state is shown. */
+const finished = ({ origin, state }: Recap) => origin !== 'auto' || state === 'approved';
+
 export default function MeetingRecap({
   company,
   call,
+  ofMeeting = false,
+  title = '',
   people,
   onClose,
 }: {
   company: string;
   call: string;
+  /** false: only the call is known. It can still be the call of a meeting. */
+  ofMeeting?: boolean;
+  /** The name of the meeting, for the file of the minutes. */
+  title?: string;
   people: readonly RecapPerson[];
   onClose: () => void;
 }) {
@@ -99,6 +118,16 @@ export default function MeetingRecap({
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [find, setFind] = useState('');
+  const tools = useMeetingMinutes(company, call, true);
+  const minutes = tools.minutes && minutesShown(tools.minutes, ofMeeting) ? tools.minutes : null;
+  const ready = minutes?.state === 'ready';
+  const minutesId = ready ? minutes.recapId : '';
+  const writing = minutes?.state === 'writing' || minutes?.state === 'listening';
+  // The words of the minutes. A transcript from captions is another one.
+  const recordId = ready || minutes?.state === 'failed' ? minutes.transcriptId : '';
+  const captions = useMemo(() => webCaptionApi(company), [company]);
+  const [record, setRecord] = useState(false);
+  const [withdraw, setWithdraw] = useState(false);
   const alive = useRef(true);
   // One key per selection: a retry after a lost answer is the same recap.
   const attempt = useRef(businessKey());
@@ -114,6 +143,7 @@ export default function MeetingRecap({
     setFind('');
     setPreview(null);
     setTask(null);
+    setWithdraw(false);
   }
   async function act(work: () => Promise<void>) {
     if (busy) return;
@@ -170,6 +200,44 @@ export default function MeetingRecap({
       const answer = parseRecap(await ask(recapPath(call, recapId)));
       if (alive.current) show(answer);
     });
+  // The minutes are the result of a meeting: they open by themselves, once, also when they get ready meanwhile.
+  const opened = useRef('');
+  useEffect(() => {
+    if (!loaded || busy || !minutesId || recap || selecting || opened.current === minutesId) return;
+    opened.current = minutesId;
+    void open(minutesId);
+  }, [loaded, busy, minutesId, recap, selecting]);
+  // Now there are words that were not there when the list was read.
+  const wasWriting = useRef(false);
+  useEffect(() => {
+    if (wasWriting.current && ready) void loadList().then(() => setError('')).catch(() => undefined);
+    wasWriting.current = writing;
+  }, [ready, writing]);
+  const save = () =>
+    act(async () => {
+      const lines: TranscriptLine[] = [];
+      for (let after = 0; minutes!.transcriptId; ) {
+        const page = await captions.transcript(minutes!.transcriptId, after);
+        lines.push(...page.segments);
+        if (page.next <= after) break;
+        after = page.next;
+      }
+      if (!alive.current) return;
+      const result = recap?.id === minutesId ? recap : null;
+      // Who took part. The server names them all only to the host, the others read who got the minutes.
+      const who = result && (result.eligibleUserIds.length ? result.eligibleUserIds : result.recipientIds);
+      const took = who?.map((one) => people.find((p) => p.id === one)?.name ?? '') ?? lines.map((line) => line.speakerName);
+      const began = new Date(minutes!.startedAt);
+      const day = Number.isNaN(began.getTime()) ? '' : began.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+      const heading = title ? `Minutes of ${title}` : 'Minutes';
+      saveTextFile(
+        [heading, day].filter(Boolean).join(', ') + '.txt',
+        minutesText({
+          title: heading, startedAt: minutes!.startedAt, people: [...new Set(took)], minutes: minutes!, recap: result,
+          ownerName: (one) => people.find((p) => p.id === one)?.name ?? '', lines,
+        }),
+      );
+    });
   const back = () => {
     show(null);
     setSelecting(false);
@@ -218,7 +286,9 @@ export default function MeetingRecap({
   const discard = () =>
     act(async () => {
       await ask(recapPath(call, recap!.id, 'discard'), 'POST');
-      if (alive.current) back();
+      if (!alive.current) return;
+      back();
+      void tools.refresh();
     });
   const checkTask = (item: RecapItem) =>
     act(async () => {
@@ -243,37 +313,72 @@ export default function MeetingRecap({
   const fits = !!sources && selectionFits(size, sources.limits);
   const others = recap?.eligibleUserIds.filter((person) => person !== recap.createdBy) ?? [];
   const found = others.filter((person) => name(person).toLocaleLowerCase().includes(find.trim().toLocaleLowerCase()));
+  const shown = recaps.filter(finished);
+  // The result on the page is the minutes, not a recap that a person wrote.
+  const written = recap ? recap.origin === 'auto' || recap.id === minutesId : ready;
+  const minutesResult = !!recap && written && recap.state === 'approved';
+  // A recap that somebody wrote needs no words about minutes that do not exist, or that are another result.
+  const tellsMinutes = ready ? written : writing || minutes?.state === 'failed' || !recap;
+  const named = recap ? written : !!minutes && minutes.state !== 'off';
   return (
-    <ConnectModal wide title="Meeting recap" description="Review summaries and action items drafted from selected transcript segments." onClose={onClose}>
+    <ConnectModal
+      wide
+      title={named ? minutesTitle({ state: 'ready' }) : 'Meeting recap'}
+      description={named
+        ? 'What was agreed, the next steps and the written record of the meeting.'
+        : 'Review summaries and action items drafted from selected transcript segments.'}
+      onClose={onClose}
+    >
       <div className="meeting-recap-content connect-recap" aria-busy={busy}>
         {!loaded && <p role="status">Loading…</p>}
-        {error && <p role="alert">{error}</p>}
+        {/* Minutes that are not ready have their own words */}
+        {error && !(minutes && error === NOT_HERE) && <p role="alert">{error}</p>}
+
+        {minutes && tellsMinutes && !selecting && (
+          <>
+            <MinutesStatus minutes={minutes} tools={tools} />
+            {(recordId || ready) && (
+              <div className="connect-recording-actions meeting-minutes-files">
+                {recordId && (
+                  <Button type="button" className="button button-secondary" onClick={() => setRecord(true)}>
+                    <NotebookText aria-hidden="true" /> Written record
+                  </Button>
+                )}
+                {ready && (
+                  <Button type="button" className="button button-secondary" disabled={busy} onClick={() => void save()}>
+                    <Download aria-hidden="true" /> Save as text file
+                  </Button>
+                )}
+              </div>
+            )}
+          </>
+        )}
 
         {loaded && !recap && !selecting && sources && (
           <>
-            {recaps.length === 0 && <div className="meeting-recap-empty">
+            {shown.length === 0 && !minutes && <div className="meeting-recap-empty">
               <span className="meeting-recap-icon"><NotebookPen aria-hidden="true" /></span>
               <h3>No recap of this call yet.</h3>
               {sources.canCreate && sources.complete && selectable.length > 0 && <p>Select transcript segments to draft a recap.</p>}
             </div>}
             <ul className="connect-recap-list">
-              {recaps.map((r) => (
+              {shown.map((r) => (
                 <li key={r.id}>
                   <span>
-                    {RECAP_STATE_LABEL[r.state]} · {r.mine ? 'You' : name(r.createdBy)}
+                    {r.origin === 'auto' ? minutesTitle({ state: 'ready' }) : <>{RECAP_STATE_LABEL[r.state]} · {r.mine ? 'You' : name(r.createdBy)}</>}
                     {r.createdAt ? ` · ${new Date(r.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : ''}
                   </span>
                   <Button type="button" className="button button-secondary button-small" disabled={busy} onClick={() => void open(r.id)}>
-                    Open recap
+                    {r.origin === 'auto' ? 'Open minutes' : 'Open recap'}
                   </Button>
                 </li>
               ))}
             </ul>
-            {unavailable && <p role="status" className="meeting-recap-notice"><FileText aria-hidden="true" />{unavailable}</p>}
-            {!unavailable && !sources.transcripts.some((t) => t.complete) && (
+            {unavailable && !minutes && <p role="status" className="meeting-recap-notice"><FileText aria-hidden="true" />{unavailable}</p>}
+            {!unavailable && !minutes && !sources.transcripts.some((t) => t.complete) && (
               <p role="status" className="meeting-recap-notice"><FileText aria-hidden="true" />A recap needs a finished transcript. This call has none that you can read.</p>
             )}
-            {!unavailable && sources.canCreate && sources.complete && selectable.length > 0 && (
+            {!unavailable && !writing && sources.canCreate && sources.complete && selectable.length > 0 && (
               <Button type="button" className="button button-primary" onClick={() => setSelecting(true)}>
                 Choose transcript segments
               </Button>
@@ -337,12 +442,13 @@ export default function MeetingRecap({
         )}
 
         {recap && (
-          <section aria-label={RECAP_STATE_LABEL[recap.state]}>
-            <p role="status">
+          <section aria-label={minutesResult ? minutesTitle({ state: 'ready' }) : RECAP_STATE_LABEL[recap.state]}>
+            {/* Nobody approved the minutes: the note above says who wrote them */}
+            {!minutesResult && <p role="status">
               <strong>{RECAP_STATE_LABEL[recap.state]}</strong>
               {recap.state === 'generating' && ' by the local model. You can close this and come back.'}
               {(recap.state === 'failed' || recap.state === 'stale') && '. ' + recapReason(recap.reason)}
-            </p>
+            </p>}
 
             {recap.state === 'draft' && review && (
               <FieldGroup
@@ -490,7 +596,7 @@ export default function MeetingRecap({
 
             {recap.state === 'approved' && (
               <>
-                <h3>Summary</h3>
+                <h3>{written ? 'What was agreed' : 'Summary'}</h3>
                 <ul>
                   {recap.summary.map((line, i) => (
                     <li key={i}>
@@ -499,17 +605,18 @@ export default function MeetingRecap({
                     </li>
                   ))}
                 </ul>
-                <h3>Action items</h3>
-                {recap.items.length === 0 && <p>No action items.</p>}
+                <h3>{written ? 'Next steps' : 'Action items'}</h3>
+                {recap.items.length === 0 && <p>{written ? 'No next steps.' : 'No action items.'}</p>}
                 <ul className="connect-recap-list">
                   {recap.items.map((item) => (
                     <li key={item.id}>
                       <div>
                         <strong>{item.title}</strong>
                         {item.description && <p>{item.description}</p>}
-                        <p className="connect-hint">
+                        {/* The computer does not always know who does it */}
+                        {(item.ownerId || !written) && <p className="connect-hint">
                           Owner: {name(item.ownerId)}
-                        </p>
+                        </p>}
                         <Cited ids={item.segmentIds} sources={recap.sources} label={item.title} />
                         {item.task.state === 'available' && (
                           <p>
@@ -565,7 +672,7 @@ export default function MeetingRecap({
                   ))}
                 </ul>
                 {recap.mine && !recap.canCreateTasks && recap.items.some((i) => i.task.state === 'none') && (
-                  <p role="status">This recap can no longer create tasks. Make a new recap to continue.</p>
+                  <p role="status">{written ? 'These minutes' : 'This recap'} can no longer create tasks. Make a new recap to continue.</p>
                 )}
               </>
             )}
@@ -575,14 +682,29 @@ export default function MeetingRecap({
                 <Button type="button" className="button" onClick={back}>
                   Back
                 </Button>
-                {recap.mine && recap.state !== 'stale' && recap.state !== 'discarded' && (
-                  <Button type="button" className="button" disabled={busy} onClick={() => void discard()}>
-                    {recap.state === 'approved' ? 'Withdraw recap' : 'Discard'}
+                {recap.mine && recap.state !== 'stale' && recap.state !== 'discarded' && !withdraw && (
+                  <Button type="button" className="button" disabled={busy} onClick={() => (minutesResult ? setWithdraw(true) : void discard())}>
+                    {recap.state === 'approved' ? (written ? 'Withdraw minutes' : 'Withdraw recap') : 'Discard'}
                   </Button>
                 )}
               </div>
             )}
+            {withdraw && (
+              // They are the result for everybody, so this asks first.
+              <div role="group" aria-label="Withdraw these minutes?" className="connect-recording-actions">
+                <span role="status">Withdraw these minutes? Nobody can read them any more. Tasks that were made from them stay.</span>
+                <Button type="button" autoFocus className="button button-secondary" disabled={busy} onClick={() => setWithdraw(false)}>Keep</Button>
+                <Button type="button" className="button button-secondary connect-danger" disabled={busy} onClick={() => void discard()}>Withdraw for everybody</Button>
+              </div>
+            )}
           </section>
+        )}
+        {record && recordId && (
+          <Transcript id={recordId} api={captions} revision={0} minutes onClose={() => setRecord(false)} onChanged={() => {
+            // Deleting the record deletes the minutes too.
+            back();
+            void tools.refresh();
+          }} />
         )}
       </div>
     </ConnectModal>

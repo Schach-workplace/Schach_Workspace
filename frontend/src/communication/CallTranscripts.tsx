@@ -95,7 +95,15 @@ function Line({ line, onCorrect }: { line: TranscriptLine; onCorrect: (line: Tra
   );
 }
 
-function Transcript({ id, api, revision, onClose, onChanged }: { id: string; api: CaptionApi; revision: number; onClose: () => void; onChanged: () => void }) {
+export function Transcript({ id, api, revision, minutes = false, onClose, onChanged }: {
+  id: string;
+  api: CaptionApi;
+  revision: number;
+  /** The written record of a meeting: nobody was asked, and everybody who took part may read it. */
+  minutes?: boolean;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
   const [view, setView] = useState<TranscriptView | null>(null);
   const [lines, setLines] = useState<TranscriptLine[]>([]);
   const [error, setError] = useState('');
@@ -159,7 +167,8 @@ function Transcript({ id, api, revision, onClose, onChanged }: { id: string; api
     <Modal
       open
       wide
-      title="Call transcript"
+      layer={minutes ? 120 : undefined}
+      title={minutes ? 'Written record' : 'Call transcript'}
       description={view ? when(view) : undefined}
       onClose={onClose}
       // Escape in a correction closes the editor, not the transcript.
@@ -175,10 +184,12 @@ function Transcript({ id, api, revision, onClose, onChanged }: { id: string; api
       {view && (
         <>
           <p className="connect-hint">
-            Written by speech recognition, so it can be wrong. The host, the people who agreed and company admins can read it.{' '}
+            {minutes
+              ? 'Written by the computer, so it can be wrong. The people of the company who took part and company admins can read it.'
+              : 'Written by speech recognition, so it can be wrong. The host, the people who agreed and company admins can read it.'}{' '}
             {expiryText(view)}.{!view.complete && ' The last words are still being written.'}
             {view.adminAccess && ' You read this as a company admin, and that is recorded.'}
-            {view.gaps > 0 && ' Some speech could not be captioned and is missing here.'}
+            {view.gaps > 0 && (minutes ? ' Some parts could not be written down and are missing here.' : ' Some speech could not be captioned and is missing here.')}
           </p>
           {lines.length ? (
             <ol className="connect-transcript" aria-label="Transcript">
@@ -187,13 +198,13 @@ function Transcript({ id, api, revision, onClose, onChanged }: { id: string; api
               ))}
             </ol>
           ) : (
-            <p>Nothing was captioned.</p>
+            <p>{minutes ? 'Nothing was written down.' : 'Nothing was captioned.'}</p>
           )}
           {view.canDelete && (
             <div className="connect-recording-actions">
               {confirm ? (
                 <>
-                  <span role="status">Delete this transcript for everyone?</span>
+                  <span role="status">{minutes ? 'Delete this written record for everyone?' : 'Delete this transcript for everyone?'}</span>
                   <Button className="button button-secondary" disabled={busy} onClick={() => setConfirm(false)}>
                     Keep
                   </Button>
@@ -203,7 +214,7 @@ function Transcript({ id, api, revision, onClose, onChanged }: { id: string; api
                 </>
               ) : (
                 <Button className="button button-secondary connect-danger" onClick={() => setConfirm(true)}>
-                  Delete transcript
+                  {minutes ? 'Delete written record' : 'Delete transcript'}
                 </Button>
               )}
             </div>
@@ -214,11 +225,12 @@ function Transcript({ id, api, revision, onClose, onChanged }: { id: string; api
   );
 }
 
-/** The company administrator's captions switch and list; nobody else sees them (403). */
+/** The company administrator's switches for captions and minutes, and the list; nobody else sees them (403). */
 function CompanyCaptions({ api, revision, onRecap }: { api: CaptionApi; revision: number; onRecap?: (callId: string) => void }) {
   const [all, setAll] = useState<TranscriptView[] | null>(null);
   const [open, setOpen] = useState('');
   const [settings, setSettings] = useState<CaptionSettings | null>(null);
+  const minutesHint = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -237,6 +249,14 @@ function CompanyCaptions({ api, revision, onRecap }: { api: CaptionApi; revision
       setError(captionErrorText(e));
     });
   if (!settings) return null;
+  const save = (send: Promise<CaptionSettings>) => {
+    setBusy(true);
+    setError('');
+    send
+      // One switch never takes the other one away
+      .then((next) => setSettings((old) => ({ ...old, ...next })), (e) => setError(captionErrorText(e)))
+      .finally(() => setBusy(false));
+  };
   return (
     <div>
       {settings.configured && (
@@ -245,17 +265,25 @@ function CompanyCaptions({ api, revision, onRecap }: { api: CaptionApi; revision
         type="checkbox"
         checked={settings.enabled}
         disabled={busy}
-        onChange={(event) => {
-          setBusy(true);
-          setError('');
-          api
-            .saveSettings(event.target.checked)
-            .then(setSettings, (e) => setError(captionErrorText(e)))
-            .finally(() => setBusy(false));
-        }}
+        onChange={(event) => save(api.saveSettings(event.target.checked))}
       />
       Allow live captions in this company
     </label>
+      )}
+      {settings.minutesEnabled !== undefined && (
+        <label className="connect-caption-announce">
+          <input
+            type="checkbox"
+            checked={settings.minutesEnabled}
+            disabled={busy}
+            aria-describedby={minutesHint}
+            onChange={(event) => save(api.saveMinutes(event.target.checked))}
+          />
+          Write minutes of every meeting
+          <span id={minutesHint} className="connect-hint">
+            {settings.minutesEnabled ? 'Everybody who took part gets them after the meeting' : 'No meeting is written down by itself'}
+          </span>
+        </label>
       )}
       <Button
         className="button button-secondary button-small"

@@ -3,7 +3,7 @@ import { webEnv } from '@/webEnv';
 // words as in the app (features/meetings/list/MeetingRow and MeetingDetailScreen).
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import {
-  CalendarPlus, ChevronDown, Ellipsis, FileText, Link2, MessageSquare, Pencil, Phone, Repeat, UserPlus, Users, Video,
+  CalendarPlus, ChevronDown, Ellipsis, Link2, MessageSquare, Pencil, Phone, Repeat, UserPlus, Users, Video,
 } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,7 @@ import {
   type MeetingResponse,
 } from '../../../shared/communication/meetings';
 import { timeZoneLabel, whenLabel } from './meetingForm';
+import { MinutesOfCall } from './MeetingMinutes';
 import './MeetingRow.css';
 
 export type MeetingRowAction =
@@ -209,9 +210,7 @@ function MeetingDetails({ id, company, userId, meeting: o, title, zone, now, nam
         )}
         {status !== 'cancelled' && <Button type="button" size="workspace" className="button button-secondary" disabled={busy} onClick={() => onAction('chat')}><MessageSquare aria-hidden="true" /> Meeting chat</Button>}
         {status === 'ended' && calls.map((call, index) => (
-          <Button key={call} type="button" size="workspace" className="button button-secondary" disabled={busy} onClick={() => onRecap(call)}>
-            <FileText aria-hidden="true" /> {calls.length > 1 ? `Meeting recap, part ${index + 1}` : 'Meeting recap'}
-          </Button>
+          <MinutesOfCall key={call} company={company} call={call} part={calls.length > 1 ? index + 1 : undefined} disabled={busy} onOpen={() => onRecap(call)} />
         ))}
         {status === 'ended' && calls.length > 0 && <Button type="button" size="workspace" className="button button-secondary" disabled={busy} onClick={() => onAction('recordings')}><Video aria-hidden="true" /> Recordings</Button>}
         <a

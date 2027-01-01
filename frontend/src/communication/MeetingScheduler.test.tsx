@@ -498,6 +498,38 @@ it('plans with one person in the private conversation', async () => {
   expect(onScheduled).toHaveBeenCalledOnce();
 });
 
+it('takes minutes unless the person turns them off', async () => {
+  await planWith('Alice');
+  const box = screen.getByRole('checkbox', { name: 'Take minutes' });
+  expect(box.getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByText(/written down, when your company has minutes on/)).toBeTruthy();
+  fireEvent.click(box);
+  expect(screen.getByText('This meeting is not written down.')).toBeTruthy();
+  await schedule();
+  expect(posted().at(-1)).toEqual(['meetings', expect.objectContaining({ takeMinutes: false })]);
+});
+
+it('changes the minutes of a planned meeting, and hides the switch on an older server', async () => {
+  const onChanged = agenda(Date.parse('2027-03-12T00:00:00Z'));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit series' }));
+  await screen.findByLabelText('Date');
+  expect(screen.queryByRole('checkbox', { name: 'Take minutes' })).toBeNull();
+  cleanup();
+  const extra = detail.extra;
+  detail.extra = { ...extra, takeMinutes: true };
+  try {
+    const changed = agenda(Date.parse('2027-03-12T00:00:00Z'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit series' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Take minutes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+    expect(api.calls.find((c) => c.method === 'PATCH')?.body).toEqual({ expectedVersion: 4, takeMinutes: false });
+  } finally {
+    detail.extra = extra;
+  }
+  expect(onChanged).not.toHaveBeenCalled();
+});
+
 it('shows every colleague by name, also from other departments, and invites several of them', async () => {
   api.directory = [{ id: 'owner', name: 'Owner', title: '' }, { id: 'alice', name: 'Alice', title: '' }, { id: 'far', name: 'Farida', title: 'Site engineer' }, { id: 'omar', name: 'Omar', title: 'Accountant' }];
   await planWith('Alice', 'Farida Site engineer', 'Omar Accountant');

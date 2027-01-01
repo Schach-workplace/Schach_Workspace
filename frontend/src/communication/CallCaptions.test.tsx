@@ -252,6 +252,30 @@ it('shows the company switch only to its administrators', async () => {
   await waitFor(() => expect(enabled).toBe(false));
 });
 
+it('has the switch for minutes only when the server knows minutes, and it leaves the captions alone', async () => {
+  const settings = { enabled: true, configured: true };
+  routes['GET /companies/c1/caption-settings'] = () => settings;
+  const view = render(<CallTranscripts conversation="room" api={webCaptionApi('c1')} />);
+  await screen.findByRole('checkbox', { name: /Allow live captions/ });
+  expect(screen.queryByRole('checkbox', { name: /Write minutes/ })).toBeNull();
+  view.unmount();
+  routes['GET /companies/c1/caption-settings'] = () => ({ ...settings, minutesEnabled: false });
+  routes['PUT /companies/c1/caption-settings'] = ({ body }) => ({ ...settings, ...body });
+  render(<CallTranscripts conversation="room" api={webCaptionApi('c1')} />);
+  const box = (await screen.findByRole('checkbox', { name: /Write minutes of every meeting/ })) as HTMLInputElement;
+  expect(box.checked).toBe(false);
+  expect(screen.getByText('No meeting is written down by itself')).toBeTruthy();
+  fireEvent.click(box);
+  await waitFor(() => expect(box.checked).toBe(true));
+  expect(screen.getByText('Everybody who took part gets them after the meeting')).toBeTruthy();
+  expect(sent('/companies/c1/caption-settings', 'PUT')).toEqual([{ minutesEnabled: true }]);
+  // An answer without the other switch does not take it away.
+  routes['PUT /companies/c1/caption-settings'] = () => settings;
+  fireEvent.click(screen.getByRole('checkbox', { name: /Allow live captions/ }));
+  await waitFor(() => expect(sent('/companies/c1/caption-settings', 'PUT')).toHaveLength(2));
+  expect((screen.getByRole('checkbox', { name: /Write minutes/ }) as HTMLInputElement).checked).toBe(true);
+});
+
 it('lists and opens every company transcript for an admin, and says reads are recorded', async () => {
   const row = { id: 'cap_9', callId: 'call', startedAt: '2026-12-17T10:00:00Z', expiresAt: new Date(Date.now() + 86_400_000).toISOString(), complete: true, access: 'admin', roomTitle: 'Finance', meetingTitle: 'Budget' };
   routes['GET /companies/c1/conversations/room/transcripts'] = () => ({ transcripts: [] });

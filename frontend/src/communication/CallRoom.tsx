@@ -57,7 +57,7 @@ import StagePanel, { type StageContext } from './StagePanel';
 import { joinedInAnotherTab } from '../../../shared/communication/stage';
 import { CallModerationBar } from './CallModerationBar';
 import { moderationPaths, moderationRequest } from '../../../shared/communication/meetingModeration';
-import { readRecording } from '../../../shared/communication/callRecording';
+import { readRecording, recordingNeedsConsent } from '../../../shared/communication/callRecording';
 import {
   CallRecordingActions,
   CallRecordingBanner,
@@ -65,6 +65,8 @@ import {
   type CallRecordingSupport,
 } from './CallRecordingControls';
 import { CallCaptionsActions, CallCaptionsPanel, useCallCaptions, type CallCaptionsSupport } from './CallCaptions';
+import { MinutesActions, MinutesNotice, MinutesSign, minutesChange, StopMinutes } from './MeetingMinutes';
+import { useMeetingMinutes, useMinutesNotice } from './useMeetingMinutes';
 import { communicationRequest } from './api';
 import { acquireRealtime } from './realtime';
 
@@ -428,6 +430,18 @@ export default function CallRoom({
   const meetingPresentation = !!meeting && !session;
   const compact = connectPresentation || meetingPresentation;
   const scopedConversation = conversationId ?? connection.call.conversationId;
+  // Only a meeting is written down, never a plain call, a huddle or a stage of its own.
+  const minutes = useMeetingMinutes(company ?? '', connection.call.id, meetingPresentation, {
+    live: true, userId, conversationId: scopedConversation,
+  });
+  const minutesTold = useMinutesNotice([userId, company, meeting?.meetingId, meeting?.occurrenceId].join('|'), minutes.minutes);
+  const [stopMinutes, setStopMinutes] = useState(false);
+  const [minutesStopped, setMinutesStopped] = useState(false);
+  useEffect(() => {
+    if (!minutesStopped) return;
+    const timer = window.setTimeout(() => setMinutesStopped(false), 6000);
+    return () => window.clearTimeout(timer);
+  }, [minutesStopped]);
   const [connectTab, setConnectTab] = useState<ConnectCallTab | null>(null);
   const connectPanelId = useId();
   const connectPanelTrigger = useRef<HTMLElement | null>(null);
@@ -939,10 +953,26 @@ export default function CallRoom({
           })}
     </span>
   );
+  const askStopMinutes = () => {
+    setMoreOpen(false);
+    setStopMinutes(true);
+  };
+  const closeStopMinutes = () => {
+    minutes.clearProblem();
+    setStopMinutes(false);
+    // "More" is closed by now: the focus goes to its button
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[aria-controls="${moreId}"]`)?.focus({ preventScroll: true }));
+  };
+  // Another person can stop them while the question is open
+  const stopAsked = stopMinutes && !!minutes.minutes && minutesChange(minutes.minutes) === 'stop';
+  // The notice waits until no other dialog is open. The question of the captions is none: nobody has to answer it.
+  const minutesNotice = !reconnectEnd && !exitAction && !inviteOpen && !moreOpen && !settingsOpen && !stopAsked &&
+    !(recording.supported && recordingNeedsConsent(recording.recording)) ? minutesTold.notice : null;
   const callFeatures = (
     <>
       <CallRecordingActions state={recording} />
       <CallCaptionsActions state={captions} />
+      <MinutesActions tools={minutes} onStop={askStopMinutes} />
     </>
   );
   const notices = (
@@ -950,6 +980,7 @@ export default function CallRoom({
       {!!(connection.prejoin?.warning || mediaState.notice) && !failed && (
         <p aria-live="polite" className="connect-hint">{mediaState.notice || connection.prejoin?.warning}</p>
       )}
+      {minutesStopped && minutes.minutes?.state !== 'listening' && <p role="status" className="connect-hint">Minutes stopped</p>}
       {!!(mediaState.failure || error) && (
         <p role="alert" className="connect-error">{mediaState.failure || error}</p>
       )}
@@ -1086,7 +1117,17 @@ export default function CallRoom({
         />
       )}
       {/* T044: always visible while a recording is pending or running. */}
-      <CallRecordingBanner state={recording} />
+      <CallRecordingBanner state={recording} beside={minutes.minutes?.state === 'listening' ? <MinutesSign minutes={minutes.minutes} /> : undefined} />
+      {minutesNotice && (
+        <MinutesNotice
+          minutes={minutesNotice}
+          onOk={minutesTold.noticeRead}
+          onLeave={() => {
+            minutesTold.noticeRead();
+            requestLeave();
+          }}
+        />
+      )}
       {/* T045: the captions notice, consent and the captions themselves. */}
       <CallCaptionsPanel state={captions} />
       <LiveKitRoom
@@ -1300,6 +1341,18 @@ export default function CallRoom({
       )}
     </Modal>
     {company && meeting && meetingInvite && inviteOpen && <MeetingRoomInvite company={company} meeting={meetingInvite} occurrenceId={meeting.occurrenceId} onClose={closeInvite} />}
+    {stopAsked && (
+      <StopMinutes
+        busy={minutes.busy === 'stop'}
+        problem={minutes.problem}
+        onClose={closeStopMinutes}
+        onStop={() => void minutes.stop().then((stopped) => {
+          if (!stopped) return; // the question stays open and says why
+          closeStopMinutes();
+          setMinutesStopped(true);
+        })}
+      />
+    )}
     {exitAction && (
       <Modal open layer={120} title={meetingPresentation
         ? exitAction === 'end' ? 'End meeting for everyone?' : 'Leave meeting?'

@@ -26,6 +26,7 @@ const people = [
 ];
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   env.request.mockReset();
   vi.useRealTimers();
 });
@@ -226,6 +227,123 @@ it('explains a missing model, and an older server or unreadable transcript, with
   server({});
   mount();
   await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('There is no recap or transcript here for you.'));
+});
+
+const minutesAnswer = (extra: object = {}) => ({
+  state: 'ready', reason: '', transcriptId: 'cap_m', recapId: 'rcp_1', summary: true, checked: false, pending: 0, gaps: 2,
+  startedAt: '2026-12-17T09:00:00Z', endedAt: '2026-12-17T10:00:00Z', retentionDays: 10, canControl: false, ...extra,
+});
+const spoken = { transcript: { id: 'cap_m', startedAt: '2026-12-17T09:00:00Z', complete: true, state: 'ended', expiresAt: new Date(Date.now() + 86_400_000).toISOString() }, segments: [{ segmentId: 's1', revision: 1, startMs: 65000, endMs: 66000, speakerName: 'Asha', text: 'We pour on Monday.', consentState: 'granted' }], next: 0 };
+const ofMeeting = () => render(<MeetingRecap company="c" call="call" ofMeeting title="Site review" people={people} onClose={() => {}} />);
+
+it('opens the minutes by themselves, says who wrote them, and saves them as a file', async () => {
+  const recaps = [{ ...recapApprovedAnswer().recap, origin: 'auto' }];
+  server({
+    'GET /minutes': minutesAnswer(),
+    'GET /recaps': { recaps },
+    'GET /recap-sources': recapSourcesAnswer(),
+    'GET /recaps/rcp_1': recapApprovedAnswer({ state: 'none' }, { origin: 'auto', mine: false }),
+    'GET /companies/c/transcripts/cap_m': spoken,
+  });
+  ofMeeting();
+  expect(await screen.findByRole('heading', { name: 'What was agreed' })).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: 'Minutes' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Next steps' })).toBeTruthy();
+  expect(screen.getByText('Written by the computer. Not checked by a person. 2 parts could not be written down.')).toBeTruthy();
+  // Nobody approved them, and only the host can withdraw them.
+  expect(screen.queryByText('Approved')).toBeNull();
+  expect(screen.queryByRole('button', { name: /Withdraw/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Create task: Send the plan' })).toBeTruthy();
+  let saved: Blob | undefined;
+  let file = '';
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => ((saved = blob as Blob), 'blob:minutes'));
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { file = this.download; });
+  press('Save as text file');
+  await waitFor(() => expect(file).toBe('Minutes of Site review, 17 Dec 2026.txt'));
+  const text = await saved!.text();
+  for (const part of ['Not checked by a person.', 'Minutes of Site review', '- Founder\n- Asha', '- Plan agreed.', '- Send the plan (Asha)', 'Asha: We pour on Monday.']) expect(text).toContain(part);
+  press('Written record');
+  const record = await screen.findByRole('dialog', { name: 'Written record' });
+  expect(await within(record).findByText('We pour on Monday.')).toBeTruthy();
+});
+
+it('keeps the list with the minutes after Back, and asks before the host withdraws them', async () => {
+  let gone = false;
+  const writes = server({
+    'GET /minutes': () => minutesAnswer(gone ? { recapId: '', summary: false } : { canControl: true }),
+    'GET /recaps': () => ({ recaps: gone ? [] : [{ ...recapApprovedAnswer().recap, origin: 'auto' }, { id: 'rcp_w', state: 'generating', origin: 'auto' }] }),
+    'GET /recap-sources': recapSourcesAnswer(),
+    'GET /recaps/rcp_1': recapApprovedAnswer({ state: 'none' }, { origin: 'auto' }),
+    'POST /recaps/rcp_1/discard': () => (gone = true),
+  });
+  ofMeeting();
+  await screen.findByRole('heading', { name: 'What was agreed' });
+  press('Back');
+  fireEvent.click(await screen.findByRole('button', { name: 'Open minutes' }));
+  await screen.findByRole('heading', { name: 'What was agreed' });
+  press('Withdraw minutes');
+  expect(writes).toEqual([]);
+  press('Keep');
+  press('Withdraw minutes');
+  press('Withdraw for everybody');
+  await screen.findByText(/Only the written record\. The summary could not be made\./);
+  expect(writes.map((w) => w.path)).toEqual(['POST /recaps/rcp_1/discard']);
+  expect(screen.queryByRole('button', { name: 'Open minutes' })).toBeNull();
+});
+
+it('says that the minutes are being written, then opens them', async () => {
+  vi.useFakeTimers();
+  let state: object = minutesAnswer({ state: 'writing', recapId: '', transcriptId: '' });
+  const routes: Record<string, unknown> = { 'GET /minutes': () => state };
+  server(routes);
+  ofMeeting();
+  await vi.waitFor(() => screen.getByText(/^The minutes are being written\./));
+  // No words yet: the server has no recap to show, and that is no error.
+  await React.act(async () => vi.advanceTimersByTimeAsync(10));
+  expect(screen.queryByRole('alert')).toBeNull();
+  state = minutesAnswer();
+  Object.assign(routes, {
+    'GET /recaps': { recaps: [] }, 'GET /recap-sources': recapSourcesAnswer(),
+    'GET /recaps/rcp_1': recapApprovedAnswer({ state: 'none' }, { origin: 'auto' }),
+  });
+  await React.act(async () => vi.advanceTimersByTimeAsync(3000));
+  await vi.waitFor(() => screen.getByRole('heading', { name: 'What was agreed' }));
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('lets only the host try failed minutes again', async () => {
+  let canControl = false;
+  const writes = server({
+    'GET /minutes': () => minutesAnswer({ state: 'failed', reason: 'summary', recapId: '', gaps: 0, canControl }),
+    'POST /minutes/retry': () => minutesAnswer({ state: 'writing', recapId: '', gaps: 0, canControl }),
+    'GET /recaps': { recaps: [] },
+    'GET /recap-sources': recapSourcesAnswer(),
+  });
+  ofMeeting();
+  await screen.findByText('The minutes could not be written.');
+  expect(screen.queryByRole('button', { name: /Try again/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Written record' })).toBeTruthy();
+  cleanup();
+  canControl = true;
+  ofMeeting();
+  fireEvent.click(await screen.findByRole('button', { name: /Try again/ }));
+  await screen.findByText('The minutes are being written.');
+  expect(writes.map((w) => w.path)).toEqual(['POST /minutes/retry']);
+});
+
+it('says nothing about minutes that are off for a plain call', async () => {
+  server({
+    'GET /minutes': minutesAnswer({ state: 'off', recapId: '', transcriptId: '', gaps: 0 }),
+    'GET /recaps': { recaps: [] },
+    'GET /recap-sources': recapSourcesAnswer(),
+  });
+  mount();
+  await screen.findByText('No recap of this call yet.');
+  expect(screen.queryByText(/Minutes are off/)).toBeNull();
+  cleanup();
+  ofMeeting();
+  await screen.findByText('Minutes are off for this meeting.');
+  expect(screen.getByRole('dialog', { name: 'Meeting recap' })).toBeTruthy();
 });
 
 it('waits for the local model and then opens the draft', async () => {

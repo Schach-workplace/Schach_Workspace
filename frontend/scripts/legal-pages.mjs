@@ -29,12 +29,22 @@ const pages = {
 <tr><td>Messages, tasks, comments, meetings, goals, expenses and receipts</td><td>The work that you do in the app</td></tr>
 <tr><td>Photos, videos, files and voice notes that you add</td><td>To send or keep them where you put them</td></tr>
 <tr><td>Camera and microphone in a call</td><td>Calls and meetings. A call is recorded only after the people in it were asked</td></tr>
-<tr><td>Recordings, captions and summaries of meetings</td><td>Only when somebody starts them, for the people who may see them</td></tr>
+<tr><td>Recordings, captions and recaps of calls and meetings</td><td>Only when somebody starts them, for the people who may see them</td></tr>
+<tr><td>Minutes of meetings: what people of the company say, as text</td><td>So that everybody who took part can read what was agreed. In companies that switched this on, every meeting is written down by itself</td></tr>
 <tr><td>Last seen, online, read marks</td><td>So that colleagues know if a message arrived</td></tr>
 <tr><td>Device name and type, the address for alerts, sign-in times, network address</td><td>Alerts, the list of your devices, protection against misuse</td></tr>
 <tr><td>Questions to Ask AI and their answers</td><td>To answer you. Your questions are deleted after 30 days</td></tr>
 </table>
 <p>We show no advertising, we do not sell data, and we do not follow you in other apps or websites. The app does not read your contacts or your location.</p>
+<h2>When a meeting is written down</h2>
+<p>A company can switch on minutes. Then its meetings are written down by themselves, and nobody is asked each time. The host can turn it off for one meeting, or stop it during the meeting. Calls that are not meetings have no minutes.</p>
+${list(
+  "<b>You are told:</b> the meeting shows the sign “Minutes on” and, once, a notice. Guests read it on the page where they ask to join",
+  "<b>What is written:</b> what people of the company say. What guests say is not written down",
+  "<b>How:</b> the text is made on the company's own servers. No sound is kept: it is deleted as soon as it is text, at the latest after 24 hours",
+  "<b>Who can read it:</b> the people of the company who took part, and administrators of the company",
+  "<b>How long:</b> as long as recordings. The notice in the meeting says after how many days the text is deleted. The host can delete it earlier, then it is gone for everybody",
+)}
 <h2>What the app asks on your phone</h2>
 ${list(
   "<b>Alerts:</b> new messages, calls and work",
@@ -51,7 +61,7 @@ ${list(
   "<b>Companies that run servers or send email for us</b>, only to do that work",
   "<b>Authorities</b>, when the law demands it",
 )}
-<p>AI answers, captions and summaries are made on the servers of Workspace. No other AI company gets your data. AI answers can be wrong: check the source before you decide something.</p>
+<p>AI answers, captions, minutes and summaries are made on the servers of Workspace. No other AI company gets your data. AI answers can be wrong: check the source before you decide something.</p>
 <h2>How long data stays</h2>
 ${list(
   "Work data stays as long as your company needs it or the law asks for it. Your company can set shorter times for messages, files and recordings",

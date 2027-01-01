@@ -73,6 +73,8 @@ export interface GuestPreview {
   pollAfterMs: number;
   seatsFull?: boolean;
   retrySupported?: boolean;
+  /** The meeting is written down. Left out by an older server. */
+  minutes?: boolean;
 }
 
 /** Why the guest who holds the session has no access any more. */
@@ -399,6 +401,7 @@ export function parseGuestPreview(raw: unknown): GuestPreview | null {
     opensAt: str(v.opensAt, 40) ? v.opensAt : "",
     pollAfterMs: Math.max(10_000, int(v.pollAfterMs) || 60_000),
     ...(v.retrySupported === true ? { retrySupported: true } : {}),
+    ...(v.minutes === true ? { minutes: true } : {}),
   };
 }
 

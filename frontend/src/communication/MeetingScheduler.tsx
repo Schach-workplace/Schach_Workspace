@@ -23,6 +23,7 @@ import { Modal } from '../components/UI';
 import { ConnectModal } from './ConnectModal';
 import { MeetingGuestsPanel } from './MeetingGuestsPanel';
 import { NewGuestLink } from './MeetingGuestLink';
+import { TakeMinutes } from './MeetingMinutes';
 import { MeetingPeopleField } from './MeetingPeopleField';
 import { MeetingRow, type MeetingRowAction } from './MeetingRow';
 import { endOf, FIELD_ORDER, lengthLabel, MEETING_LENGTHS, scheduleIssues, timeZoneChoices, timeZoneLabel, whenLabel, type MeetingFormIssues } from './meetingForm';
@@ -236,7 +237,7 @@ export function MeetingAgenda({
   const [lobbyFor, setLobbyFor] = useState<MeetingOccurrence | null>(null);
   // T039: the occurrence whose host controls are open.
   const [controlsFor, setControlsFor] = useState<MeetingOccurrence | null>(null);
-  const [recapCall, setRecapCall] = useState('');
+  const [recap, setRecap] = useState<{ call: string; title?: string } | null>(null);
   // Colleagues of other departments are not in the list of the workspace
   const directory = useCompanyPeople(company);
   const names = (id: string) => (people.some((person) => person.id === id) ? namesOf(id) : (directory.people.find((person) => person.id === id)?.name ?? namesOf(id)));
@@ -331,7 +332,7 @@ export function MeetingAgenda({
                 headingLevel={group.title ? 'h3' : 'h4'}
                 onAction={(action) => choose(o, action)}
                 onAnswer={(response) => answer(o, response)}
-                onRecap={setRecapCall}
+                onRecap={(call) => setRecap({ call, title: o.title })}
               />
             ))}
           </ul>
@@ -399,9 +400,9 @@ export function MeetingAgenda({
           <OccurrenceCallRecordings company={company} conversationId={recordingsFor.conversationId} occurrenceId={recordingsFor.id} people={people} />
         </ConnectModal>
       )}
-      {recapCall && (
+      {recap && (
         <Suspense fallback={<p role="status">Loading meeting recap…</p>}>
-          <MeetingRecap key={recapCall} company={company} call={recapCall} people={people} onClose={() => setRecapCall('')} />
+          <MeetingRecap key={recap.call} company={company} call={recap.call} ofMeeting title={recap.title} people={people} onClose={() => setRecap(null)} />
         </Suspense>
       )}
     </div>
@@ -880,6 +881,10 @@ export function EditMeetingDialog({
             </Field>
             <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === 'recurring'} disabled={busy} issues={shown}
               repeatPreview={meeting && initial ? editRecurrencePreview(meeting, initial, form, now()) : undefined} />
+            {/* An older server does not say it, and could not save it */}
+            {meeting?.takeMinutes !== undefined && (
+              <TakeMinutes value={form.takeMinutes ?? true} disabled={busy} onChange={(takeMinutes) => set({ takeMinutes })} />
+            )}
             <MeetingExtraFields form={form} set={set} disabled={busy} issues={shown} />
           </>
         )}
@@ -1480,6 +1485,7 @@ export function ScheduleMeetingDialog({
             <FieldDescription id={formId + '-guests-hint'}>You get a link to send right after this. You let each guest in.</FieldDescription>
           </FieldContent>
         </Field>
+        <TakeMinutes value={form.takeMinutes ?? true} disabled={busy} onChange={(takeMinutes) => set({ takeMinutes })} />
         <FieldSet className="meeting-fieldset">
           <FieldLegend variant="label">When</FieldLegend>
           <FieldGroup className="meeting-kind-options">

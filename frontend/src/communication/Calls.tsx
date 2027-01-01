@@ -68,6 +68,8 @@ interface Call extends CallSummary {
   answered?: boolean;
   declined?: boolean;
   meeting?: boolean;
+  /** The words of the call were written down and this person may read them. */
+  hasTranscript?: boolean;
   /** T044: the call's pending or running recording (absent from older servers). */
   recording?: unknown;
 }
@@ -165,7 +167,8 @@ function CallHistoryCard({
           )}
         </span>
       </div>
-      {status === 'Completed' && onRecap && (
+      {/* Only with its words there is something to recap (owner, 1 January 2027) */}
+      {status === 'Completed' && call.hasTranscript && onRecap && (
         <Button
           className="connect-icon"
           aria-label={`Recap: ${details}`}
@@ -244,7 +247,7 @@ export default function Calls({
   prejoin?: (kind: string) => Promise<PrejoinResult>;
   /** T033: this user's realtime call_moved frames (absent: none). */
   moved?: CallMovedSource;
-  /** T046: with both, a completed call offers its recap. */
+  /** T046: with both, a completed call that was written down offers its recap. */
   company?: string;
   people?: readonly RecapPerson[];
   enabled?: boolean;

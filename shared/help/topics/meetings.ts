@@ -68,7 +68,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
       "You can choose colleagues of every department.",
       "You can choose a meeting with sound only, a reminder and another time zone.",
       "Guests never see your chats. You let each guest in.",
-      "In the app, turn off Take minutes when nobody shall write down this meeting. It counts only when your company has minutes on.",
+      "Turn off Take minutes when nobody shall write down this meeting. It counts only when your company has minutes on. You can change it later when you edit the meeting.",
       "Your text is kept when you leave the form before you are finished.",
     ],
     problems: [
@@ -456,6 +456,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
       "If your request was interrupted, keep this tab open and use the same name and company when you try again.",
       "The link opens the meeting from 15 minutes before the start.",
       "The guest is told when the meeting is recorded, and can leave.",
+      "When the meeting is written down, the page says so before the guest asks to join. What guests say is not written down.",
     ],
     problems: [
       { problem: "The guest hears nothing.", answer: "Press Turn on the sound when the page shows it." },
@@ -691,6 +692,18 @@ export const meetingsHelp: readonly HelpArticle[] = [
     summary: "The computer writes down what is said in a meeting. Afterwards you read what was agreed, the next steps and the whole text.",
     words: ["minutes", "mom", "protocol", "written record", "summary", "what was agreed", "transcript", "stop minutes"],
     who: "People who took part in the meeting. Only the host can stop and start the minutes.",
+    web: {
+      where: ["Meetings", "Past", "Details", "See minutes"],
+      open: "meetings",
+      steps: [
+        "Look for the words **Minutes on** at the top of a meeting. Then it is being written down. A notice tells you so once.",
+        "After the meeting open **Meetings** in the menu on the left, press **Past** and then **Details** at the meeting.",
+        "Press **See minutes** and read **What was agreed** and **Next steps**.",
+        "Press **Written record** to read what each person said.",
+        "Press **Save as text file** to keep the minutes on your computer.",
+        "As the host you can stop it in the meeting: press **More**, then **Stop minutes**, and **Stop minutes** again to confirm.",
+      ],
+    },
     app: {
       where: ["More", "Meetings", "See minutes"],
       open: "/meetings",
@@ -708,12 +721,12 @@ export const meetingsHelp: readonly HelpArticle[] = [
       "Only text is kept, no sound. What guests say is not written down.",
       "The notice in the meeting says after how many days the text is deleted.",
       "The computer wrote it and can be wrong. Check names, numbers and dates.",
-      "Shall one meeting have no minutes? Turn off Take minutes when you plan it in the app.",
-      "Company admins turn minutes on for all: open a chat, tap its name, then Recordings, and turn on Write minutes of every meeting.",
+      "Shall one meeting have no minutes? Turn off Take minutes when you plan it.",
+      "Company admins turn minutes on for all with Write minutes of every meeting. In the app open a chat, tap its name, then Recordings. On the website open a chat, press Conversation actions, then Call tools.",
     ],
     problems: [
       { problem: "It says that the minutes are being written.", answer: "Wait some minutes. The page changes by itself when they are ready." },
-      { problem: "It says that the minutes could not be written.", answer: "The host opens the meeting and taps Try again." },
+      { problem: "It says that the minutes could not be written.", answer: "The host opens the meeting and uses Try again." },
       { problem: "It says that there are no minutes.", answer: "Nobody spoke in this meeting, so there is nothing to read." },
       { problem: "It says that minutes are off.", answer: "The host turned them off for this meeting, or your company does not use them. Ask the host or an admin." },
       { problem: "There is only the written record.", answer: "The computer could not make the summary. Read the record, or write your own recap." },
@@ -755,7 +768,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
       "The AI can be wrong. Compare names, numbers and dates with the words of the transcript.",
       "Nobody else reads the draft before you approve it.",
       "Company admins can also open an approved recap, but not of a call between two people.",
-      "Does the meeting have minutes? In the app tap See minutes, then More and Write your own recap. The minutes stay beside it.",
+      "Does the meeting have minutes? In the app tap See minutes, then More and Write your own recap. On the website press See minutes, then Back and Choose transcript segments. The minutes stay beside it.",
     ],
     problems: [
       { problem: "I do not see Recap under a call in the chat.", answer: "It stands there only when the words of the call were written down. Turn on live captions during the call." },
@@ -776,8 +789,8 @@ export const meetingsHelp: readonly HelpArticle[] = [
       open: "meetings",
       steps: [
         "Open **Meetings**, press **Past** and then **Details** at the meeting.",
-        "Press **Meeting recap** and open the approved recap.",
-        "Press **Create task** at the action item.",
+        "Press **Meeting recap** and open the approved recap. If the meeting has minutes, press **See minutes**.",
+        "Press **Create task** at the action item or the next step.",
         "Look who can open the task, then press **Confirm task**.",
       ],
     },
@@ -796,7 +809,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
       "The task stays when the recap is withdrawn later.",
     ],
     problems: [
-      { problem: "There is no button to make a task.", answer: "The recap must be approved first." },
+      { problem: "There is no button to make a task.", answer: "The recap must be approved first. Minutes need no approval." },
     ],
     related: ["write-a-recap"],
   },

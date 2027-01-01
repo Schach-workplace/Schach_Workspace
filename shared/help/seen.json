@@ -20,7 +20,7 @@
     "app": "4c4d9f1486ed4924"
   },
   "answer-a-meeting-invitation": {
-    "web": "d115eccc7b7b98db",
+    "web": "1295fda33a5a332a",
     "app": "a2993cce3c5f0b58"
   },
   "answer-a-message-in-a-chat": {
@@ -76,11 +76,11 @@
     "app": "e3b071063f7fe51d"
   },
   "call-a-group": {
-    "web": "b521619dfe6cfbd2",
+    "web": "ac6d19013eb33ede",
     "app": "380bcabd54a80a0b"
   },
   "call-one-person": {
-    "web": "b521619dfe6cfbd2",
+    "web": "ac6d19013eb33ede",
     "app": "308c9f6146790d4e"
   },
   "cancel-an-expense": {
@@ -120,7 +120,7 @@
     "app": "86da8fffb92c5b4c"
   },
   "change-or-cancel-a-meeting": {
-    "web": "7148a59b64221a14",
+    "web": "d9a31d90a3939ab6",
     "app": "0b8f9af14d0737c6"
   },
   "change-or-delete-a-message": {
@@ -148,7 +148,7 @@
     "app": "45990338e2f80bc1"
   },
   "check-before-joining-a-meeting": {
-    "web": "8ed70c2095657494",
+    "web": "f16760e494b64637",
     "app": "893769c1b81719af"
   },
   "check-possible-duplicates": {
@@ -224,7 +224,7 @@
     "app": "abccb0c12ac925b6"
   },
   "find-a-meeting": {
-    "web": "f509e92ea5edddde",
+    "web": "91c469f12de55451",
     "app": "10a3bc7b382eef47"
   },
   "find-a-project": {
@@ -252,7 +252,7 @@
     "app": "3ad837c17304a007"
   },
   "fix-a-guest-link": {
-    "web": "47a450be56d2e007",
+    "web": "c32027122e20cdf8",
     "app": "62b5563b1e2cba16"
   },
   "fix-a-phone-that-does-not-ring": {
@@ -327,7 +327,7 @@
     "app": "99d6e46cd0595a58"
   },
   "invite-more-people": {
-    "web": "7148a59b64221a14",
+    "web": "d9a31d90a3939ab6",
     "app": "86c95e39028765d3"
   },
   "join-as-a-guest": {
@@ -345,11 +345,11 @@
     "app": "1743d7ac9b39af47"
   },
   "lead-a-meeting": {
-    "web": "f559c6b1cf91e058",
+    "web": "1cbca8958439d27e",
     "app": "fd45ac2cdafe97f8"
   },
   "let-guests-in": {
-    "web": "7034c1a2b507346b",
+    "web": "df6d6b1b755209ba",
     "app": "73686431a83e0e5a"
   },
   "link-tasks": {
@@ -404,11 +404,11 @@
     "app": "2dd246bb006c316d"
   },
   "move-a-call-to-this-device": {
-    "web": "ddeedb766a8237af",
+    "web": "c38da8a495074f93",
     "app": "c23a59ea4960384d"
   },
   "move-a-meeting-to-this-device": {
-    "web": "8ed70c2095657494",
+    "web": "f16760e494b64637",
     "app": "893769c1b81719af"
   },
   "move-dates-of-many-tasks": {
@@ -459,7 +459,7 @@
     "app": "531817894a698808"
   },
   "raise-your-hand-write-and-vote": {
-    "web": "daaa59dedb198e92",
+    "web": "ed21c54c063e5ff4",
     "app": "ac629d3951f0cc93"
   },
   "react-to-a-message": {
@@ -479,6 +479,7 @@
     "app": "3744f5773d3d6dc4"
   },
   "read-the-minutes-of-a-meeting": {
+    "web": "a96614eb24ff1f9f",
     "app": "5345cedbc1ee2813"
   },
   "read-the-overview": {
@@ -494,11 +495,11 @@
     "app": "431bf1b944abbce3"
   },
   "record-a-call": {
-    "web": "0c465368b24f65b2",
+    "web": "9a1a7c2c7812f738",
     "app": "95e088a3cc76ef8f"
   },
   "record-a-meeting": {
-    "web": "5ee724d23eac7d19",
+    "web": "b9b7a89df839be48",
     "app": "99c909cbc6002044"
   },
   "remind-me-to-update-a-goal": {
@@ -638,7 +639,7 @@
     "app": "7732d0d3546e0c81"
   },
   "share-a-guest-link": {
-    "web": "61dbe6c791cdfa3d",
+    "web": "b82c44b3d980ff5b",
     "app": "62b5563b1e2cba16"
   },
   "sign-in-to-workplace": {
@@ -658,7 +659,7 @@
     "app": "c0082bb6175e7ebc"
   },
   "split-into-small-groups": {
-    "web": "970e0c0df4be4804",
+    "web": "a634ba67d281c1fd",
     "app": "81a79f441ea8f95e"
   },
   "start-a-meeting-now": {
@@ -670,7 +671,7 @@
     "app": "f9cc78058e8468bc"
   },
   "stop-a-guest-link": {
-    "web": "ff4ef7163c8ee35b",
+    "web": "af07275411a928d2",
     "app": "62b5563b1e2cba16"
   },
   "submit-a-task-for-review": {
@@ -682,11 +683,11 @@
     "app": "e182ff1a5b272808"
   },
   "take-notes-in-a-meeting": {
-    "web": "396aadb5e8a102f1",
+    "web": "6d1a187ebb40aad3",
     "app": "7d62bd398e6d576e"
   },
   "talk-in-a-voice-room": {
-    "web": "d6e5f1e2b0ac6e9b",
+    "web": "da60870bc6e60601",
     "app": "ebc921e984bf2217"
   },
   "tell-someone-when-i-do-not-answer": {
@@ -694,7 +695,7 @@
     "app": "7dd4d698f3c1dbc0"
   },
   "turn-next-steps-into-tasks": {
-    "web": "1be9644c60869a4f",
+    "web": "0c0d2ff313a22b91",
     "app": "01565e83b1c10e15"
   },
   "turn-on-live-captions": {
@@ -718,7 +719,7 @@
     "app": "5c5198554d968912"
   },
   "use-the-controls-in-a-call": {
-    "web": "9206eb0c59372b83",
+    "web": "f551b6f91c28051d",
     "app": "b4e40903f6af7e57"
   },
   "use-topics-in-a-channel": {
@@ -746,7 +747,7 @@
     "app": "dbf1616e531a127f"
   },
   "write-a-recap": {
-    "web": "1be9644c60869a4f",
+    "web": "0c0d2ff313a22b91",
     "app": "b7f679a20ed48041"
   }
 }

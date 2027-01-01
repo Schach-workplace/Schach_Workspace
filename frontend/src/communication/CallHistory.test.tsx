@@ -64,6 +64,19 @@ it('lists recent calls with the same labels as the native timeline', async () =>
   expect(within(list).getAllByRole('button')).toHaveLength(4);
 });
 
+it('offers a recap only for a call whose words were written down', async () => {
+  const rows = [
+    row('words', { kind: 'video', answered: true, hasTranscript: true }),
+    row('no-words', { answered: true }),
+  ];
+  const command = vi.fn(async () => ({ calls: rows }));
+  render(<Calls conversation="dm" company="c1" command={command as never} />);
+  const list = await screen.findByRole('list', { name: 'Recent calls' });
+  expect(within(list).getAllByRole('button', { name: /^Recap: / }).map((one) => one.getAttribute('aria-label'))).toEqual([
+    expect.stringContaining('Recap: Video call, Completed'),
+  ]);
+});
+
 it('redials a finished call as a new call through the existing route', async () => {
   const command = vi.fn(async (path: string, body: unknown, method?: string) => {
     if (path === '/conversations/dm/calls' && method === 'GET')

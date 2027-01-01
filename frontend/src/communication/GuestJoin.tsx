@@ -1,11 +1,12 @@
 // The first page of a meeting link: what meeting it is, who asks to join, and
 // whether the microphone and camera are on when the host lets the guest in.
 import { useEffect, useRef, useState } from 'react';
-import { Hand, Mic, MicOff, ShieldCheck, Video, VideoOff } from 'lucide-react';
+import { Hand, Mic, MicOff, NotebookText, ShieldCheck, Video, VideoOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { MAX_GUEST_COMPANY, MAX_GUEST_DISPLAY_NAME } from '../../../shared/communication/meetingGuests';
+import { MINUTES_NOTICE_TITLE, minutesNotice } from '../../../shared/communication/meetingMinutes';
 import { errorName, firstName, guestDeviceProblem, guestMeetingTime, type GuestDevice } from './GuestAnswers';
 import type { GuestSessionState } from './GuestSession';
 
@@ -120,6 +121,13 @@ export function GuestJoin({ guest }: { guest: GuestSessionState }) {
           <ShieldCheck aria-hidden="true" />
           <span>The host sees your name and lets you in. You do not need an account or an app.</span>
         </p>
+        {preview?.minutes && (
+          <p className="guest-join-note">
+            <NotebookText aria-hidden="true" />
+            {/* The server does not tell a guest after how many days the text is deleted */}
+            <span>{MINUTES_NOTICE_TITLE}. {minutesNotice({ retentionDays: 0 }, true).join(' ')}</span>
+          </p>
+        )}
         {error && <p role="alert" className="guest-alert">{error}</p>}
       </div>
       <div className="guest-strip">

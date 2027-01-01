@@ -229,6 +229,22 @@ describe('joining', () => {
     expect(room.props).toMatchObject({ audio: true, video: false });
   });
 
+  it('tells a guest before joining that the meeting is written down, and nothing when it is not', async () => {
+    const words = /This meeting is being written down\. What people of the company say .* What you say as a guest is not written down\./;
+    answer = (url) => (url.endsWith('/preview') ? json({ ...previewBody(), minutes: true }) : json({}, 404));
+    render(page());
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(screen.queryByText(/is deleted after/)).toBeNull();
+    for (const minutes of [false, undefined, 'yes']) {
+      cleanup();
+      window.history.replaceState(null, '', `/#/meet?invite=${INVITE}`);
+      answer = (url) => (url.endsWith('/preview') ? json({ ...previewBody(), minutes }) : json({}, 404));
+      render(page());
+      await screen.findByRole('heading', { name: 'Supplier review' });
+      expect(screen.queryByText(/written down/)).toBeNull();
+    }
+  });
+
   it('lets a waiting guest leave directly from the lobby', async () => {
     answer = (url) => {
       if (url.endsWith('/redeem') || url.endsWith('/session')) return json(sessionBody('waiting', true));

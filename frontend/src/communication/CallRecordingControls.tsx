@@ -1,7 +1,7 @@
 // T044: the recording banner, host controls and consent sheet of the call
 // screen. Every decision is the server's; this only renders its view.
 import { Button } from '@/components/ui/button';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Circle, Square } from 'lucide-react';
 import {
   RECORDING_KEPT_TEXT,
@@ -142,36 +142,41 @@ export function RecordingConsentContent({
  * The prominent banner (always visible while the server reports a recording),
  * the in-call consent sheet and the withdraw action.
  */
-export function CallRecordingBanner({ state }: { state: CallRecordingState }) {
+export function CallRecordingBanner({ state, beside }: {
+  state: CallRecordingState;
+  /** The sign of the minutes: in the same line, so a second sign takes no more room. */
+  beside?: ReactNode;
+}) {
   const titleId = useId();
   const termsId = useId();
   const { recording } = state;
   const banner = recordingBanner(recording);
   const needsConsent = recordingNeedsConsent(recording);
   const canWithdraw = state.supported && recordingCanWithdraw(recording);
-  if (!banner && !needsConsent) return null;
+  if (!banner && !needsConsent && !beside) return null;
+  const sign = banner && (
+    <div
+      role="status"
+      aria-label={`${banner.title}. ${banner.detail}`}
+      className={`connect-recording-banner connect-recording-${banner.tone}`}
+    >
+      {banner.tone === 'live' && <span className="connect-recording-dot" aria-hidden="true" />}
+      <strong>{banner.title}</strong>
+      <span>{banner.detail}</span>
+      {canWithdraw && (
+        <Button
+          className="button button-secondary button-small"
+          disabled={state.busy}
+          onClick={() => void state.decide(recording!, 'declined')}
+        >
+          Withdraw consent
+        </Button>
+      )}
+    </div>
+  );
   return (
     <div className="connect-call-recording">
-      {banner && (
-        <div
-          role="status"
-          aria-label={`${banner.title}. ${banner.detail}`}
-          className={`connect-recording-banner connect-recording-${banner.tone}`}
-        >
-          {banner.tone === 'live' && <span className="connect-recording-dot" aria-hidden="true" />}
-          <strong>{banner.title}</strong>
-          <span>{banner.detail}</span>
-          {canWithdraw && (
-            <Button
-              className="button button-secondary button-small"
-              disabled={state.busy}
-              onClick={() => void state.decide(recording!, 'declined')}
-            >
-              Withdraw consent
-            </Button>
-          )}
-        </div>
-      )}
+      {beside ? <div className="connect-call-signs">{sign}{beside}</div> : sign}
       {needsConsent && state.supported && (
         <section
           role="alertdialog"
