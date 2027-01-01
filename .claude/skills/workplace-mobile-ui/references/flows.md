@@ -74,6 +74,8 @@ Voice, video, one to one, group. States: calling, ringing, talking, weak network
 
 **New conversation** (owner, 1 January 2027; the picture `NewChat` still shows a switch): one page as in WhatsApp. Search, the row "New group", then everybody of the company. A tap on a person opens the chat. New group is its own page with the back arrow: name, people, Create.
 
+**Minutes of a meeting** (owner, 1 January 2027): with minutes on for the company, every meeting is written down by itself. Nobody is asked and there is no "No": everybody gets one notice ("This meeting is being written down", Leave and OK, after the notice of a recording), and the sign "Minutes on" stands in the same line as the red Recording sign, so it never moves the video. The host can stop (after a question) and start them in Meeting tools. After the meeting its page has the row and the button "See minutes", and the result says "What was agreed", "Next steps" and "Written record", and that the computer wrote it. A recap that a person writes keeps its name.
+
 **Recap under a call** (owner, 1 January 2027): the button "Recap" stands only under a call whose words were written down with live captions. Without them there is nothing to open, so there is no button.
 
 ## My storage

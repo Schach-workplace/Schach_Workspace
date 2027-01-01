@@ -143,6 +143,8 @@ export interface Meeting {
   canManage: boolean;
   canTakeOver?: boolean;
   canJoin: boolean;
+  /** The meeting is written down when the company has minutes on. Left out by a server that knows no minutes. */
+  takeMinutes?: boolean;
   callId?: string;
   callKind?: CallKind;
   capacity?: number;
@@ -417,6 +419,8 @@ export interface MeetingForm {
   count: number | string;
   until: string;
   callKind: CallKind;
+  /** Left out counts as true, as on the server. */
+  takeMinutes?: boolean;
 }
 
 export function emptyMeetingForm(zone: string, date: string, now = Date.now()): MeetingForm {
@@ -455,6 +459,7 @@ export function emptyMeetingForm(zone: string, date: string, now = Date.now()): 
     count: 10,
     until: "",
     callKind: "video",
+    takeMinutes: true,
   };
 }
 
@@ -517,6 +522,8 @@ export function meetingRequest(form: MeetingForm): Record<string, unknown> {
     durationMinutes: Number(form.durationMinutes),
     inviteeIds: [...form.inviteeIds],
     ...(form.kind === "instant" || form.callKind === "audio" ? { callKind: form.callKind } : {}),
+    // On is the default of the server, so an older server never sees the field
+    ...(form.takeMinutes === false ? { takeMinutes: false } : {}),
   };
   if (form.kind === "instant") {
     return body;
@@ -581,6 +588,7 @@ export function meetingEditForm(m: Meeting, now: number): MeetingForm {
     count: r?.count ?? 10,
     until: r?.until ?? "",
     callKind: m.callKind ?? "video",
+    takeMinutes: m.takeMinutes ?? true,
   };
 }
 
@@ -598,6 +606,7 @@ export function meetingEditRequest(m: Pick<Meeting, "version">, initial: Meeting
   if (Number(form.durationMinutes) !== Number(initial.durationMinutes)) body.durationMinutes = Number(form.durationMinutes);
   if (form.reminderMinutes !== initial.reminderMinutes) body.reminderMinutes = form.reminderMinutes;
   if (JSON.stringify([...form.inviteeIds].sort()) !== JSON.stringify([...initial.inviteeIds].sort())) body.inviteeIds = [...form.inviteeIds];
+  if ((form.takeMinutes ?? true) !== (initial.takeMinutes ?? true)) body.takeMinutes = form.takeMinutes ?? true;
   if (form.kind === "recurring") {
     const rule = (f: MeetingForm) => JSON.stringify(meetingRequest(f).recurrence ?? null);
     if (rule(form) !== rule(initial)) body.recurrence = meetingRequest(form).recurrence;
@@ -798,6 +807,7 @@ export function parseMeeting(raw: unknown): Meeting | null {
   if (str(v.callId, 80)) m.callId = v.callId;
   if (v.callKind === "video" || v.callKind === "audio") m.callKind = v.callKind;
   if (int(v.capacity) > 0) m.capacity = int(v.capacity);
+  if (typeof v.takeMinutes === "boolean") m.takeMinutes = v.takeMinutes;
   if (str(v.previousSeriesId, 80)) m.previousSeriesId = v.previousSeriesId;
   if (str(v.nextSeriesId, 80)) m.nextSeriesId = v.nextSeriesId;
   return m;

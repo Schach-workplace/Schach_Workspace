@@ -420,6 +420,7 @@ export const callsHelp: readonly HelpArticle[] = [
       "What you say becomes text only after you agree. You can stop it at any time.",
       "The transcript can be read by the host, the people who agreed and company admins. Admins cannot read those of calls between two people.",
       "The words are recognised by a computer. Check names and numbers.",
+      "The minutes of a meeting need no captions. They are written without them.",
     ],
     problems: [
       { problem: "Captions cannot be turned on.", answer: "They do not work while a guest is in the call, and a company admin can switch them off for the company." },

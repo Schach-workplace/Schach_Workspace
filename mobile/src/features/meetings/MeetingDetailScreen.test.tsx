@@ -116,6 +116,7 @@ const base = {
 
 let meeting: Record<string, unknown>;
 let fail: Error | null;
+let minutes: Record<string, object>; // of each call; without one it is an older server
 let root: Root;
 let host: HTMLElement;
 const show = (props: Partial<MeetingDetailScreenProps> = {}) =>
@@ -157,6 +158,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   meeting = base;
   fail = null;
+  minutes = {};
   env.w = {
     company: "c", foreground: true, session: { user: { id: "me" } }, select: vi.fn(),
     conversations: [{ id: "room", kind: "group", title: "Phoenix Tower, Package A" }],
@@ -164,6 +166,11 @@ beforeEach(() => {
   };
   env.request.mockImplementation(async (path: string, method?: string) => {
     if (fail) throw fail;
+    if (path.includes("/minutes")) {
+      const found = minutes[path.split("/calls/")[1].split("/")[0]];
+      if (found) return found;
+      throw new NativeApiError(404, "not_found", "Not found");
+    }
     if (method) return {};
     if (path.includes("/connect/v2/search/people")) return { people: [{ id: "farida", name: "Farida Shaikh", title: "Accountant" }] };
     if (path.includes("/conversations/"))
@@ -382,6 +389,61 @@ describe("the state of the meeting", () => {
     await press("Recap of a recording");
     expect(env.router.push).toHaveBeenLastCalledWith(recapOf("call1"));
     expect(opened()).toBeUndefined();
+  });
+
+  describe("the minutes after the end", () => {
+    const ended = (calls: string[]) => {
+      vi.setSystemTime(new Date("2026-12-24T12:00:00Z"));
+      meeting = { ...base, occurrences: [date("o1", "2026-12-24", { callId: calls[0], callIds: calls })] };
+    };
+
+    it("shows their state with a button that opens them", async () => {
+      ended(["call1"]);
+      for (const [state, title, button] of [
+        ["writing", "Writing the minutes", "See minutes"],
+        ["ready", "The minutes are ready.", "See minutes"],
+        ["failed", "Minutes not written", "See minutes"],
+        ["off", "Minutes off", "See recap"],
+        ["none", "No minutes", ""],
+      ]) {
+        minutes = { call1: { state } };
+        await act(async () => root.render(null));
+        await show();
+        expect(text()).toContain(title);
+        expect(strip()).toBe(button);
+      }
+      minutes = { call1: { state: "ready" } };
+      await act(async () => root.render(null));
+      await show();
+      await press("See minutes");
+      expect(env.router.push).toHaveBeenLastCalledWith({
+        pathname: "/meeting/recap", params: { company: "c", id: "m", occurrence: "o1", call: "call1" },
+      });
+    });
+
+    it("has a row for each part, and the host tries again", async () => {
+      ended(["call2", "call1"]);
+      minutes = { call2: { state: "ready" }, call1: { state: "failed", canControl: true } };
+      await show();
+      expect(text()).toContain("Minutes, part 2");
+      expect(text()).toContain("Minutes not written, part 1");
+      minutes = { ...minutes, call1: { state: "writing", canControl: true } };
+      await press("Try again. Write the minutes");
+      expect(changes()).toEqual([["/companies/c/calls/call1/minutes/retry", "POST", undefined]]);
+      expect(text()).toContain("Writing the minutes, part 1");
+    });
+
+    it("asks nothing before the end, and changes nothing on an older server", async () => {
+      await show();
+      const asked = () => env.request.mock.calls.filter(([path]) => String(path).includes("/minutes"));
+      expect(asked()).toEqual([]);
+      ended(["call1"]);
+      await act(async () => root.render(null));
+      await show();
+      expect(asked()).toHaveLength(1);
+      expect(strip()).toBe("See recap");
+      expect(text()).not.toMatch(/Minutes|the minutes/);
+    });
   });
 
   it("goes to Meetings when the meeting is gone, and tries again without internet", async () => {

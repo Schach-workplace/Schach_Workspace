@@ -22,6 +22,7 @@ import { MeetingFields } from "./MeetingFields";
 import { meetingIssues, previewIssues } from "./meetingFormCheck";
 import { problemWords } from "./meetingProblem";
 import { seatWords } from "./meetingWords";
+import { TakeMinutes } from "./minutes/TakeMinutes";
 import { useMeetingNames } from "./useCompanyPeople";
 import { useFirstIssue } from "./useFirstIssue";
 import { deviceTimeZone } from "./useMeetingCalendar";
@@ -189,7 +190,12 @@ export function EditMeetingScreen({ meetingId }: { meetingId: string }) {
                 {capacity && form.inviteeIds.length + 1 > capacity ? <Notice text={seatWords(capacity)} /> : null}
               </View>
             }
-          />
+          >
+            {/* An older server does not say it, and could not save it */}
+            {meeting.takeMinutes === undefined ? null : (
+              <TakeMinutes value={form.takeMinutes ?? true} onChange={(takeMinutes) => edit.set({ takeMinutes })} />
+            )}
+          </MeetingFields>
         </View>
       </ScrollView>
       {question}

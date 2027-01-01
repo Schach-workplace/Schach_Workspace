@@ -133,6 +133,8 @@ export function registerMeetingRecapCases(it: any, expect: any, m: MeetingRecap)
     });
     expect(m.parseRecapSources(null).available).toBe(false);
     expect(m.parseRecap({ recap: {} })).toBe(null);
+    expect(m.parseRecap(recapDraftAnswer())!.origin).toBe("person");
+    expect(m.parseRecap({ recap: { ...recapDraftAnswer().recap, origin: "auto" } })!.origin).toBe("auto");
     expect(m.parseRecapList({ recaps: [null, { id: "a", state: "draft" }] }).map((r: any) => r.id)).toEqual(["a"]);
   });
 

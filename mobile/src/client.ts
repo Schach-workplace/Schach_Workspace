@@ -316,8 +316,10 @@ export class NativeClient {
   }
   async request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
     // The external guest list intentionally answers 404 when guest sharing
-    // is off. Keep the rest of the conversation open in that case.
-    const optional = method === "GET" && /^\/companies\/[^/?]+\/conversations\/[^/?]+\/external-guests$/.test(path);
+    // is off. Keep the rest of the conversation open in that case. An older
+    // server has no minutes of a meeting and answers 404 too.
+    const optional = method === "GET" &&
+      /^\/companies\/[^/?]+\/(conversations\/[^/?]+\/external-guests|calls\/[^/?]+\/minutes)$/.test(path);
     return this.send<T>(path, method, body, optional, signal);
   }
   /**

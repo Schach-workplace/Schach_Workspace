@@ -96,8 +96,21 @@ export function useTranscript(api: CaptionApi, id: string, version: number) {
 /** null for everybody who is not an owner or admin: the server refuses them. */
 export function useCaptionSettings(api: CaptionApi) {
   const [settings, setSettings] = useState<CaptionSettings | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<"" | "captions" | "minutes">("");
   const [problem, setProblem] = useState("");
+  async function save(what: "captions" | "minutes", send: () => Promise<CaptionSettings>) {
+    setSaving(what);
+    setProblem("");
+    try {
+      const next = await send();
+      // One switch never takes the other one away
+      setSettings((old) => ({ ...old, ...next }));
+    } catch (error) {
+      setProblem(captionErrorText(error));
+    } finally {
+      setSaving("");
+    }
+  }
   useEffect(() => {
     let live = true;
     api.settings().then(
@@ -114,16 +127,7 @@ export function useCaptionSettings(api: CaptionApi) {
     settings,
     saving,
     problem,
-    async change(enabled: boolean) {
-      setSaving(true);
-      setProblem("");
-      try {
-        setSettings(await api.saveSettings(enabled));
-      } catch (error) {
-        setProblem(captionErrorText(error));
-      } finally {
-        setSaving(false);
-      }
-    },
+    change: (enabled: boolean) => save("captions", () => api.saveSettings(enabled)),
+    changeMinutes: (enabled: boolean) => save("minutes", () => api.saveMinutes(enabled)),
   };
 }

@@ -152,6 +152,8 @@ export function registerMeetingCases(it: any, expect: any) {
       reminderMinutes: 10,
       recurrence: { frequency: "weekly", interval: 1, byDay: ["WE"], count: 3 },
     });
+    // An older server gets the field only when somebody does not want minutes
+    expect(meetingRequest({ ...form, takeMinutes: false })).toMatchObject({ takeMinutes: false });
     expect(meetingFormProblem({ ...form, byDay: ["TU"] })).toContain("weekdays");
     expect(meetingFormProblem({ ...form, count: 201 })).toContain("200");
     expect(meetingFormProblem({ ...form, conversationId: "" })).toContain("conversation");
@@ -317,6 +319,9 @@ export function registerMeetingCases(it: any, expect: any) {
     // Not started: the form starts at the series start.
     const fresh = meetingEditForm(meeting, before);
     expect([fresh.date, fresh.time, fresh.inviteeIds, fresh.count]).toEqual(["2027-03-01", "10:00", ["u2"], 3]);
+    expect(fresh.takeMinutes).toBe(true);
+    expect(meetingEditRequest(meeting, fresh, { ...fresh, takeMinutes: false })).toEqual({ expectedVersion: 4, takeMinutes: false });
+    expect(meetingEditForm({ ...meeting, takeMinutes: false }, before).takeMinutes).toBe(false);
     // Running: the form starts at the next meeting; an unchanged start is not sent.
     const initial = meetingEditForm(meeting, during);
     expect([initial.date, initial.time]).toEqual(["2027-03-08", "10:00"]);

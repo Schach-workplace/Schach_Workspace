@@ -1,6 +1,5 @@
 // M8-T11.4: everyone is told that a call is recorded, also people who join later (D-CALL-REC). It is a notice, not
 // a question: the recording runs already. Calls and meetings use the same sheet.
-import { StyleSheet, Text, View } from "react-native";
 import {
   RECORDING_AUDIENCE_TEXT,
   RECORDING_RETENTION_DAYS,
@@ -8,9 +7,9 @@ import {
   type CallRecordingView,
 } from "../../../../../shared/communication/callRecording";
 import { Button } from "../../../ui/Button";
-import { icons, type AppIcon } from "../../../ui/icons";
+import { icons } from "../../../ui/icons";
 import { Sheet } from "../../../ui/Sheet";
-import { color, size, space, stroke, text } from "../../../ui/theme";
+import { NoticeLines } from "./NoticeLines";
 
 export type RecordingNoticeSheetProps = {
   /** useRecordingTools().notice. null: nothing to tell. */
@@ -38,26 +37,13 @@ export function RecordingNoticeSheet({ view, meeting = false, onOk, onLeave }: R
         </>
       }
     >
-      <View style={styles.lines}>
-        <Line icon={icons.record} words="The recording started. If you do not want to be in it, leave." />
-        <Line icon={icons.play} words={RECORDING_AUDIENCE_TEXT} />
-        <Line icon={icons.remove} words={`It is deleted after ${days} ${days === 1 ? "day" : "days"}.`} />
-      </View>
+      <NoticeLines
+        lines={[
+          { icon: icons.record, words: "The recording started. If you do not want to be in it, leave." },
+          { icon: icons.play, words: RECORDING_AUDIENCE_TEXT },
+          { icon: icons.remove, words: `It is deleted after ${days} ${days === 1 ? "day" : "days"}.` },
+        ]}
+      />
     </Sheet>
   );
 }
-
-function Line({ icon: Icon, words }: { icon: AppIcon; words: string }) {
-  return (
-    <View style={styles.line}>
-      <Icon size={size.icon} color={color.sub} strokeWidth={stroke.icon} />
-      <Text style={styles.words}>{words}</Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  lines: { paddingTop: space.xs, paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.wide },
-  line: { flexDirection: "row", gap: space.md },
-  words: { ...text.body, color: color.ink, flex: 1 },
-});

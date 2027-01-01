@@ -33,6 +33,7 @@ import { MeetingFields } from "./MeetingFields";
 import { meetingIssues } from "./meetingFormCheck";
 import { problemOf, problemWords } from "./meetingProblem";
 import { typeWords, whenWords } from "./meetingWords";
+import { TakeMinutes } from "./minutes/TakeMinutes";
 import { useFirstIssue } from "./useFirstIssue";
 import { deviceTimeZone } from "./useMeetingCalendar";
 import { useMeetingForm } from "./useMeetingForm";
@@ -357,6 +358,7 @@ function NewMeetingPage({ conversation, startNow, work }: NewMeetingScreenProps 
                 <Notice kind="red" text={CHAT_FAILED} action={{ label: "Try again", onPress: readAgain }} />
               ) : null}
             </View>
+            <TakeMinutes value={form.takeMinutes ?? true} onChange={(takeMinutes) => set({ takeMinutes })} />
           </MeetingFields>
         </View>
       </ScrollView>

@@ -53,7 +53,7 @@ Lucide only, line width 2, size 24 (17 in a second line, 20 in a button, 26 for 
 | Status | circle To do, contrast In progress, eye Waiting for review, hourglass Waiting for approval, circle-check Done, octagon-x Blocked, clock-alert Late |
 | Do | plus New, message-square-plus New chat, calendar-plus New meeting, send-horizontal Send, pencil Edit, search, sliders-horizontal Filters, share-2 Share, download Save, undo-2 Undo, x Close, trash-2 Delete, refresh-cw Try again |
 | Work | flag Priority, user Owner, calendar Date, timer Time, list-checks Checklist, folder-kanban Project, receipt-indian-rupee Expense, paperclip File, camera Photo |
-| Calls | mic / mic-off, video / video-off, phone / phone-off, volume-2 Sound, screen-share Present, ellipsis More, users People, captions, circle-dot Record, user-plus Invite, link Guest link |
+| Calls | mic / mic-off, video / video-off, phone / phone-off, volume-2 Sound, screen-share Present, ellipsis More, users People, captions, circle-dot Record, scroll-text Minutes, user-plus Invite, link Guest link |
 | Other | sparkles Ask AI, wifi-off No internet, triangle-alert Failed, circle-alert Something missing, info |
 
 ## Motion

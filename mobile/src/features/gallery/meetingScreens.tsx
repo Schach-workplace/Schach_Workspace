@@ -10,6 +10,11 @@ import { CaptionBand } from "../calls/sheets/CaptionBand";
 import { RecordingLine } from "../calls/sheets/CallSigns";
 import type { RecordingTools } from "../calls/sheets/useCallRecording";
 import { RecordingNoticeSheet } from "../calls/sheets/RecordingNoticeSheet";
+import type { MeetingMinutes } from "../../../../shared/communication/meetingMinutes";
+import { MinutesNoticeSheet } from "../meetings/minutes/MinutesNoticeSheet";
+import { MinutesRow } from "../meetings/minutes/MinutesRow";
+import { MinutesStatus } from "../meetings/minutes/MinutesStatus";
+import { MinutesTool, StopMinutesSheet } from "../meetings/minutes/MinutesTool";
 import type { useLobby } from "../meetings/useLobby";
 import { OwnPicture } from "../meetings/before/OwnPicture";
 import { WaitingPart } from "../meetings/before/WaitingPart";
@@ -33,6 +38,7 @@ import { aditi, ananya, longPerson, nothing } from "./examples";
 const styles = StyleSheet.create({
   chat: { flex: 1, backgroundColor: color.page },
   before: { flex: 1, backgroundColor: color.page, gap: space.lg, paddingTop: space.xxl * 2, paddingHorizontal: space.lg },
+  after: { flex: 1, backgroundColor: color.page, paddingTop: space.xxl * 2 },
   band: { marginHorizontal: space.md, marginTop: space.sm },
 });
 
@@ -117,6 +123,36 @@ export const MEETING_SCREENS: Examples = {
 };
 
 const sign = <RecordingLine recording={{ recording: true, view: RECORDING } as RecordingTools} />;
+const minutes = (more: Partial<MeetingMinutes> = {}): MeetingMinutes => ({
+  state: "listening",
+  reason: "",
+  recapId: "",
+  transcriptId: "",
+  summary: true,
+  checked: false,
+  pending: 0,
+  gaps: 0,
+  startedAt: "",
+  endedAt: "",
+  canControl: true,
+  retentionDays: 90,
+  ...more,
+});
+const minutesSign = (recording: boolean) => (
+  <RecordingLine recording={{ recording, view: recording ? RECORDING : null } as RecordingTools} minutes={minutes()} />
+);
+const minutesTool = (more: Partial<MeetingMinutes> = {}) =>
+  sheet(tools({ children: <MinutesTool minutes={minutes(more)} busy="" onStop={nothing} onStart={nothing} /> }), { banner: minutesSign(false) });
+const idle = { busy: "", problem: "", retry: done } as const;
+/** As the page of the meeting and its result tell it: the row above, the words below. */
+const after = (more: Partial<MeetingMinutes>, alone = false): Example => ({
+  draw: () => (
+    <View style={styles.after}>
+      <MinutesRow first tools={{ minutes: minutes(more), ...idle }} onOpen={nothing} />
+      <MinutesStatus minutes={minutes(more)} tools={idle} alone={alone} />
+    </View>
+  ),
+});
 const person = (at: number) => (
   <PersonActionsSheet
     row={rows[at]}
@@ -137,6 +173,18 @@ export const MEETING_STATES: Examples = {
   "Join-rejected": before(<WaitingPart icon={icons.rejectPerson} title="The host did not let you in" detail="You can ask again." />),
   "Meeting-hand-and-recording": meeting({ hands: ["ananya"], banner: sign }),
   "Meeting-captions": meeting({ captions: <CaptionBand live lines={CAPTIONS} style={styles.band} /> }),
+  "Minutes-sign": meeting({ banner: minutesSign(false) }),
+  "Minutes-and-recording": meeting({ banner: minutesSign(true) }),
+  "Minutes-notice": sheet(<MinutesNoticeSheet minutes={minutes()} onOk={nothing} onLeave={nothing} />, { banner: minutesSign(false) }),
+  "Minutes-tool-host": minutesTool(),
+  "Minutes-tool-stopped": minutesTool({ state: "off", reason: "meeting_switch" }),
+  "Minutes-tool-person": minutesTool({ canControl: false }),
+  "Minutes-stop": sheet(<StopMinutesSheet open busy={false} error="" onStop={nothing} onClose={nothing} />),
+  "Minutes-writing": after({ state: "writing" }, true),
+  "Minutes-ready": after({ state: "ready", recapId: "r", transcriptId: "t" }),
+  "Minutes-record-only": after({ state: "ready", transcriptId: "t", summary: false, gaps: 2 }),
+  "Minutes-failed": after({ state: "failed", reason: "speech" }),
+  "Minutes-none": after({ state: "none", reason: "nobody_spoke" }, true),
   "Meeting-long-name": meeting({ tiles: [tile(longPerson, { video: true, speaking: true }), ...FOUR.slice(1)] }),
   "People-no-right": sheet(people(false, lobby([], false))),
   "Person-host": sheet(person(0)),

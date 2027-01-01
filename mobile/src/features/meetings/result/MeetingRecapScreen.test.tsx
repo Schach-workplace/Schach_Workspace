@@ -19,6 +19,7 @@ const env = vi.hoisted(() => ({
   say: vi.fn(),
   push: vi.fn(),
   ask: vi.fn(),
+  minutes: vi.fn(),
   recordings: vi.fn(),
   transcripts: vi.fn(),
   transcript: vi.fn(),
@@ -26,13 +27,14 @@ const env = vi.hoisted(() => ({
 vi.mock("expo-router", () => ({ router: { push: env.push }, useFocusEffect: () => {} }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "key" }));
 vi.mock("../../../client", () => ({
-  client: { token: "secret", requestRecap: env.ask },
+  client: { token: "secret", requestRecap: env.ask, request: env.minutes },
   NativeApiError: class extends Error {
     constructor(public status: number, public code: string, message: string) {
       super(message);
     }
   },
 }));
+vi.mock("../../../realtime", () => ({ acquireRealtime: () => null }));
 vi.mock("../../../callRecordingClient", () => ({
   listRecordingPage: env.recordings,
   recordingPlayUri: (company: string, id: string) => `play/${company}/${id}`,
@@ -134,6 +136,8 @@ beforeEach(() => {
     if (answer === undefined) throw new NativeApiError(500, "", `No answer for ${method} ${path}`);
     return structuredClone(answer);
   });
+  // An older server has no minutes
+  env.minutes.mockRejectedValue(Object.assign(new Error(), { status: 404 }));
   env.recordings.mockResolvedValue({ recordings: [], nextCursor: "" });
   env.transcripts.mockResolvedValue([]);
   host = document.createElement("div");
@@ -305,4 +309,92 @@ it("says that a meeting is gone", async () => {
   await show();
   expect(host.textContent).toContain("This is not available any more");
   expect(env.ask).not.toHaveBeenCalled();
+});
+
+const MINUTES = { state: "ready", recapId: "rcp_1", transcriptId: "trn", summary: true, checked: false, retentionDays: 90 };
+
+it("shows the minutes with the record, and says that the computer wrote them", async () => {
+  env.minutes.mockResolvedValue(MINUTES);
+  env.transcript.mockResolvedValue({ transcript: null, segments: [] });
+  serve("one", { recap: { ...recapApprovedAnswer().recap, origin: "auto", mine: false } });
+  await show();
+  expect(host.textContent).toContain("What was agreed");
+  expect(host.textContent).not.toContain("What we agreed");
+  expect(host.textContent).toContain("Plan agreed.");
+  expect(host.textContent).toContain("Written by the computer. Not checked by a person.");
+  expect(byId("recap-write")).toBe(null);
+  await press("Open the written record, what each person said");
+  expect(env.transcript.mock.calls[0]).toContain("trn");
+  expect(host.querySelector('[role="dialog"]')?.textContent).toContain("Written record");
+  await press("More");
+  expect(byId("recap-withdraw")).toBe(null);
+});
+
+it("shows the minutes before a recap that a person wrote, and keeps both", async () => {
+  const { recap } = recapApprovedAnswer();
+  env.minutes.mockResolvedValue({ ...MINUTES, recapId: "rcp_2" });
+  const auto = { ...recap, id: "rcp_2", origin: "auto" };
+  answers[`GET ${BASE}`] = { recaps: [recap, auto] };
+  answers[`GET ${BASE}/rcp_2`] = { recap: auto };
+  await show();
+  expect(host.textContent).toContain("What was agreed");
+  await press("More");
+  expect(find("Withdraw minutes, Nobody can read them any more") ?? byId("recap-withdraw")).toBeTruthy();
+  await settle(() => byId("recap-other")!.click());
+  expect(host.textContent).toContain("What we agreed");
+});
+
+it("has only the record when there is no summary", async () => {
+  env.minutes.mockResolvedValue({ ...MINUTES, recapId: "", summary: false });
+  serve("one", null);
+  await show();
+  expect(host.textContent).toContain("Only the written record. The summary could not be made.");
+  expect(byId("minutes-record")).not.toBe(null);
+  expect(host.textContent).not.toContain("No recap");
+});
+
+it("shows the minutes as soon as they are written", async () => {
+  env.minutes.mockResolvedValue({ ...MINUTES, state: "writing", recapId: "", transcriptId: "" });
+  const auto = { ...recapApprovedAnswer().recap, origin: "auto" };
+  serve("one", { recap: { ...auto, state: "generating" } });
+  await show();
+  expect(host.textContent).toContain("The minutes are being written.");
+  expect(byId("recap-write")).toBe(null);
+  expect(byId("minutes-record")).toBe(null);
+  env.minutes.mockResolvedValue(MINUTES);
+  serve("one", { recap: auto });
+  await settle(() => vi.advanceTimersByTime(30_000));
+  await settle();
+  expect(host.textContent).toContain("Plan agreed.");
+  expect(host.textContent).not.toContain("being written");
+});
+
+it("has Try again for the host when writing failed, and nobody spoke has its words", async () => {
+  serve("one", null);
+  env.minutes.mockImplementation(async (_path: string, method?: string) =>
+    method ? { ...MINUTES, state: "writing" } : { ...MINUTES, state: "failed", transcriptId: "", canControl: true });
+  await show();
+  expect(host.textContent).toContain("The minutes could not be written.");
+  env.minutes.mockResolvedValue({ ...MINUTES, state: "writing", transcriptId: "" });
+  await press("Try again");
+  expect(env.minutes).toHaveBeenCalledWith("/companies/c/calls/one/minutes/retry", "POST", undefined);
+  expect(host.textContent).toContain("The minutes are being written.");
+  await settle(() => root.render(null));
+  env.minutes.mockResolvedValue({ state: "none", reason: "nobody_spoke" });
+  await show();
+  expect(host.textContent).toContain("Nobody spoke. There are no minutes.");
+});
+
+it("says that minutes are off only for a meeting, and only when there is no recap", async () => {
+  env.minutes.mockResolvedValue({ state: "off", reason: "meeting_switch" });
+  await show();
+  expect(host.textContent).toContain("What we agreed");
+  expect(host.textContent).not.toContain("Minutes");
+  serve("one", null);
+  await settle(() => root.render(null));
+  await show();
+  expect(host.textContent).toContain("Minutes are off for this meeting.");
+  await settle(() => root.render(null));
+  await show({ call: "one", conversationId: "room" });
+  expect(host.textContent).not.toContain("Minutes");
 });

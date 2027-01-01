@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { conversationDisplayName } from "../../../../shared/communication/identity";
+import { minutesTitle } from "../../../../shared/communication/meetingMinutes";
 import {
   meetingEditForm,
   occurrenceStatus,
@@ -45,6 +46,8 @@ import { MeetingMoreSheet, type MeetingAction } from "./MeetingMoreSheet";
 import { problemWords } from "./meetingProblem";
 import { joinFromWords, spanWords } from "./meetingTimes";
 import { answerWords, reminderWords, repeatWords, seatWords } from "./meetingWords";
+import { hasMinutesRow, MinutesOfPart, MinutesRow } from "./minutes/MinutesRow";
+import { useMeetingMinutes } from "./minutes/useMeetingMinutes";
 import { MoveDateSheet } from "./MoveDateSheet";
 import { OrganizerSheet } from "./OrganizerSheet";
 import { OutsideChat, OutsidePolls } from "./OutsideChat";
@@ -239,6 +242,11 @@ function MeetingPage({ page, view, meeting, date, now, otherDate, initialPanel, 
   const when = spanWords(date, zone, now);
   const answer = date.response ?? "needs_action";
   const calls = date.callIds?.length ? date.callIds : date.callId ? [date.callId] : [];
+  const parts = calls.length > 1;
+  // Of the last part. The other parts read their own
+  const minutes = useMeetingMinutes(company, calls[0] ?? "", ended && !cancelled);
+  const minutesState = minutes.minutes?.state;
+  const toRead = !!minutesState && ["listening", "writing", "ready", "failed"].includes(minutesState);
 
   const dated = new Map(date.answers?.map((one) => [one.userId, one.response]));
   const people = meeting.invitees
@@ -312,9 +320,16 @@ function MeetingPage({ page, view, meeting, date, now, otherDate, initialPanel, 
         />
       </ActionStrip>
     ) : cancelled ? undefined : ended ? (
-      calls.length ? (
+      // Nobody spoke: there is nothing to read, and the row below says so
+      calls.length && minutesState !== "none" ? (
         <ActionStrip aboveTabs>
-          <Button kind="primary" label="See recap" icon={icons.notes} testID="meeting-recap" onPress={() => openRecap(calls[0])} />
+          <Button
+            kind="primary"
+            label={toRead ? "See minutes" : "See recap"}
+            icon={toRead ? icons.minutes : icons.notes}
+            testID="meeting-recap"
+            onPress={() => openRecap(calls[0])}
+          />
         </ActionStrip>
       ) : undefined
     ) : !meeting.invited ? (
@@ -454,19 +469,19 @@ function MeetingPage({ page, view, meeting, date, now, otherDate, initialPanel, 
       {ended && calls.length ? (
         <>
           <SectionTitle title="After the meeting" />
-          {calls.length > 1
-            ? calls.map((id, at) => (
-                <ListRow
-                  key={id}
-                  first={!at}
-                  lead={<IconBox icon={icons.notes} />}
-                  title={`Recap, part ${calls.length - at}`}
-                  onPress={() => openRecap(id)}
-                />
-              ))
-            : null}
+          <MinutesRow first tools={minutes} part={parts ? calls.length : undefined} onOpen={() => openRecap(calls[0])} />
+          {calls.slice(1).map((id, at) => (
+            <MinutesOfPart
+              key={id}
+              company={company}
+              call={id}
+              part={calls.length - at - 1}
+              first={false}
+              onOpen={() => openRecap(id)}
+            />
+          ))}
           <ListRow
-            first={calls.length === 1}
+            first={!parts && !hasMinutesRow(minutes)}
             lead={<IconBox icon={icons.record} />}
             title="Recordings"
             testID="meeting-recordings"
@@ -703,6 +718,7 @@ function MeetingPage({ page, view, meeting, date, now, otherDate, initialPanel, 
             company={company}
             conversationId={meeting.conversationId}
             occurrenceId={date.id}
+            recapLabel={!parts && minutesState === "ready" ? minutesTitle({ state: minutesState }) : undefined}
             onRecap={(id) => {
               close();
               openRecap(id);

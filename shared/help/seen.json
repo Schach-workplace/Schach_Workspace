@@ -21,7 +21,7 @@
   },
   "answer-a-meeting-invitation": {
     "web": "d115eccc7b7b98db",
-    "app": "0e944ef53d177bf5"
+    "app": "a2993cce3c5f0b58"
   },
   "answer-a-message-in-a-chat": {
     "web": "80b1d97c72eaab0e",
@@ -121,7 +121,7 @@
   },
   "change-or-cancel-a-meeting": {
     "web": "7148a59b64221a14",
-    "app": "e55c3a1e9b474fc8"
+    "app": "0b8f9af14d0737c6"
   },
   "change-or-delete-a-message": {
     "web": "438d45f7104e9f3d",
@@ -253,7 +253,7 @@
   },
   "fix-a-guest-link": {
     "web": "47a450be56d2e007",
-    "app": "f432f423d4b57b96"
+    "app": "62b5563b1e2cba16"
   },
   "fix-a-phone-that-does-not-ring": {
     "app": "d1bae9cf538a9e28"
@@ -328,7 +328,7 @@
   },
   "invite-more-people": {
     "web": "7148a59b64221a14",
-    "app": "16b1590534b8e2f2"
+    "app": "86c95e39028765d3"
   },
   "join-as-a-guest": {
     "web": "d4175f36e657d3e7"
@@ -405,7 +405,7 @@
   },
   "move-a-call-to-this-device": {
     "web": "ddeedb766a8237af",
-    "app": "f51d21d9c229baaf"
+    "app": "c23a59ea4960384d"
   },
   "move-a-meeting-to-this-device": {
     "web": "8ed70c2095657494",
@@ -478,6 +478,9 @@
     "web": "6e9096e3cab67f44",
     "app": "3744f5773d3d6dc4"
   },
+  "read-the-minutes-of-a-meeting": {
+    "app": "5345cedbc1ee2813"
+  },
   "read-the-overview": {
     "web": "879c7bb290db14e2",
     "app": "0e1dc3159bb7e535"
@@ -496,7 +499,7 @@
   },
   "record-a-meeting": {
     "web": "5ee724d23eac7d19",
-    "app": "c5251eb2704f434b"
+    "app": "99c909cbc6002044"
   },
   "remind-me-to-update-a-goal": {
     "web": "9ff272fa2e79b98a",
@@ -636,7 +639,7 @@
   },
   "share-a-guest-link": {
     "web": "61dbe6c791cdfa3d",
-    "app": "f432f423d4b57b96"
+    "app": "62b5563b1e2cba16"
   },
   "sign-in-to-workplace": {
     "web": "696b60a170c088a5",
@@ -668,7 +671,7 @@
   },
   "stop-a-guest-link": {
     "web": "ff4ef7163c8ee35b",
-    "app": "f432f423d4b57b96"
+    "app": "62b5563b1e2cba16"
   },
   "submit-a-task-for-review": {
     "web": "bcbf2936b8bc8735",
@@ -692,7 +695,7 @@
   },
   "turn-next-steps-into-tasks": {
     "web": "1be9644c60869a4f",
-    "app": "d8dca37b8749080e"
+    "app": "01565e83b1c10e15"
   },
   "turn-on-live-captions": {
     "web": "e022586bee8b0e42",
@@ -744,6 +747,6 @@
   },
   "write-a-recap": {
     "web": "1be9644c60869a4f",
-    "app": "68aee4aefb860c73"
+    "app": "b7f679a20ed48041"
   }
 }

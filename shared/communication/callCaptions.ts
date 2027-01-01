@@ -309,16 +309,22 @@ export interface CaptionSettings {
   enabled: boolean;
   /** This deployment can caption the company's calls at all. */
   configured: boolean;
+  /** Every meeting of the company is written down. Left out by a server that knows no minutes. */
+  minutesEnabled?: boolean;
 }
 
 /** The caption and transcript routes of one company. */
 export function captionApi(company: string, request: CaptionRequest) {
   const session = async (path: string, body: unknown) =>
     readCaptionSession(record(await request(path, "POST", body)).session);
-  const settings = (value: unknown): CaptionSettings => ({
-    enabled: record(value).enabled === true,
-    configured: record(value).configured === true,
-  });
+  const settings = (value: unknown): CaptionSettings => {
+    const { enabled, configured, minutesEnabled } = record(value);
+    return {
+      enabled: enabled === true,
+      configured: configured === true,
+      ...(typeof minutesEnabled === "boolean" ? { minutesEnabled } : {}),
+    };
+  };
   const transcripts = async (path: string) =>
     list(record(await request(path)).transcripts)
       .map(readTranscriptView)
@@ -345,6 +351,9 @@ export function captionApi(company: string, request: CaptionRequest) {
     settings: async () => settings(await request(captionPaths.settings(company))),
     saveSettings: async (enabled: boolean) =>
       settings(await request(captionPaths.settings(company), "PUT", { enabled })),
+    /** Minutes of every meeting. The switch of the captions stays as it is. */
+    saveMinutes: async (minutesEnabled: boolean) =>
+      settings(await request(captionPaths.settings(company), "PUT", { minutesEnabled })),
   };
 }
 export type CaptionApi = ReturnType<typeof captionApi>;

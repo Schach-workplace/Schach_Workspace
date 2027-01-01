@@ -1,7 +1,7 @@
 // M9-T15.2 (MeetingRecap, G-MEET-C30, G-MEET-C31): what we agreed, the next steps, the recording and the transcript of a
 // meeting that is over. A call without a meeting has the same page.
 import { router } from "expo-router";
-import { useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { captionTime } from "../../../../../shared/communication/callCaptions";
 import {
@@ -11,6 +11,7 @@ import {
   recordingLengthText,
   type CallRecordingView,
 } from "../../../../../shared/communication/callRecording";
+import { minutesTitle, type MeetingMinutes } from "../../../../../shared/communication/meetingMinutes";
 import type { Recap, RecapItem } from "../../../../../shared/communication/meetingRecap";
 import { recordingPlayUri } from "../../../callRecordingClient";
 import { client } from "../../../client";
@@ -35,6 +36,8 @@ import { notAvailableText } from "../../shell/accessRule";
 import { PageFrame } from "../../shell/PageFrame";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { useOnReturn } from "../list/useOnReturn";
+import { MinutesStatus } from "../minutes/MinutesStatus";
+import { useMeetingMinutes } from "../minutes/useMeetingMinutes";
 import { useMeeting } from "../useMeeting";
 import { deviceTimeZone } from "../useMeetingCalendar";
 import { MeetingTranscriptSheet } from "./MeetingTranscriptSheet";
@@ -48,6 +51,9 @@ import { useMeetingNames } from "../useCompanyPeople";
 const PAGE = "/meeting/recap";
 const PARTS = ["First part", "Second part", "Third part", "Fourth part"];
 const nothing = "This is not available any more";
+const RECORD = "Written record";
+/** A plain call has no minutes, so nothing tells that they are off. */
+const minutesShown = ({ state }: MeetingMinutes, ofMeeting: boolean) => state !== "unavailable" && (ofMeeting || state !== "off");
 
 export type MeetingRecapScreenProps = {
   meetingId?: string; // with the date of the meeting: its title, its people and its parts
@@ -110,6 +116,7 @@ function OfMeeting({ meetingId, occurrenceId, call }: { meetingId: string; occur
       subtitle={occurrence ? endedWords(occurrence, meeting.invitees.length, now) : undefined}
       conversationId={meeting.conversationId}
       occurrenceId={occurrenceId}
+      ofMeeting
       parts={
         calls.length < 2 ? null : (
           <View style={styles.parts}>
@@ -136,34 +143,64 @@ type OfCallProps = {
   subtitle?: string;
   conversationId: string;
   occurrenceId: string;
+  /** false: only the call is known. It can still be the call of a meeting. */
+  ofMeeting?: boolean;
   parts?: ReactNode;
 };
-// The last approved one is the result. While there is none, a person sees the own draft
-const pickRecap = (recaps: readonly Recap[]) => (recaps.find(({ state }) => state === "approved") ?? recaps[0])?.id ?? "";
+/** The server writes the minutes by itself: until they are finished, only their state is shown. */
+const finished = ({ origin, state }: Recap) => origin !== "auto" || state === "approved";
+// The minutes are the result of a meeting. Without them it is the last approved recap. While there is none, a person
+// sees the own draft
+const pickRecap = (recaps: readonly Recap[], minutesId: string) => {
+  const shown = recaps.filter(finished);
+  return (shown.find(({ id }) => id === minutesId) ?? shown.find(({ state }) => state === "approved") ?? shown[0])?.id ?? "";
+};
 
-function OfCall({ call, title, subtitle, conversationId, occurrenceId, parts }: OfCallProps) {
+function OfCall({ call, title, subtitle, conversationId, occurrenceId, ofMeeting = false, parts }: OfCallProps) {
   const w = useWorkspace();
   const { company, foreground, work } = w;
   const say = useMessage();
   const [now] = useState(() => Date.now());
   const zone = deviceTimeZone(work?.company.timezone ?? "UTC");
-  const state = useRecap({ company, call, foreground, pick: pickRecap });
+  const tools = useMeetingMinutes(company, call, true);
+  const minutes = tools.minutes && minutesShown(tools.minutes, ofMeeting) ? tools.minutes : null;
+  const ready = minutes?.state === "ready";
+  const minutesId = ready ? minutes.recapId : "";
+  const state = useRecap({ company, call, foreground, pick: (recaps) => pickRecap(recaps, minutesId) });
   const files = useMeetingFiles({ company, conversationId, callId: call, occurrenceId });
-  const [sheet, setSheet] = useState<"more" | "words" | "withdraw" | "transcript" | null>(null);
+  const [sheet, setSheet] = useState<"more" | "words" | "withdraw" | "transcript" | "record" | null>(null);
   const [step, setStep] = useState("");
   const [playing, setPlaying] = useState("");
   useOnReturn(() => {
     void state.load();
     void files.load();
+    void tools.refresh();
   });
 
   const { recap, sources, status } = state;
+  // The minutes were finished while the page is open, or their state came after the list of recaps
+  const showMinutes = useEffectEvent(() => {
+    if (recap?.id !== minutesId) void state.load();
+  });
+  const listed = status !== "loading";
+  useEffect(() => {
+    if (minutesId && listed) showMinutes();
+  }, [minutesId, listed]);
+
   const nameOf = useMeetingNames();
   const name = (id: string) => nameOf(id) ?? "Company member";
-  const others = state.recaps.filter(({ id }) => id !== recap?.id);
-  const canWrite = canWriteRecap(sources);
+  const others = state.recaps.filter((one) => one.id !== recap?.id && finished(one));
+  const written = recap ? recap.origin === "auto" || recap.id === minutesId : ready;
+  const word = written ? "minutes" : "recap";
+  const writing = minutes?.state === "writing" || minutes?.state === "listening";
+  // A recap that somebody wrote needs no words about minutes that do not exist, or that are another result
+  const tellsMinutes = ready ? written : writing || minutes?.state === "failed" || !recap;
+  const canWrite = canWriteRecap(sources) && !writing;
   const played = files.recordings.find((one) => one.id === playing && one.canPlay);
-  const hasFiles = !!files.recordings.length || !!files.transcript;
+  // The words of the minutes. A transcript from captions is another one
+  const recordId = ready || minutes?.state === "failed" ? minutes.transcriptId : "";
+  const transcript = files.transcript?.id === minutes?.transcriptId ? null : files.transcript;
+  const hasFiles = !!files.recordings.length || !!transcript || !!recordId;
   const hasWords = !!recap && recap.state === "approved";
   const hasMore = hasWords || others.length > 0;
 
@@ -183,14 +220,20 @@ function OfCall({ call, title, subtitle, conversationId, occurrenceId, parts }: 
   async function withdraw() {
     if (!(await state.discard())) return;
     setSheet(null);
-    say({ kind: "done", title: "Recap withdrawn", detail: "Nobody can read it any more." });
+    say(
+      written
+        ? { kind: "done", title: "Minutes withdrawn", detail: "Nobody can read them any more." }
+        : { kind: "done", title: "Recap withdrawn", detail: "Nobody can read it any more." },
+    );
     void state.load();
+    void tools.refresh();
   }
 
   const editButton =
     recap?.mine && recap.state === "draft" ? (
       <Button kind="primary" label="Edit recap" icon={icons.edit} testID="recap-edit" onPress={() => write(recap.id)} />
-    ) : canWrite && (!recap || (recap.mine && recap.state !== "generating")) ? (
+    ) : // The minutes are there already. An own recap beside them is under More
+    canWrite && !(written && recap) && (!recap || (recap.mine && recap.state !== "generating")) ? (
       <Button
         kind="primary"
         label={recap ? "New recap" : "Write a recap"}
@@ -202,6 +245,8 @@ function OfCall({ call, title, subtitle, conversationId, occurrenceId, parts }: 
   const why =
     status === "refused"
       ? notAvailableText
+      : minutes
+        ? "" // they have their own words
       : status === "none"
         ? "There is no recap or transcript here for you."
         : sources && !recap
@@ -211,7 +256,7 @@ function OfCall({ call, title, subtitle, conversationId, occurrenceId, parts }: 
   return (
     <PageFrame
       page={PAGE}
-      title={title}
+      title={!ofMeeting && ready ? minutesTitle(minutes) : title}
       subtitle={subtitle}
       actions={
         hasMore
@@ -229,19 +274,23 @@ function OfCall({ call, title, subtitle, conversationId, occurrenceId, parts }: 
     >
       {parts}
       {status === "loading" ? (
-        <Loading label="Loading the recap" />
+        <Loading label={`Loading the ${word}`} />
       ) : status === "failed" ? (
         <ScreenState
           icon={icons.failed}
-          title="The recap did not load"
+          title={`The ${word} did not load`}
           detail="Check your connection, then try again."
           action={{ label: "Try again", icon: icons.retry, onPress: () => void state.load() }}
         />
       ) : (
         <>
+          {minutes && status !== "refused" && tellsMinutes ? (
+            <MinutesStatus minutes={minutes} tools={tools} alone={!hasFiles && !recap} />
+          ) : null}
           <Notices state={state} />
           {hasWords ? (
             <Result
+              agreed={written ? "What was agreed" : "What we agreed"}
               state={state}
               recap={recap}
               name={name}
@@ -267,12 +316,24 @@ function OfCall({ call, title, subtitle, conversationId, occurrenceId, parts }: 
           {files.recordings.map((one, i) => (
             <RecordingRow key={one.id} recording={one} first={i === 0} now={now} onPlay={() => setPlaying(one.id)} />
           ))}
-          {files.transcript ? (
+          {recordId ? (
             <ListRow
               first={!files.recordings.length}
+              lead={<IconBox icon={icons.minutes} box={size.fileBox} />}
+              title={RECORD}
+              second="What each person said"
+              trail="Open"
+              spokenLabel="Open the written record, what each person said"
+              testID="minutes-record"
+              onPress={() => setSheet("record")}
+            />
+          ) : null}
+          {transcript ? (
+            <ListRow
+              first={!files.recordings.length && !recordId}
               lead={<IconBox icon={icons.document} box={size.fileBox} />}
               title="Transcript"
-              second={files.transcript.complete ? "Written from captions" : "Written from captions, not finished yet"}
+              second={transcript.complete ? "Written from captions" : "Written from captions, not finished yet"}
               trail="Open"
               spokenLabel="Open the transcript, written from captions"
               testID="recap-transcript"
@@ -305,15 +366,17 @@ function OfCall({ call, title, subtitle, conversationId, occurrenceId, parts }: 
             }}
           />
         ) : null}
-        {hasWords && !recap.mine && canWrite ? (
+        {hasWords && (!recap.mine || written) && canWrite ? (
           <MenuRow icon={icons.edit} label="Write your own recap" onPress={() => { setSheet(null); write(); }} />
         ) : null}
         {hasWords && recap.mine ? (
           <MenuRow
             icon={icons.undo}
-            label="Withdraw recap"
+            label={`Withdraw ${word}`}
             detail={
-              recap.recipientIds.length ? `Now it is shared with ${recap.recipientIds.map(name).join(", ")}` : "It is shared with nobody"
+              written
+                ? "Nobody can read them any more"
+                : recap.recipientIds.length ? `Now it is shared with ${recap.recipientIds.map(name).join(", ")}` : "It is shared with nobody"
             }
             danger
             testID="recap-withdraw"
@@ -330,7 +393,7 @@ function OfCall({ call, title, subtitle, conversationId, occurrenceId, parts }: 
               <ListRow
                 key={one.id}
                 first={i === 0}
-                title={recapTitle(one)}
+                title={one.origin === "auto" ? minutesTitle({ state: "ready" }) : recapTitle(one)}
                 second={recapSecond(one, name, zone, now)}
                 testID="recap-other"
                 onPress={() => {
@@ -344,9 +407,9 @@ function OfCall({ call, title, subtitle, conversationId, occurrenceId, parts }: 
       </Sheet>
       <ConfirmSheet
         open={sheet === "withdraw" && foreground}
-        title="Withdraw this recap?"
-        detail="Nobody can read it any more. Tasks that were made from it stay."
-        confirmLabel="Withdraw recap"
+        title={written ? "Withdraw these minutes?" : "Withdraw this recap?"}
+        detail={`Nobody can read ${written ? "them" : "it"} any more. Tasks that were made from ${written ? "them" : "it"} stay.`}
+        confirmLabel={`Withdraw ${word}`}
         confirmIcon={icons.undo}
         danger
         final
@@ -364,9 +427,16 @@ function OfCall({ call, title, subtitle, conversationId, occurrenceId, parts }: 
       />
       <RecapTaskSheet state={state} visible={foreground} name={name} today={todayIn(zone, now)} onConfirm={() => void makeTask()} />
       <MeetingTranscriptSheet
-        open={sheet === "transcript" && foreground && !!files.transcript}
+        open={sheet === "transcript" && foreground && !!transcript}
         company={company}
-        id={files.transcript?.id ?? ""}
+        id={transcript?.id ?? ""}
+        onClose={() => setSheet(null)}
+      />
+      <MeetingTranscriptSheet
+        open={sheet === "record" && foreground && !!recordId}
+        company={company}
+        id={recordId}
+        title={RECORD}
         onClose={() => setSheet(null)}
       />
       <Sheet open={!!played && foreground} title="Recording" onClose={() => setPlaying("")}>
@@ -406,6 +476,7 @@ function Notices({ state: { recap, problem, status, task, load } }: { state: Rec
 }
 
 type ResultProps = {
+  agreed: string; // the heading of the points
   state: RecapState;
   recap: Recap;
   name: (id: string) => string;
@@ -413,7 +484,7 @@ type ResultProps = {
   onStep: (id: string) => void;
   onTask: (id: string) => void;
 };
-function Result({ state, recap, name, today, onStep, onTask }: ResultProps) {
+function Result({ agreed, state, recap, name, today, onStep, onTask }: ResultProps) {
   const Check = icons.check;
   const [asked, setAsked] = useState("");
   const buttonOf = (item: RecapItem) => {
@@ -439,7 +510,7 @@ function Result({ state, recap, name, today, onStep, onTask }: ResultProps) {
     <>
       {recap.summary.length ? (
         <>
-          <SectionTitle title="What we agreed" />
+          <SectionTitle title={agreed} />
           <View style={styles.points}>
             {recap.summary.map((point, i) => (
               <View key={i} style={styles.point}>

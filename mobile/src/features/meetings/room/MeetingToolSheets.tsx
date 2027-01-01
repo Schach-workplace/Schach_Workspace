@@ -1,9 +1,10 @@
 // M9-T19: everything that More opens in a running meeting: the tools, the chat of the meeting, my notes, polls, small
-// groups, captions, invitations and the guest link. Also what the meeting asks by itself: the notice of a recording,
-// the question of captions, and the notes before leaving. One sheet at a time; MeetingRoom.tsx holds which one.
-import { useEffect, useEffectEvent } from "react";
+// groups, captions, minutes, invitations and the guest link. Also what the meeting asks by itself: the notices of a
+// recording and of the minutes, the question of captions, and the notes before leaving. One sheet at a time; MeetingRoom.tsx holds which one.
+import { useEffect, useEffectEvent, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { captionsNeedConsent } from "../../../../../shared/communication/callCaptions";
+import { minutesTitle } from "../../../../../shared/communication/meetingMinutes";
 import { icons } from "../../../ui/icons";
 import { MenuRow } from "../../../ui/MenuRow";
 import { useMessage } from "../../../ui/Message";
@@ -18,6 +19,9 @@ import { HostLinkSheet } from "../../guests/HostLinkSheet";
 import { useConnection } from "../../shell/useConnection";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { InvitePeopleSheet } from "../InvitePeopleSheet";
+import { MinutesNoticeSheet } from "../minutes/MinutesNoticeSheet";
+import { MinutesTool, StopMinutesSheet } from "../minutes/MinutesTool";
+import type { RoomMinutes } from "../minutes/useMeetingMinutes";
 import { LeaveWithNotesSheet } from "../tools/LeaveWithNotesSheet";
 import { MeetingChatScreen } from "../tools/MeetingChatScreen";
 import { MeetingNotesSheet } from "../tools/MeetingNotesSheet";
@@ -46,6 +50,7 @@ export type MeetingSheet =
   | "captions"
   | "invite"
   | "link"
+  | "stopMinutes"
   | "leaveNotes";
 
 export type MeetingToolSheetsProps = {
@@ -58,6 +63,9 @@ export type MeetingToolSheetsProps = {
   live: MeetingLive;
   /** Recording and captions. */
   tools: CallTools;
+  minutes?: RoomMinutes;
+  /** Nothing else is open: the notice "This meeting is being written down" may show. */
+  minutesTell?: boolean;
   notes: NoteDraft;
   /** The meeting as the calendar knows it. */
   about: Pick<ReturnType<typeof useMeeting>, "meeting" | "occurrence" | "problem" | "load">;
@@ -89,6 +97,8 @@ export function MeetingToolSheets({
   onSheet,
   live,
   tools: { recording, captions },
+  minutes,
+  minutesTell = false,
   notes,
   about,
   waiting,
@@ -112,6 +122,7 @@ export function MeetingToolSheets({
 
   // The question of captions opens by itself, and two sheets at once do not work on an iPhone
   const captionsAsk = captionsNeedConsent(captions.session) ? captions.session.id : "";
+  const [captionsLater, setCaptionsLater] = useState("");
   const makeRoom = useEffectEvent(() => onSheet(""));
   useEffect(() => {
     if (captionsAsk) makeRoom();
@@ -147,8 +158,40 @@ export function MeetingToolSheets({
   // Not everybody in a meeting is in the chat of its group
   const chat = meeting?.conversationId ?? connection.call.conversationId ?? "";
   const inChat = company === w.company && w.conversations.some(({ id }) => id === chat);
+  const startMinutes = async (tools: RoomMinutes) => {
+    if (!(await tools.start())) return; // the row says why
+    close();
+    say({ kind: "done", title: minutesTitle({ state: "listening" }) });
+  };
+  const stopMinutes = async (tools: RoomMinutes) => {
+    if (!(await tools.stop())) return; // the question stays open and says why
+    close();
+    say({ kind: "done", title: "Minutes stopped" });
+  };
   return (
     <>
+      {minutes ? (
+        <>
+          <MinutesNoticeSheet
+            minutes={minutesTell && (!captionsAsk || captionsAsk === captionsLater) ? minutes.notice : null}
+            onOk={minutes.noticeRead}
+            onLeave={() => {
+              minutes.noticeRead();
+              onLeave();
+            }}
+          />
+          <StopMinutesSheet
+            open={sheet === "stopMinutes"}
+            busy={minutes.busy === "stop"}
+            error={minutes.problem}
+            onStop={() => void stopMinutes(minutes)}
+            onClose={() => {
+              minutes.clearProblem();
+              close();
+            }}
+          />
+        </>
+      ) : null}
       <MeetingToolsSheet
         open={sheet === "tools"}
         onClose={close}
@@ -180,6 +223,18 @@ export function MeetingToolSheets({
           })
         }
       >
+        {minutes?.minutes && minutes.minutes.state !== "unavailable" ? (
+          <MinutesTool
+            minutes={minutes.minutes}
+            busy={minutes.busy}
+            problem={minutes.problem}
+            onStop={() => {
+              minutes.clearProblem();
+              onSheet("stopMinutes");
+            }}
+            onStart={() => void startMinutes(minutes)}
+          />
+        ) : null}
         {question ? (
           <MenuRow
             icon={icons.record}
@@ -229,7 +284,7 @@ export function MeetingToolSheets({
       {groups ? (
         <SmallGroupsSheet open={sheet === "groups"} onClose={close} company={company} view={groups} onView={breakouts.show} />
       ) : null}
-      <CaptionSheets captions={captions} open={sheet === "captions"} onClose={close} />
+      <CaptionSheets captions={captions} open={sheet === "captions"} onClose={close} onLater={setCaptionsLater} />
       {sheet === "invite" && canInvite && meeting ? (
         <InvitePeopleSheet
           company={company}

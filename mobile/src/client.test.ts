@@ -83,6 +83,20 @@ describe("native authorization boundary", () => {
       expect(c.onPolicyChange).toHaveBeenCalledWith(403);
     }
   });
+  it("does not ask for the access again when an older server has no minutes", async () => {
+    const c = new NativeClient();
+    c.endpoint = "https://fixture.invalid";
+    c.token = "test-bearer";
+    c.onPolicyChange = vi.fn();
+    openCompany(c, "co");
+    const fetch = vi.fn(async (url: string) => (isQuestion(url) ? sessionWith("co") : new Response("{}", { status: 404 })));
+    vi.stubGlobal("fetch", fetch);
+    const questions = () => fetch.mock.calls.filter(([url]) => isQuestion(url)).length;
+    await expect(c.request("/companies/co/calls/call/minutes")).rejects.toMatchObject({ status: 404 });
+    expect(questions()).toBe(0);
+    await expect(c.request("/companies/co/calls/call/minutes/stop", "POST")).rejects.toMatchObject({ status: 404 });
+    expect(questions()).toBe(1);
+  });
   it("only shares redacted audit CSV from the authorized, counted POST, even without a content length", async () => {
     const c = new NativeClient();
     c.endpoint = "https://fixture.invalid";

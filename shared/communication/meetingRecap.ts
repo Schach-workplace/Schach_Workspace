@@ -82,6 +82,8 @@ export interface RecapBasis {
 export interface Recap {
   id: string;
   state: RecapState;
+  /** auto: the minutes that the server wrote by itself. */
+  origin: "auto" | "person";
   mine: boolean;
   createdBy: string;
   createdAt: string;
@@ -203,6 +205,7 @@ export function parseRecap(value: unknown): Recap | null {
   return {
     id: text(r.id),
     state,
+    origin: r.origin === "auto" ? "auto" : "person",
     mine: r.mine === true,
     createdBy: text(r.createdBy),
     createdAt: text(r.createdAt),

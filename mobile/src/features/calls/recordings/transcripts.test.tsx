@@ -215,6 +215,31 @@ it("hides the switch where the server cannot write captions", async () => {
   expect(byId("transcripts-all")).not.toBeNull();
 });
 
+it("has the switch for minutes only where the server knows it, and each switch keeps the other", async () => {
+  const settings: Record<string, unknown> = { configured: true, enabled: true };
+  env.respond = (path, method, body) => {
+    if (!path.endsWith("/caption-settings")) return member(path);
+    return method === "PUT" ? { configured: true, enabled: true, ...(body as object) } : settings;
+  };
+  await show();
+  expect(host.querySelectorAll('[role="switch"]')).toHaveLength(1);
+  expect(host.textContent).not.toContain("minutes");
+  await act(async () => root.render(null));
+  settings.minutesEnabled = false;
+  await show();
+  const both = () => [...host.querySelectorAll<HTMLElement>('[role="switch"]')];
+  const states = () => both().map((one) => one.getAttribute("aria-checked"));
+  expect(states()).toEqual(["true", "false"]);
+  expect(host.textContent).toContain("Write minutes of every meeting");
+  await press(both()[1], "switch of the minutes");
+  expect(sent("PUT").at(-1)?.body).toEqual({ minutesEnabled: true });
+  expect(states()).toEqual(["true", "true"]);
+  // This answer does not name the minutes
+  await press(both()[0], "switch of the captions");
+  expect(sent("PUT").at(-1)?.body).toEqual({ enabled: false });
+  expect(states()).toEqual(["false", "true"]);
+});
+
 it("clears the text at once when the access ends, but not when a read fails", async () => {
   await show();
   await press(byId("transcript-cap"), "row");

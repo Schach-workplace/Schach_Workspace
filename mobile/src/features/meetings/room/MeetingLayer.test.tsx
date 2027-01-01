@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createNoteDraft, type NoteDraft } from "../tools/noteDraft";
 import { MeetingLayer, type MeetingLayerProps } from "./MeetingLayer";
+import { parseMinutes } from "../../../../../shared/communication/meetingMinutes";
 import type { MeetingSheet, MeetingToolSheetsProps } from "./MeetingToolSheets";
 
 const env = vi.hoisted(() => ({
@@ -16,6 +17,7 @@ const env = vi.hoisted(() => ({
   recording: {} as any,
   about: {} as any,
   sheets: {} as any,
+  minutes: undefined as any,
   asked: false,
   answer: vi.fn(),
   say: vi.fn(),
@@ -32,7 +34,10 @@ vi.mock("../../calls/parts/CallToolPanel", () => ({
   CallToolPanel: ({ open }: any) => createElement("aside", { "data-panel": open }),
 }));
 vi.mock("../../calls/sheets/CallSigns", () => ({
-  RecordingLine: ({ recording }: any) => (recording.recording ? createElement("b", { "data-testid": "recording-sign" }) : null),
+  RecordingLine: ({ recording, minutes }: any) => [
+    recording.recording ? createElement("b", { key: "r", "data-testid": "recording-sign" }) : null,
+    minutes?.state === "listening" ? createElement("b", { key: "m", "data-testid": "minutes-sign" }) : null,
+  ],
   CaptionLines: () => null,
 }));
 // It has its own test
@@ -147,6 +152,7 @@ function Page() {
       onSheet={setSheet}
       live={env.live}
       tools={{ recording: env.recording, captions: {} } as unknown as MeetingLayerProps["tools"]}
+      minutes={env.minutes}
       notes={notes}
       about={env.about}
     />
@@ -187,6 +193,7 @@ beforeEach(() => {
     toggleMicrophone: vi.fn(), toggleCamera: vi.fn(), switchCamera: vi.fn(),
   };
   env.asked = false;
+  env.minutes = undefined;
   given = presenter();
   rights(me());
   host = document.createElement("div");
@@ -281,6 +288,55 @@ it("keeps the red sign, and lets the notice of a recording come before an open s
   await draw();
   expect(toolSheets()).toMatchObject({ sheet: "tools", recordingAsks: false });
   expect(one("recording-sign")).not.toBeNull();
+});
+
+const writing = (more: object = {}) => {
+  const minutes = parseMinutes({ state: "listening", canControl: true, ...more });
+  return { minutes, notice: minutes, noticeRead: vi.fn(), busy: "", problem: "" };
+};
+
+it("tells about the minutes only when nothing else is open, and after the notice of a recording", async () => {
+  env.minutes = writing();
+  env.recording = { recording: true, notice: { expiresAt: "" }, question: null };
+  await draw();
+  expect(one("minutes-sign")).not.toBeNull();
+  expect(toolSheets()).toMatchObject({ recordingAsks: true, minutesTell: false });
+  env.recording = { ...env.recording, notice: null };
+  await draw();
+  expect(toolSheets()).toMatchObject({ recordingAsks: false, minutesTell: true });
+  await press("call-more");
+  expect(toolSheets()).toMatchObject({ sheet: "tools", minutesTell: false });
+  await act(async () => toolSheets().onSheet(""));
+  expect(toolSheets().minutesTell).toBe(true);
+  // The host asks me to present: that question is first
+  env.asked = true;
+  await draw();
+  expect(toolSheets().minutesTell).toBe(false);
+  env.asked = false;
+  env.minutes = { ...env.minutes, notice: null };
+  await draw();
+  expect(toolSheets().minutesTell).toBe(false);
+  expect(one("minutes-sign")).not.toBeNull();
+});
+
+it("closes the question to stop the minutes when somebody else stopped them", async () => {
+  env.minutes = writing();
+  await draw();
+  await act(async () => toolSheets().onSheet("stopMinutes"));
+  expect(toolSheets().sheet).toBe("stopMinutes");
+  env.minutes = writing({ state: "off", reason: "meeting_switch" });
+  await draw();
+  expect(toolSheets().sheet).toBe("");
+  expect(one("minutes-sign")).toBeNull();
+});
+
+it("keeps the sign of the minutes in full screen, over the picture", async () => {
+  env.minutes = { ...writing(), notice: null };
+  env.tiles = [tile("neha", { pinned: true }), tile("rohan"), tile("me")];
+  await draw();
+  await press("call-pinned-open-full");
+  const around = one("minutes-sign")!.parentElement!;
+  expect(getComputedStyle(around).position).toBe("absolute");
 });
 
 it("asks about the notes before leaving", async () => {

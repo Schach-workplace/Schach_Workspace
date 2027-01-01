@@ -419,6 +419,21 @@ describe("the text", () => {
   });
 });
 
+it("takes minutes, and tells the server only when they are not wanted", async () => {
+  answers = () => saved;
+  await show({ conversation: "aditi-dm" });
+  expect(find("Take minutes")!.getAttribute("aria-checked")).toBe("true");
+  await press("Schedule meeting");
+  expect(sent()[0][1]).not.toHaveProperty("takeMinutes");
+  await act(async () => root.render(null));
+  env.client.request.mockClear();
+  await show({ conversation: "aditi-dm" });
+  await press("Take minutes");
+  expect(host.textContent).toContain("This meeting is not written down.");
+  await press("Schedule meeting");
+  expect(sent()[0][1]).toMatchObject({ takeMinutes: false });
+});
+
 it("is not for a viewer", async () => {
   env.w.work.me.role = "viewer";
   await show();
@@ -438,6 +453,18 @@ describe("edit", () => {
     expect(sent("PATCH")).toEqual([["/companies/c/meetings/m", { expectedVersion: 3, title: "Site walk, block B" }]]);
     expect(said()).toMatchObject({ kind: "done", title: "Meeting saved" });
     expect(env.router.back).toHaveBeenCalledOnce();
+  });
+
+  it("has the switch for minutes only when the server knows it, and sends only its change", async () => {
+    await edit();
+    expect(find("Take minutes")).toBeUndefined();
+    await act(async () => root.render(null));
+    env.client.request.mockImplementation(async (_path: string, method?: string) => (method ? saved : { ...saved, takeMinutes: true }));
+    await edit();
+    expect(find("Take minutes")!.getAttribute("aria-checked")).toBe("true");
+    await press("Take minutes");
+    await press("Save");
+    expect(sent("PATCH")).toEqual([["/companies/c/meetings/m", { expectedVersion: 3, takeMinutes: false }]]);
   });
 
   it("loads the meeting again after somebody else changed it", async () => {

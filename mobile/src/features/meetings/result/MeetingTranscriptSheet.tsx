@@ -16,12 +16,13 @@ export type MeetingTranscriptSheetProps = {
   open: boolean;
   company: string;
   id: string;
+  title?: string; // the minutes call it the written record
   onClose: () => void;
 };
 
-export function MeetingTranscriptSheet({ open, company, id, onClose }: MeetingTranscriptSheetProps) {
+export function MeetingTranscriptSheet({ open, company, id, title = "Transcript", onClose }: MeetingTranscriptSheetProps) {
   return (
-    <Sheet open={open} title="Transcript" onClose={onClose}>
+    <Sheet open={open} title={title} onClose={onClose}>
       {/* Its words are read again each time, and never stay on the phone */}
       {open ? <Lines key={`${company} ${id}`} company={company} id={id} /> : null}
     </Sheet>

@@ -74,6 +74,9 @@
     "web": ["frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/CallRoom.tsx", "frontend/src/communication/MeetingRoomPanel.tsx"],
     "app": ["mobile/src/features/meetings/list/MeetingRow.tsx", "mobile/src/features/meetings/tools/MeetingToolsSheet.tsx", "mobile/src/features/meetings/tools/MeetingNotesSheet.tsx"]
   },
+  "read-the-minutes-of-a-meeting": {
+    "app": ["mobile/src/features/meetings/MeetingDetailScreen.tsx", "mobile/src/features/meetings/result/MeetingRecapScreen.tsx", "mobile/src/features/meetings/minutes/MinutesTool.tsx", "mobile/src/features/meetings/list/MeetingsScreen.tsx", "mobile/src/features/meetings/tools/MeetingToolsSheet.tsx", "shared/communication/meetingMinutes.ts"]
+  },
   "write-a-recap": {
     "web": ["frontend/src/views/Meetings.tsx", "frontend/src/communication/MeetingRow.tsx", "frontend/src/communication/MeetingRecap.tsx"],
     "app": ["mobile/src/features/meetings/list/MeetingsScreen.tsx", "mobile/src/features/meetings/MeetingDetailScreen.tsx", "mobile/src/features/meetings/result/MeetingRecapScreen.tsx", "mobile/src/features/meetings/result/RecapEditScreen.tsx"]

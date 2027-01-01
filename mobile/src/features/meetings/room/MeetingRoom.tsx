@@ -1,6 +1,6 @@
 // M9-T10, M9-T11 and M9-T19: a running meeting, inside <CallRoom> (features/calls/parts/MeetingSlot.tsx puts it there).
 // What must go on while the meeting is small lives here: the shared screen, the presenter, chat and hands, the
-// recording, the captions and the open sheet.
+// recording, the minutes, the captions and the open sheet.
 import { useEffect, useEffectEvent, useState } from "react";
 import { onActiveMeetingLobby } from "../../../meetingLobbyNotice";
 import { useMessage } from "../../../ui/Message";
@@ -11,6 +11,7 @@ import { RunningCallSurface } from "../../calls/parts/RunningCallSurface";
 import { useCallTools } from "../../calls/sheets/useCallTools";
 import { callErrorText } from "../../calls/start/callErrors";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
+import { useMeetingMinutes, useMinutesNotice } from "../minutes/useMeetingMinutes";
 import { hasNotes, type NoteDraft } from "../tools/noteDraft";
 import { useMeetingLive } from "../tools/useMeetingLive";
 import { useMeeting } from "../useMeeting";
@@ -60,6 +61,11 @@ function Running({ company, meetingId, occurrenceId, notes }: MeetingRoomProps &
   });
   const live = useMeetingLive({ company, meetingId, occurrenceId, reading: sheet === "chat" && !minimized });
   const tools = useCallTools(room);
+  const written = useMeetingMinutes(company, connection.call.id, true, {
+    live: true,
+    conversationId: connection.call.conversationId,
+  });
+  const told = useMinutesNotice([w.session?.user.id, company, meetingId, occurrenceId].join("|"), written.minutes);
   const about = useMeeting({
     company,
     meetingId,
@@ -111,6 +117,7 @@ function Running({ company, meetingId, occurrenceId, notes }: MeetingRoomProps &
         onSheet={setSheet}
         live={live}
         tools={tools}
+        minutes={{ ...written, ...told }}
         notes={notes}
         about={about}
       />

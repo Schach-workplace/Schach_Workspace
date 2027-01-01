@@ -523,7 +523,7 @@ export const settingsHelp: readonly HelpArticle[] = [
       ],
     },
     tips: [
-      "These count: files that you send in chats, recordings that you start, and the transcripts and recaps that you make. Files of tasks do not count.",
+      "These count: files that you send in chats, recordings that you start, the transcripts and recaps that you make, and the minutes of meetings that you lead. Files of tasks do not count.",
       "A file that you forward counts for you, too.",
       "A deleted file is gone for everybody in the chat. The message stays and says that the file was deleted. You cannot undo this.",
       "Is it nearly full? Look at the biggest files first. Save a copy of what you need, then delete it here. You get the space back at once.",

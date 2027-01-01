@@ -36,6 +36,7 @@ import { useRecordings, type RecordingsOf } from "./useRecordings";
 
 export type RecordingsListProps = RecordingsOf & {
   onRecap?: (callId: string) => void; // opens the recaps of the call. The server decides what is in them
+  recapLabel?: string; // "Minutes" for a meeting that was written down by itself
   last?: boolean; // false: something stands under the list, so the next part comes only with the button
 };
 
@@ -51,7 +52,7 @@ export function RecordingsList(props: RecordingsListProps) {
 const kindWords = ({ mimeType }: CallRecordingView) =>
   mimeType?.startsWith("audio/") ? "Voice recording" : mimeType?.startsWith("video/") ? "Video recording" : "Call recording";
 
-function Recordings({ onRecap, last = true, ...of }: RecordingsListProps) {
+function Recordings({ onRecap, recapLabel = "Recap", last = true, ...of }: RecordingsListProps) {
   const { rows, loading, problem, unavailable, more, retry, remove } = useRecordings(of);
   useAutoMore({ more: last && !!more, busy: loading, failed: !!problem, load: more ?? nothing });
   const say = useMessage();
@@ -210,7 +211,7 @@ function Recordings({ onRecap, last = true, ...of }: RecordingsListProps) {
           {onRecap && chosen.callId ? (
             <MenuRow
               icon={icons.notes}
-              label="Recap"
+              label={recapLabel}
               detail="What was said and decided in this call"
               onPress={() => {
                 close();

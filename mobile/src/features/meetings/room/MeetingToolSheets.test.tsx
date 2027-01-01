@@ -3,6 +3,7 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { parseMinutes } from "../../../../../shared/communication/meetingMinutes";
 import { createNoteDraft } from "../tools/noteDraft";
 import { MeetingToolSheets, type MeetingToolSheetsProps } from "./MeetingToolSheets";
 
@@ -189,6 +190,70 @@ it("closes the open sheet when captions ask for consent", async () => {
   expect(onSheet).not.toHaveBeenCalled();
   await show({ tools: tools({}, { session: { id: "s1", state: "active", myConsent: "pending" }, status: null }) });
   expect(onSheet).toHaveBeenCalledWith("");
+});
+
+const minutes = (more: object = {}, tools: object = {}) => {
+  const state = parseMinutes({ state: "listening", canControl: true, retentionDays: 90, ...more });
+  return {
+    minutes: state, notice: state, noticeRead: vi.fn(), busy: "", problem: "", clearProblem: vi.fn(), refresh: vi.fn(),
+    stop: vi.fn(async () => true), start: vi.fn(async () => true), retry: vi.fn(async () => true), ...tools,
+  } as unknown as NonNullable<MeetingToolSheetsProps["minutes"]>;
+};
+
+it("tells once about the minutes, and Leave asks about the notes as the red button does", async () => {
+  await show({ sheet: "", minutes: minutes(), minutesTell: false });
+  expect(one("minutes-ok")).toBeNull();
+  await show({ minutesTell: true });
+  expect(host.textContent).toContain("This meeting is being written down");
+  await press("minutes-ok");
+  expect(props.minutes!.noticeRead).toHaveBeenCalledOnce();
+  expect(props.onLeave).not.toHaveBeenCalled();
+  await press("minutes-leave");
+  expect(props.minutes!.noticeRead).toHaveBeenCalledTimes(2);
+  expect(props.onLeave).toHaveBeenCalledOnce();
+});
+
+it("lets the notice of a recording and the question of captions go before the minutes", async () => {
+  await show({ sheet: "", minutes: minutes(), minutesTell: true, recordingAsks: true, tools: tools({ notice: { id: "r1" } }) });
+  expect(host.textContent).toBe("notice");
+  await show({ recordingAsks: false, tools: tools({}, { session: { id: "s1", state: "active", myConsent: "pending" }, status: null }) });
+  expect(one("minutes-ok")).toBeNull();
+  // The question was closed without an answer
+  await act(async () => env.props.captions.onLater("s1"));
+  expect(one("minutes-ok")).not.toBeNull();
+});
+
+it("stops the minutes only after the question, which stays open when it did not work", async () => {
+  await show({ minutes: minutes() });
+  expect(one("tool-minutes")?.textContent).toContain("This meeting is being written down.");
+  await press("tool-minutes-stop");
+  expect(props.minutes!.stop).not.toHaveBeenCalled();
+  expect(onSheet).toHaveBeenLastCalledWith("stopMinutes");
+  onSheet.mockClear();
+  const yes = () =>
+    act(async () =>
+      [...host.querySelectorAll<HTMLElement>('[role="button"]')].find((button) => button.textContent === "Stop minutes")!.click());
+  await show({ sheet: "stopMinutes", minutes: minutes({}, { stop: vi.fn(async () => false), problem: "No internet" }) });
+  expect(host.textContent).toContain("No internet");
+  await yes();
+  expect(onSheet).not.toHaveBeenCalled();
+  await show({ sheet: "" });
+  await show({ sheet: "stopMinutes", minutes: minutes() });
+  await yes();
+  expect(props.minutes!.stop).toHaveBeenCalledOnce();
+  expect(onSheet).toHaveBeenLastCalledWith("");
+  expect(env.say).toHaveBeenCalledWith({ kind: "done", title: "Minutes stopped" });
+});
+
+it("starts the minutes again, and shows no row on an older server", async () => {
+  await show({ minutes: minutes({ state: "off", reason: "meeting_switch" }) });
+  await press("tool-minutes-start");
+  expect(props.minutes!.start).toHaveBeenCalledOnce();
+  expect(env.say).toHaveBeenCalledWith({ kind: "done", title: "Minutes on" });
+  await show({ minutes: minutes({ state: "unavailable" }) });
+  expect(one("tool-minutes")).toBeNull();
+  await show({ minutes: { ...minutes(), minutes: null, notice: null } });
+  expect(one("tool-minutes")).toBeNull();
 });
 
 it("leaves after the question about the notes", async () => {

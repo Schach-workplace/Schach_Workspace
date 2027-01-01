@@ -161,6 +161,7 @@ export function registerCallCaptionsCases(it: any, expect: any, implementation: 
     await api.correct("cap_1", { segmentId: "seg_1", revision: 2 }, "fixed");
     await api.remove("cap_1");
     await api.saveSettings(false);
+    await api.saveMinutes(true);
     expect(sent).toEqual([
       ["/companies/c%2F1/calls/call/captions?after=7"],
       ["/companies/c%2F1/calls/call/captions", "POST", { retryKey: "key", language: "hi" }],
@@ -169,10 +170,18 @@ export function registerCallCaptionsCases(it: any, expect: any, implementation: 
       ["/companies/c%2F1/transcripts/cap_1/segments/seg_1/corrections", "POST", { revision: 2, text: "fixed" }],
       ["/companies/c%2F1/transcripts/cap_1", "DELETE"],
       ["/companies/c%2F1/caption-settings", "PUT", { enabled: false }],
+      ["/companies/c%2F1/caption-settings", "PUT", { minutesEnabled: true }],
     ]);
     expect(captionErrorText({ code: "captions_unavailable", message: "x" })).toBe("Live captions are not available.");
     expect(captionErrorText(new Error("offline"))).toBe("offline");
     expect([captionTime(65_000), captionTime(3_723_000)]).toEqual(["1:05", "1:02:03"]);
+  });
+
+  it("says whether the company has minutes only when the server says it", async () => {
+    const settings = (answer: object) => captionApi("c", async () => answer).settings();
+    expect(await settings({ configured: true, enabled: true })).not.toHaveProperty("minutesEnabled");
+    expect(await settings({ configured: true, enabled: true, minutesEnabled: "yes" })).not.toHaveProperty("minutesEnabled");
+    expect(await settings({ configured: true, enabled: true, minutesEnabled: false })).toMatchObject({ minutesEnabled: false });
   });
 
   it("offers caption colors with at least 7:1 contrast", () => {

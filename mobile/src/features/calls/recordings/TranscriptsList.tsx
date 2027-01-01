@@ -1,5 +1,5 @@
 // No drawing: follows Meetings
-// M8-T14.3: the transcripts of a chat. An owner or admin also has the switch for live captions and the list of the
+// M8-T14.3: the transcripts of a chat. An owner or admin also has the switches for captions and minutes and the list of the
 // whole company; the server refuses both to everybody else.
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
@@ -66,10 +66,25 @@ function Transcripts({ company, conversationId }: TranscriptsListProps) {
                 label="Live captions in this company"
                 detail={captions.settings.enabled ? "Calls can be written down" : "No call is written down"}
                 value={captions.settings.enabled}
-                busy={captions.saving}
+                busy={!!captions.saving}
                 onChange={(enabled) => void captions.change(enabled)}
               />
             ) : null}
+            {captions.settings.minutesEnabled === undefined ? null : (
+              <OnOff
+                inCard
+                icon={icons.minutes}
+                label="Write minutes of every meeting"
+                detail={
+                  captions.settings.minutesEnabled
+                    ? "Everybody who took part gets them after the meeting"
+                    : "No meeting is written down by itself"
+                }
+                value={captions.settings.minutesEnabled}
+                busy={!!captions.saving}
+                onChange={(enabled) => void captions.changeMinutes(enabled)}
+              />
+            )}
             {everywhere ? null : (
               <ListRow title="All company transcripts" onPress={() => change(true)} testID="transcripts-all" />
             )}

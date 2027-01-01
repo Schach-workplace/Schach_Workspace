@@ -36,9 +36,11 @@ export type CaptionSheetsProps = {
   /** The tile Captions was tapped. */
   open: boolean;
   onClose: () => void;
+  /** The question was closed without an answer. What waited for it can show now. */
+  onLater?: (sessionId: string) => void;
 };
 
-export function CaptionSheets({ captions, open, onClose }: CaptionSheetsProps) {
+export function CaptionSheets({ captions, open, onClose, onLater }: CaptionSheetsProps) {
   // Closing the question is no answer: nothing is captioned, and the settings still offer it
   const [closed, setClosed] = useState("");
   const { session } = captions;
@@ -46,7 +48,7 @@ export function CaptionSheets({ captions, open, onClose }: CaptionSheetsProps) {
   const asks = captionsNeedConsent(session) && closed !== session.id;
   return (
     <>
-      <Question captions={captions} open={asks} onClose={() => setClosed(session.id)} />
+      <Question captions={captions} open={asks} onClose={() => { setClosed(session.id); onLater?.(session.id); }} />
       <Settings captions={captions} open={open && !asks} onClose={onClose} />
     </>
   );

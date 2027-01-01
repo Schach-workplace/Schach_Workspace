@@ -26,6 +26,8 @@ import type { CallTools } from "../../calls/sheets/useCallTools";
 import { KnockCard } from "../guests/KnockCard";
 import type { InRoom } from "../guests/useKnockResult";
 import { useKnocks } from "../guests/useKnocks";
+import { minutesChange } from "../minutes/MinutesTool";
+import type { RoomMinutes } from "../minutes/useMeetingMinutes";
 import { hasNotes, type NoteDraft } from "../tools/noteDraft";
 import { SmallGroupLine } from "../tools/SmallGroupLine";
 import { reactionOf } from "../tools/TileReaction";
@@ -65,6 +67,8 @@ export type MeetingLayerProps = {
   live: MeetingLive;
   /** Recording and captions. */
   tools: CallTools;
+  /** The minutes of the meeting, and the notice about them. */
+  minutes?: RoomMinutes;
   notes: NoteDraft;
   /** The meeting as the calendar knows it. Until it is read, the title is the name of the chat. */
   about: MeetingToolSheetsProps["about"];
@@ -86,6 +90,7 @@ export function MeetingLayer({
   onSheet,
   live,
   tools,
+  minutes,
   notes,
   about,
 }: MeetingLayerProps) {
@@ -175,7 +180,8 @@ export function MeetingLayer({
     (wantedSheet === "whoWaits" && !lobby.host) ||
     (wantedSheet === "link" && !canShare) ||
     (wantedSheet === "invite" && !canInvite) ||
-    (wantedSheet === "groups" && !room.breakouts.view?.canManage);
+    (wantedSheet === "groups" && !room.breakouts.view?.canManage) ||
+    (wantedSheet === "stopMinutes" && (!minutes?.minutes || minutesChange(minutes.minutes) !== "stop"));
   // What the recording tells or asks comes before everything else
   const { notice: recordingNotice, question } = tools.recording;
   const [answerLater, setAnswerLater] = useState("");
@@ -226,6 +232,11 @@ export function MeetingLayer({
     meeting: true,
   });
   const leave = () => (hasNotes(notes) ? onSheet("leaveNotes") : leaving.press());
+  const presentAsked = sheet === "" && !recordingAsks && request.asked && !presenter.presenting && !presenter.busy;
+  // The notice of the minutes waits until nothing else is open, and gives way to everything that opens by itself
+  const minutesTell =
+    !!minutes?.notice && sheet === "" && !recordingAsks && !presentAsked && panel === "" && !leaving.sheet.open;
+  const written = minutes?.minutes?.state === "listening";
 
   const notices = meetingNotices({
     told: [
@@ -280,9 +291,12 @@ export function MeetingLayer({
             news={live.news}
           />
         )}
-        {/* In full screen there is no bar, and the red sign stays */}
-        <View style={full && tools.recording.recording ? { paddingTop: top } : undefined}>
-          <RecordingLine recording={tools.recording} />
+        {/* In full screen there is no bar, and the signs stay. "Minutes on" alone lies over the picture and takes no room */}
+        <View
+          pointerEvents="none"
+          style={full && (tools.recording.recording ? { paddingTop: top } : written ? [styles.over, { top }] : undefined)}
+        >
+          <RecordingLine recording={tools.recording} minutes={minutes?.minutes} />
         </View>
         {full ? null : <SmallGroupLine company={company} state={room.breakouts} />}
         <View style={styles.page}>
@@ -427,7 +441,7 @@ export function MeetingLayer({
       {sheet === "instead" ? (
         <PresentQuestion why="instead" presenter={presenterName} onPresent={() => present(presenter.otherId)} onClose={() => onSheet("")} />
       ) : null}
-      {sheet === "" && !recordingAsks && request.asked && !presenter.presenting && !presenter.busy ? (
+      {presentAsked ? (
         <PresentQuestion
           why="asked"
           presenter={presenter.otherId ? presenterName : ""}
@@ -445,6 +459,8 @@ export function MeetingLayer({
         onSheet={onSheet}
         live={live}
         tools={tools}
+        minutes={minutes}
+        minutesTell={minutesTell}
         notes={notes}
         about={about}
         waiting={waiting.length}
@@ -470,4 +486,5 @@ const styles = StyleSheet.create({
   below: { minHeight: 90 },
   belowLarge: { minHeight: 182 },
   hidden: { display: "none" },
+  over: { position: "absolute", left: 0, zIndex: 1 },
 });
