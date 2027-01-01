@@ -29,6 +29,7 @@ import {
 } from '../../../shared/communication/storage';
 import { request } from '../data/api';
 import { useWorkspace } from '../store';
+import './ConfirmationDialog.css';
 import { ErrorMessage, Modal } from './UI';
 
 const messageOf = (e: unknown, otherwise: string) => (e instanceof Error && e.message ? e.message : otherwise);
@@ -281,6 +282,7 @@ export default function MyStorage() {
         </Button>
       )}
       <Modal
+        className="confirmation-dialog"
         open={!!asking}
         onClose={() => {
           if (!deleting) setAsking(null);
@@ -288,8 +290,12 @@ export default function MyStorage() {
         title={caution.title}
         description={`${caution.lines.join(' ')} You cannot undo this.`}
       >
-        <ErrorMessage error={problem} />
-        <div className="form-actions">
+        {problem && (
+          <div className="storage-problem">
+            <ErrorMessage error={problem} />
+          </div>
+        )}
+        <div className="confirmation-actions">
           <Button
             variant="secondary"
             size="workspace"

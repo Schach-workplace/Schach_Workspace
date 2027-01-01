@@ -8562,6 +8562,9 @@ table tbody.table-page-trigger > tr > td,
 .storage-warning {
   color: var(--destructive);
 }
+.storage-problem {
+  padding: 16px 25px 0;
+}
 .storage-kinds {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
