@@ -45,9 +45,6 @@ const (
 	minutesWhySpeech  = "speech"
 	minutesWhySummary = "summary"
 
-	// The values of minutes_state that the summary part writes.
-	minutesSummaryDone   = "done"
-	minutesSummaryFailed = "failed"
 )
 
 func minutesRefused(code, text string) error { return &apiError{409, code, text, nil} }
@@ -138,23 +135,14 @@ func minutesStateAfter(x minutesSubject) (state, reason string) {
 		return minutesFailed, minutesWhySpeech
 	case x.session.LastSequence == 0:
 		return minutesNone, minutesWhySilence
-	case x.session.MinutesState == minutesSummaryFailed && x.session.MinutesError == minutesWhySpeech:
+	case x.session.MinutesState == summaryFailed && x.session.MinutesError == minutesWhySpeech:
 		return minutesFailed, minutesWhySpeech
-	case x.session.MinutesState == minutesSummaryFailed:
+	case x.session.MinutesState == summaryFailed:
 		return minutesFailed, minutesWhySummary
-	case x.session.MinutesState == minutesSummaryDone:
+	case x.session.MinutesState == summaryDone:
 		return minutesDone, reason
 	}
 	return minutesWriting, reason
-}
-
-// minutesOutcome is the approved recap of the minutes, or "", and whether a
-// person wrote or approved it.
-func minutesOutcome(tx *gorm.DB, session ConnectCaptionSession) (recapID string, checked bool, e error) {
-	var recap ConnectMeetingRecap
-	e = tx.Where("company_id=? AND transcript_id=? AND state=? AND (origin=? OR created_by=?)", session.CompanyID, session.ID, recapStateApproved, recapOriginAuto, session.RequestedBy).
-		Order("created_at DESC, id").Limit(1).Find(&recap).Error
-	return recap.ID, recap.ID != "" && recap.Origin != recapOriginAuto, e
 }
 
 func minutesStamp(at *time.Time) string {

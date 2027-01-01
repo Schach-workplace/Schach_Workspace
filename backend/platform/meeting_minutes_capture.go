@@ -130,20 +130,6 @@ func minutesSession(tx *gorm.DB, companyID, callID string, lock bool) (ConnectCa
 	return session, e
 }
 
-// minutesFinished: everything that was said is written down, so the summary
-// can be made. No later sentence is possible, because only a running call
-// makes one.
-func minutesFinished(tx *gorm.DB, session ConnectCaptionSession) (bool, error) {
-	if session.Purpose != captionPurposeMinutes || session.State != captionEnded || session.LeaseToken != "" || session.Pending != 0 {
-		return false, nil
-	}
-	var call CommunicationCall
-	if e := tx.First(&call, "company_id=? AND id=?", session.CompanyID, session.CallID).Error; e != nil {
-		return false, e
-	}
-	return !meetingCallLive(call), nil
-}
-
 // minutesEndReason is why an active minutes session must end now, or "".
 func minutesEndReason(tx *gorm.DB, call CommunicationCall, session ConnectCaptionSession, now time.Time) (string, error) {
 	if !meetingCallLive(call) {

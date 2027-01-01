@@ -343,7 +343,7 @@ func (s *Server) retryMinutes(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	var view map[string]any
+	var view meetingMinutesView
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		var session ConnectCaptionSession
 		if e := lockCommunicationRow(tx, "UPDATE").Where("company_id=? AND call_id=? AND purpose=?", a.CompanyID, call.ID, captionPurposeMinutes).Order("started_at, id").Limit(1).Find(&session).Error; e != nil {
@@ -371,7 +371,11 @@ func (s *Server) retryMinutes(w http.ResponseWriter, r *http.Request) error {
 				return e
 			}
 		}
-		view, e = summaryRetryView(tx, session)
+		subject, e := readMinutesSubject(tx, call, false)
+		if e != nil {
+			return e
+		}
+		view, e = s.viewMinutes(tx, a, subject, time.Now().UTC())
 		return e
 	})
 	if e != nil {
@@ -388,30 +392,4 @@ func minutesHostIs(tx *gorm.DB, session ConnectCaptionSession, userID string) (b
 	var n int64
 	e := tx.Model(&ConnectCaptionSession{}).Where("id=?", session.ID).Where(captionHostSQL, userID).Count(&n).Error
 	return n > 0, e
-}
-
-// summaryRetryView is the read model for the host after a press on "Try
-// again". The capture part has the whole one, for every state and person.
-func summaryRetryView(tx *gorm.DB, session ConnectCaptionSession) (map[string]any, error) {
-	recapID, checked, e := minutesOutcome(tx, session)
-	if e != nil {
-		return nil, e
-	}
-	state, reason := "writing", ""
-	switch {
-	case session.State == captionActive:
-		state = "listening"
-	case session.MinutesState == summaryFailed:
-		state, reason = "failed", "summary"
-	case session.MinutesState == summaryDone:
-		var spoken int64
-		if e := tx.Model(&ConnectCaptionSegment{}).Where("company_id=? AND session_id=?", session.CompanyID, session.ID).Count(&spoken).Error; e != nil {
-			return nil, e
-		}
-		if state = "ready"; spoken == 0 {
-			state, reason = "none", "nobody_spoke"
-		}
-	}
-	return map[string]any{"state": state, "reason": reason, "transcriptId": session.ID, "recapId": recapID, "summary": recapID != "", "checked": checked, "pending": session.Pending, "gaps": session.Gaps,
-		"startedAt": session.StartedAt, "endedAt": session.EndedAt, "retentionDays": session.RetentionDays, "canControl": true}, nil
 }

@@ -384,5 +384,8 @@ func (s *Server) deleteMinutes(tx *gorm.DB, room *conversationScope, recap *Conn
 	if e := appendCommunicationEventWithCall(tx, room, eventCallCaptionsChanged, "", 0, session.CallID); e != nil {
 		return nil, e
 	}
-	return func(context.Context) { s.captions.finish(session.ID, false) }, nil
+	return func(context.Context) {
+		s.captions.finish(session.ID, false)
+		s.captions.line.forget(session.ID)
+	}, nil
 }

@@ -105,7 +105,7 @@ func (f *summaryFixture) record(call string, sentences ...string) string {
 	now := time.Now().UTC()
 	started, expires := now.Add(-time.Hour), now.AddDate(0, 0, 90)
 	session := ConnectCaptionSession{ID: newID("cap"), CompanyID: f.cid, ConversationID: f.room, CallID: call, OccurrenceID: f.occurrence, RequestedBy: f.owner, RetryKey: "minutes:" + call, State: captionEnded, Reason: "call_ended", Version: 1,
-		HistorySequence: 1, RetentionDays: 90, StartedAt: started, EndedAt: &now, ExpiresAt: &expires, UpdatedAt: now, Purpose: captionPurposeMinutes}
+		HistorySequence: 1, RetentionDays: 90, StartedAt: started, EndedAt: &now, ExpiresAt: &expires, UpdatedAt: now, Purpose: captionPurposeMinutes, LastSequence: int64(len(sentences))}
 	f.create(&session)
 	for _, id := range []string{f.owner, f.member} {
 		f.create(&ConnectCaptionConsent{SessionID: session.ID, UserID: id, CompanyID: f.cid, Decision: transcriptConsentGranted, Source: captionSourcePolicy, Version: 1, DecidedAt: started, CapturedAt: &started})
