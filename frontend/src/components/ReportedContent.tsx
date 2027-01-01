@@ -103,8 +103,8 @@ export default function ReportedContent({ company }: { company: string }) {
           <p>Messages, people and AI answers that somebody reported. The reported person is not told.</p>
         </div>
       </div>
-      {error && <p role="alert">{error}</p>}
-      {page && !page.reports.length && <p>Nothing to check.</p>}
+      {error && <p role="alert" className="reported-note">{error}</p>}
+      {page && !page.reports.length && <p className="reported-note">Nothing to check.</p>}
       {page?.reports.map((report) => (
         <article key={report.id} aria-label={reportTitle(report)} className="reported-item">
           <h3>{reportTitle(report)}</h3>
@@ -116,21 +116,21 @@ export default function ReportedContent({ company }: { company: string }) {
           {report.details && <p>{report.details}</p>}
           <div className="form-actions">
             {report.kind === 'message' && !report.messageRemoved && (
-              <Button variant="destructive" size="workspace" disabled={busy} onClick={() => void decide(report, 'remove_message')}>
+              <Button variant="destructive" size="workspace" className="button button-danger" disabled={busy} onClick={() => void decide(report, 'remove_message')}>
                 Remove the message
               </Button>
             )}
-            <Button variant="secondary" size="workspace" disabled={busy} onClick={() => void decide(report, 'handled')}>
+            <Button variant="secondary" size="workspace" className="button button-secondary" disabled={busy} onClick={() => void decide(report, 'handled')}>
               Close, it is solved
             </Button>
-            <Button variant="secondary" size="workspace" disabled={busy} onClick={() => void decide(report, 'dismiss')}>
+            <Button variant="secondary" size="workspace" className="button button-secondary" disabled={busy} onClick={() => void decide(report, 'dismiss')}>
               Close, nothing is wrong
             </Button>
           </div>
         </article>
       ))}
       {page?.next && (
-        <Button variant="secondary" size="workspace" disabled={busy} onClick={() => void more()}>
+        <Button variant="secondary" size="workspace" className="button button-secondary" disabled={busy} onClick={() => void more()}>
           Show more
         </Button>
       )}

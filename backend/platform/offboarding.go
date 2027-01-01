@@ -148,8 +148,9 @@ func (s *Server) endAccount(ctx context.Context, job accountEnd, after func(tx *
 						return e
 					}
 				}
+				// A private chat of two has no one to hand it to. It is closed below, and the other person can still read it.
 				var owned int64
-				if e := tx.Model(&ConversationMember{}).Joins("JOIN conversations c ON c.id=conversation_members.conversation_id AND c.company_id=conversation_members.company_id").Where("conversation_members.company_id=? AND conversation_members.user_id=? AND conversation_members.role=? AND conversation_members.active=? AND c.archived=?", member.CompanyID, uid, "owner", true, false).Count(&owned).Error; e != nil {
+				if e := tx.Model(&ConversationMember{}).Joins("JOIN conversations c ON c.id=conversation_members.conversation_id AND c.company_id=conversation_members.company_id").Where("conversation_members.company_id=? AND conversation_members.user_id=? AND conversation_members.role=? AND conversation_members.active=? AND c.archived=? AND c.kind<>?", member.CompanyID, uid, "owner", true, false, "dm").Count(&owned).Error; e != nil {
 					return e
 				}
 				if owned > 0 {

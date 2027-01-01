@@ -4084,6 +4084,32 @@ table tbody.table-page-trigger > tr > td,
   border-bottom: 1px solid #edf2f8;
   padding: 23px 26px;
 }
+.reported-item {
+  padding: 16px 26px;
+  border-bottom: 1px solid #edf2f8;
+}
+.reported-item h3 {
+  font-size: 15px;
+}
+.reported-item > p,
+.reported-item blockquote {
+  font-size: 13px;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.reported-item blockquote {
+  padding: 10px 12px;
+  background: #f4f5f6;
+}
+.reported-item .form-actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  border-top: 0;
+  padding-top: 6px;
+}
+.reported-note {
+  padding: 16px 26px;
+}
 .settings-section .section-header h2 {
   font-size: 14px;
   color: #829cbe;

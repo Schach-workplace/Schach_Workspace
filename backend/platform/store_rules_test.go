@@ -51,6 +51,7 @@ func TestDeleteOwnAccountErasesThePersonAndKeepsTheWork(t *testing.T) {
 	s, owner, cid, ownerID, uid, mc := conversationFixture(t)
 	room := newConversation(t, s, mc, cid, []string{ownerID, uid}, "group")
 	alone := newConversation(t, s, mc, cid, []string{uid}, "group")
+	private := newConversation(t, s, mc, cid, []string{ownerID, uid}, "dm")
 	message := sendStoreMessage(t, s, mc, cid, room, "The formwork arrives on Monday.")
 	now := time.Now().UTC()
 	for _, row := range []any{
@@ -118,6 +119,14 @@ func TestDeleteOwnAccountErasesThePersonAndKeepsTheWork(t *testing.T) {
 	var closed Conversation
 	if e := s.db.First(&closed, "id=?", alone).Error; e != nil || !closed.Archived {
 		t.Fatalf("a room without people stays open: %v", e)
+	}
+	// The private chat that the deleted person began is closed, and the other person still reads it
+	var direct Conversation
+	if e := s.db.First(&direct, "id=?", private).Error; e != nil || !direct.Archived {
+		t.Fatalf("the private chat stays open: %v", e)
+	}
+	if st, _, _ := req(t, s, "GET", "/api/companies/"+cid+"/conversations/"+private+"/messages", nil, owner); st != 200 {
+		t.Fatalf("the other person cannot read the private chat: %d", st)
 	}
 	var notices int64
 	s.db.Model(&Notification{}).Where("user_id=? AND kind=?", ownerID, "account_deleted").Count(&notices)

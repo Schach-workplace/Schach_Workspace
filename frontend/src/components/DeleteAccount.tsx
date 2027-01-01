@@ -91,7 +91,13 @@ export default function DeleteAccount() {
             >
               Keep my account
             </Button>
-            <Button type="submit" variant="destructive" size="workspace" disabled={busy || !password}>
+            <Button
+              type="submit"
+              variant="destructive"
+              size="workspace"
+              className="button button-danger"
+              disabled={busy || !password}
+            >
               {busy ? 'Deleting…' : 'Delete my account'}
             </Button>
           </div>
