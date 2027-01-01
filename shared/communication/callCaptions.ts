@@ -59,6 +59,8 @@ export interface CaptionStatus {
 
 export interface TranscriptView {
   id: string;
+  /** "minutes": the server wrote the meeting down, and everybody who took part may read it. Older servers leave it out. */
+  purpose?: string;
   callId: string;
   conversationId: string;
   occurrenceId: string;
@@ -167,6 +169,7 @@ export function readTranscriptView(value: unknown): TranscriptView | null {
   if (!text(v.id)) return null;
   return {
     id: text(v.id),
+    purpose: text(v.purpose),
     callId: text(v.callId),
     conversationId: text(v.conversationId),
     occurrenceId: text(v.occurrenceId),

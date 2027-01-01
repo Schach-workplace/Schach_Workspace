@@ -110,6 +110,7 @@ export function Transcript({ id, api, revision, minutes = false, onClose, onChan
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const sequence = useRef(0);
+  const written = minutes || view?.purpose === 'minutes';
   const load = useCallback(async () => {
     const current = ++sequence.current;
     try {
@@ -168,7 +169,7 @@ export function Transcript({ id, api, revision, minutes = false, onClose, onChan
       open
       wide
       layer={minutes ? 120 : undefined}
-      title={minutes ? 'Written record' : 'Call transcript'}
+      title={written ? 'Written record' : 'Call transcript'}
       description={view ? when(view) : undefined}
       onClose={onClose}
       // Escape in a correction closes the editor, not the transcript.
@@ -184,12 +185,12 @@ export function Transcript({ id, api, revision, minutes = false, onClose, onChan
       {view && (
         <>
           <p className="connect-hint">
-            {minutes
+            {written
               ? 'Written by the computer, so it can be wrong. The people of the company who took part and company admins can read it.'
               : 'Written by speech recognition, so it can be wrong. The host, the people who agreed and company admins can read it.'}{' '}
             {expiryText(view)}.{!view.complete && ' The last words are still being written.'}
             {view.adminAccess && ' You read this as a company admin, and that is recorded.'}
-            {view.gaps > 0 && (minutes ? ' Some parts could not be written down and are missing here.' : ' Some speech could not be captioned and is missing here.')}
+            {view.gaps > 0 && (written ? ' Some parts could not be written down and are missing here.' : ' Some speech could not be captioned and is missing here.')}
           </p>
           {lines.length ? (
             <ol className="connect-transcript" aria-label="Transcript">
@@ -198,13 +199,13 @@ export function Transcript({ id, api, revision, minutes = false, onClose, onChan
               ))}
             </ol>
           ) : (
-            <p>{minutes ? 'Nothing was written down.' : 'Nothing was captioned.'}</p>
+            <p>{written ? 'Nothing was written down.' : 'Nothing was captioned.'}</p>
           )}
           {view.canDelete && (
             <div className="connect-recording-actions">
               {confirm ? (
                 <>
-                  <span role="status">{minutes ? 'Delete this written record for everyone?' : 'Delete this transcript for everyone?'}</span>
+                  <span role="status">{written ? 'Delete this written record for everyone?' : 'Delete this transcript for everyone?'}</span>
                   <Button className="button button-secondary" disabled={busy} onClick={() => setConfirm(false)}>
                     Keep
                   </Button>
@@ -214,7 +215,7 @@ export function Transcript({ id, api, revision, minutes = false, onClose, onChan
                 </>
               ) : (
                 <Button className="button button-secondary connect-danger" onClick={() => setConfirm(true)}>
-                  {minutes ? 'Delete written record' : 'Delete transcript'}
+                  {written ? 'Delete written record' : 'Delete transcript'}
                 </Button>
               )}
             </div>
@@ -311,7 +312,8 @@ function TranscriptRows({ label, rows, onOpen, onRecap }: { label: string; rows:
     <ul aria-label={label} className="connect-call-history">
       {rows.map((view) => {
         const place = view.meetingTitle || view.roomTitle;
-        const name = `transcript${place ? ` of ${place}` : ''} from ${when(view)}`;
+        const minutes = view.purpose === 'minutes';
+        const name = `${minutes ? 'written record' : 'transcript'}${place ? ` of ${place}` : ''} from ${when(view)}`;
         return (
           <li key={view.id}>
             <span>
@@ -321,7 +323,7 @@ function TranscriptRows({ label, rows, onOpen, onRecap }: { label: string; rows:
             <div className="connect-recording-actions">
               <Button className="button button-secondary button-small" aria-label={`Open ${name}`} onClick={() => onOpen(view.id)}>Open</Button>
               {onRecap && view.callId && view.occurrenceId && view.state !== 'expired' && view.state !== 'deleted' && (
-                <Button className="button button-secondary button-small" aria-label={`Meeting recap: ${name}`} onClick={() => onRecap(view.callId)}>Recap</Button>
+                <Button className="button button-secondary button-small" aria-label={`${minutes ? 'Minutes' : 'Meeting recap'}: ${name}`} onClick={() => onRecap(view.callId)}>{minutes ? 'Minutes' : 'Recap'}</Button>
               )}
             </div>
           </li>

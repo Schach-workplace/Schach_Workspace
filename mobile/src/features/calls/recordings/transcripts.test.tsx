@@ -264,3 +264,14 @@ it("opens the recap of a call", async () => {
     params: { company: "c", call: expect.stringContaining("call"), chat: "room" },
   });
 });
+
+it("calls the minutes of a meeting by their name", async () => {
+  env.respond = (path) =>
+    path.endsWith("/transcripts") ? { transcripts: [{ ...transcript, purpose: "minutes" }] } : member(path);
+  await show();
+  expect(byId("transcript-cap")?.getAttribute("aria-label")).toContain("written record");
+  const words = [...host.querySelectorAll<HTMLElement>('[role="button"]')].map((one) => one.textContent);
+  expect(words).toContain("Minutes");
+  expect(words).not.toContain("Recap");
+  expect(host.textContent).toContain("Minutes can be read by everybody who took part.");
+});

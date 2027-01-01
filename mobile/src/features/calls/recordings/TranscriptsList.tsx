@@ -96,7 +96,7 @@ function Transcripts({ company, conversationId }: TranscriptsListProps) {
         title={everywhere ? "All company transcripts" : "Transcripts"}
         end={everywhere ? <TextButton small label="Only this chat" onPress={() => change(false)} /> : undefined}
       />
-      <Text style={styles.about}>The host, the people who agreed and company admins can read these.</Text>
+      <Text style={styles.about}>The host, the people who agreed and company admins can read these. Minutes can be read by everybody who took part.</Text>
       {problem && rows.length > 0 ? (
         <View style={styles.inset}>
           <Notice
@@ -110,6 +110,7 @@ function Transcripts({ company, conversationId }: TranscriptsListProps) {
       {steps.rows.map((view, index) => {
         const facts = [placeOf(view), view.complete ? "" : "Still being written", deletedIn(view.expiresAt, now)];
         const title = titleOf(view);
+        const minutes = view.purpose === "minutes";
         return (
           <ListRow
             key={view.id}
@@ -117,14 +118,14 @@ function Transcripts({ company, conversationId }: TranscriptsListProps) {
             title={title}
             lead={<IconBox icon={icons.document} />}
             second={facts.filter(Boolean).join(", ")}
-            spokenLabel={[title, "transcript", ...facts].filter(Boolean).join(", ")}
+            spokenLabel={[title, minutes ? "written record" : "transcript", ...facts].filter(Boolean).join(", ")}
             onPress={() => setOpen(view.id)}
             end={
               view.callId ? (
                 <TextButton
                   small
-                  label="Recap"
-                  spokenLabel={`Recap of the call of ${title}`}
+                  label={minutes ? "Minutes" : "Recap"}
+                  spokenLabel={minutes ? `Minutes of the meeting of ${title}` : `Recap of the call of ${title}`}
                   onPress={() =>
                     router.push({ pathname: "/meeting/recap", params: { company, call: view.callId, chat: view.conversationId || conversationId } })
                   }
@@ -142,7 +143,7 @@ function Transcripts({ company, conversationId }: TranscriptsListProps) {
         <ScreenState
           icon={icons.notAllowed}
           title="You cannot see these"
-          detail="Only the host, the people who agreed and company admins can read transcripts."
+          detail="Only the host, the people who agreed or took part, and company admins can read these."
         />
       ) : problem ? (
         <ScreenState {...failedState("Transcripts", problem, retry)} />

@@ -236,6 +236,21 @@ it('opens an authorized meeting recap directly from a transcript without requiri
   await waitFor(() => expect(sent('/companies/c1/calls/meeting-call/recap-sources', 'GET').length).toBeGreaterThan(0));
 });
 
+it('calls the text of the minutes by its name, and says who really may read it', async () => {
+  const minutes = {
+    id: 'cap_minutes', purpose: 'minutes', callId: 'meeting-call', occurrenceId: 'occ-1', meetingTitle: 'Budget review', state: 'ended',
+    startedAt: '2026-12-17T10:00:00Z', endedAt: '2026-12-17T10:30:00Z', complete: true,
+  };
+  routes['GET /companies/c1/conversations/room/transcripts'] = () => ({ transcripts: [minutes] });
+  routes['GET /companies/c1/transcripts/cap_minutes'] = () => ({ transcript: minutes, segments: [], next: 0 });
+  render(<CallTranscripts conversation="room" company="c1" api={webCaptionApi('c1')} />);
+  expect((await screen.findByRole('button', { name: /^Minutes: written record of Budget review/ })).textContent).toBe('Minutes');
+  fireEvent.click(screen.getByRole('button', { name: /^Open written record of Budget review/ }));
+  expect(await screen.findByRole('dialog', { name: 'Written record' })).toBeTruthy();
+  expect(screen.getByText(/The people of the company who took part and company admins can read it/)).toBeTruthy();
+  expect(screen.queryByText(/who agreed/)).toBeNull();
+});
+
 it('shows the company switch only to its administrators', async () => {
   let enabled = true;
   routes['GET /companies/c1/conversations/room/transcripts'] = () => ({ transcripts: [] });
