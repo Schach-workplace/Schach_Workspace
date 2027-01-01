@@ -1343,6 +1343,9 @@ func TestMigration98MirrorsAndCoversModels(t *testing.T) {
 			t.Fatalf("table %s missing", statement.Schema.Table)
 		}
 		for _, field := range statement.Schema.Fields {
+			if minutesColumn(statement.Schema.Table, field.DBName) { // Migration 133 adds it (TestMigration133MirrorsAndCoversModels).
+				continue
+			}
 			if field.DBName != "" && !bytes.Contains(up, []byte("\n "+field.DBName+" ")) {
 				t.Errorf("%s.%s is not created by migration 98", statement.Schema.Table, field.DBName)
 			}
@@ -1368,6 +1371,8 @@ func TestMigration98DownUpOnPostgres(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	// The models and the code also need what migration 133 changes in these tables.
+	applyMinutesMigration(t, f.s.db, "connect_caption_sessions", "connect_caption_settings", "connect_caption_consents")
 	for _, c := range migrations.OnlineConstraints {
 		if c.Version != 98 {
 			continue

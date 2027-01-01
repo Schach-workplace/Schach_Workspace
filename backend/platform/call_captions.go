@@ -109,13 +109,15 @@ func (s *Server) captionLanguages() []string {
 	return s.opts.CaptionEngine.Languages()
 }
 
+// activeCaptions is the call's running live captions. A minutes session of
+// the same call (purpose minutes) is not captions and is never returned.
 func activeCaptions(tx *gorm.DB, companyID, callID string, lock bool) (*ConnectCaptionSession, error) {
 	var session ConnectCaptionSession
 	q := tx
 	if lock {
 		q = lockCommunicationRow(tx, "UPDATE")
 	}
-	e := q.Where("company_id=? AND call_id=? AND state=?", companyID, callID, captionActive).Limit(1).Find(&session).Error
+	e := q.Where("company_id=? AND call_id=? AND state=? AND purpose=?", companyID, callID, captionActive, captionPurposeCaptions).Limit(1).Find(&session).Error
 	if e != nil || session.ID == "" {
 		return nil, e
 	}
@@ -378,8 +380,8 @@ func (s *Server) startCaptions(w http.ResponseWriter, r *http.Request) error {
 	return respond(w, 200, map[string]any{"session": view})
 }
 
-// captionSessionInCall locks the session of a call route; anything else is
-// the uniform not found. A running session is the call's current state, so a
+// captionSessionInCall locks the session of a call route; anything else,
+// also the minutes session of the call, is the uniform not found. A running session is the call's current state, so a
 // person who (re)joined the room after it started can still decide on it; an
 // ended one is room history.
 func captionSessionInCall(tx *gorm.DB, a *conversationScope, call *CommunicationCall, id string) (*ConnectCaptionSession, error) {
@@ -390,7 +392,7 @@ func captionSessionInCall(tx *gorm.DB, a *conversationScope, call *Communication
 	if !clean(id, 80) {
 		return nil, missing()
 	}
-	if e := lockCommunicationRow(tx, "UPDATE").Limit(1).Find(&session, "company_id=? AND call_id=? AND id=?", a.CompanyID, call.ID, id).Error; e != nil {
+	if e := lockCommunicationRow(tx, "UPDATE").Limit(1).Find(&session, "company_id=? AND call_id=? AND id=? AND purpose=?", a.CompanyID, call.ID, id, captionPurposeCaptions).Error; e != nil {
 		return nil, e
 	}
 	if session.ID == "" || session.State == captionDeleted || session.State != captionActive && session.HistorySequence < a.HistoryFromSequence {
@@ -697,63 +699,92 @@ func captionText(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-// captionSettings is the company administrator's switch (QA-045-02).
+// captionSettingsOf reads the company's switches from its row (no row:
+// captions on, minutes off).
+func captionSettingsOf(row ConnectCaptionSettings) ConnectCaptionSettings {
+	if row.CompanyID == "" {
+		row.Enabled, row.MinutesEnabled = true, false
+	}
+	if row.MinutesMode == "" {
+		row.MinutesMode = minutesModePolicy
+	}
+	return row
+}
+
+// captionSettings is the company administrator's switch (QA-045-02), and the
+// company's switch for meeting minutes.
 func (s *Server) captionSettings(w http.ResponseWriter, r *http.Request) error {
-	enabled := false
+	var row ConnectCaptionSettings
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		if !leadership(a.CompanyRole) {
 			return denied()
 		}
-		var e error
-		enabled, e = captionsEnabled(tx, a.CompanyID)
-		return e
+		return tx.Limit(1).Find(&row, "company_id=?", a.CompanyID).Error
 	})
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, s.captionSettingsView(r, enabled))
+	return respond(w, 200, s.captionSettingsView(r, captionSettingsOf(row)))
 }
 
-func (s *Server) captionSettingsView(r *http.Request, enabled bool) map[string]any {
-	return map[string]any{"enabled": enabled, "configured": s.captionsConfigured(r.PathValue("cid")), "languages": s.captionLanguages()}
+func (s *Server) captionSettingsView(r *http.Request, settings ConnectCaptionSettings) map[string]any {
+	return map[string]any{"enabled": settings.Enabled, "configured": s.captionsConfigured(r.PathValue("cid")), "languages": s.captionLanguages(),
+		"minutesEnabled": settings.MinutesEnabled, "minutesMode": settings.MinutesMode}
 }
 
+// updateCaptionSettings changes the switches that the body names; a switch
+// that is absent keeps its value.
 func (s *Server) updateCaptionSettings(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
-		Enabled *bool `json:"enabled"`
+		Enabled        *bool `json:"enabled"`
+		MinutesEnabled *bool `json:"minutesEnabled"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	if input.Enabled == nil {
-		return invalid("Send enabled.")
+	if input.Enabled == nil && input.MinutesEnabled == nil {
+		return invalid("Send enabled or minutesEnabled.")
 	}
 	active := []string{}
+	var next ConnectCaptionSettings
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !leadership(a.CompanyRole) {
 			return denied()
 		}
-		before, e := captionsEnabled(tx, a.CompanyID)
-		if e != nil {
+		// The row is locked before it is read, so two administrators who
+		// change different switches at the same time both keep their change.
+		var row ConnectCaptionSettings
+		if e := lockCommunicationRow(tx, "UPDATE").Limit(1).Find(&row, "company_id=?", a.CompanyID).Error; e != nil {
 			return e
 		}
-		if before != *input.Enabled {
-			var row ConnectCaptionSettings
-			if e := lockCommunicationRow(tx, "UPDATE").Limit(1).Find(&row, "company_id=?", a.CompanyID).Error; e != nil {
-				return e
-			}
-			row = ConnectCaptionSettings{CompanyID: a.CompanyID, Enabled: *input.Enabled, Version: row.Version + 1, UpdatedBy: a.UserID, UpdatedAt: time.Now().UTC()}
+		before := captionSettingsOf(row)
+		next = before
+		if input.Enabled != nil {
+			next.Enabled = *input.Enabled
+		}
+		if input.MinutesEnabled != nil {
+			next.MinutesEnabled = *input.MinutesEnabled
+		}
+		if next.Enabled != before.Enabled || next.MinutesEnabled != before.MinutesEnabled {
+			row = ConnectCaptionSettings{CompanyID: a.CompanyID, Enabled: next.Enabled, MinutesEnabled: next.MinutesEnabled, MinutesMode: next.MinutesMode, Version: row.Version + 1, UpdatedBy: a.UserID, UpdatedAt: time.Now().UTC()}
 			if e := tx.Save(&row).Error; e != nil {
 				return constraintConflict(e)
 			}
-			if e := connectAudit(tx, a.CompanyID, a.UserID, "captions", "connect_captions_setting", map[string]any{"enabled": before}, map[string]any{"enabled": row.Enabled}); e != nil {
-				return e
+			if next.Enabled != before.Enabled {
+				if e := connectAudit(tx, a.CompanyID, a.UserID, "captions", "connect_captions_setting", map[string]any{"enabled": before.Enabled}, map[string]any{"enabled": row.Enabled}); e != nil {
+					return e
+				}
+			}
+			if next.MinutesEnabled != before.MinutesEnabled {
+				if e := connectAudit(tx, a.CompanyID, a.UserID, "minutes", "connect_minutes_setting", map[string]any{"minutesEnabled": before.MinutesEnabled}, map[string]any{"minutesEnabled": row.MinutesEnabled}); e != nil {
+					return e
+				}
 			}
 		}
-		if *input.Enabled {
+		if input.Enabled == nil || *input.Enabled {
 			return nil
 		}
-		return tx.Model(&ConnectCaptionSession{}).Where("company_id=? AND state=?", a.CompanyID, captionActive).Pluck("id", &active).Error
+		return tx.Model(&ConnectCaptionSession{}).Where("company_id=? AND state=? AND purpose=?", a.CompanyID, captionActive, captionPurposeCaptions).Pluck("id", &active).Error
 	})
 	if e != nil {
 		return e
@@ -769,7 +800,7 @@ func (s *Server) updateCaptionSettings(w http.ResponseWriter, r *http.Request) e
 	if e := errors.Join(failures...); e != nil {
 		return e
 	}
-	return respond(w, 200, s.captionSettingsView(r, *input.Enabled))
+	return respond(w, 200, s.captionSettingsView(r, next))
 }
 
 func (s *Server) callCaptionRoutes() {

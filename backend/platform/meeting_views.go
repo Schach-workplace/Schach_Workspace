@@ -41,6 +41,7 @@ type meetingOccurrenceView struct {
 	EndedAt        *time.Time `json:"endedAt,omitempty"`
 	Status         string     `json:"status"`
 	CallKind       string     `json:"callKind"`
+	TakeMinutes    bool       `json:"takeMinutes"`
 	CanJoin        bool       `json:"canJoin"`
 	CanRsvp        bool       `json:"canRsvp"`
 	Capacity       int        `json:"capacity"`
@@ -149,7 +150,7 @@ func endedMeetingOccurrences(tx *gorm.DB, m ConnectMeeting) (map[string]*time.Ti
 func applyOccurrenceLifecycle(v *meetingOccurrenceView, o ConnectMeetingOccurrence, endedAt *time.Time, now time.Time, meeting ConnectMeeting, canAttend, canManage bool) {
 	v.EndedAt = endedAt
 	v.Status = occurrenceLifecycle(o, endedAt, now)
-	v.CallKind = meeting.CallKind
+	v.CallKind, v.TakeMinutes = meeting.CallKind, meeting.TakeMinutes
 	active := meeting.State == meetingScheduled && occurrenceActive(o, endedAt, now)
 	v.CanRsvp = canAttend && active
 	v.CanJoin = v.CanRsvp && !now.Before(o.StartAt.Add(-meetingJoinLead))
@@ -471,6 +472,7 @@ type calendarRow struct {
 	OrganizerID   string
 	Kind          string
 	CallKind      string
+	TakeMinutes   bool
 	LobbyCapacity int
 	Rrule         string
 	MeetingState  string
@@ -566,7 +568,7 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 		var rows []calendarRow
 		if len(readable) > 0 {
 			query := invited().
-				Select("o.*, m.title, m.organizer_id, m.kind, m.call_kind, m.rrule, m.state AS meeting_state, m.version AS m_version, m.next_series_id, m.project_id, COALESCE(i.response, '') AS response, c.ended_at, COALESCE(l.capacity, ?) AS lobby_capacity", meetingCapacityDefault).
+				Select("o.*, m.title, m.organizer_id, m.kind, m.call_kind, m.take_minutes, m.rrule, m.state AS meeting_state, m.version AS m_version, m.next_series_id, m.project_id, COALESCE(i.response, '') AS response, c.ended_at, COALESCE(l.capacity, ?) AS lobby_capacity", meetingCapacityDefault).
 				Joins("JOIN connect_meetings m ON m.id=o.meeting_id AND m.company_id=o.company_id").
 				Joins("LEFT JOIN connect_meeting_controls c ON c.occurrence_id=o.id AND c.company_id=o.company_id").
 				Joins("LEFT JOIN connect_meeting_lobbies l ON l.occurrence_id=o.id AND l.company_id=o.company_id").
@@ -645,7 +647,7 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 			organizer := row.OrganizerID == a.UserID && scope.can(roomCall) && row.MeetingState == meetingScheduled
 			v.CanManage = organizer && row.NextSeriesID == "" && occurrenceActive(row.ConnectMeetingOccurrence, row.EndedAt, now)
 			v.CanTakeOver = recoverable[row.MeetingID] && occurrenceActive(row.ConnectMeetingOccurrence, row.EndedAt, now)
-			applyOccurrenceLifecycle(&v, row.ConnectMeetingOccurrence, row.EndedAt, now, ConnectMeeting{State: row.MeetingState, CallKind: row.CallKind}, row.Response != "" && scope.can(roomCall), organizer)
+			applyOccurrenceLifecycle(&v, row.ConnectMeetingOccurrence, row.EndedAt, now, ConnectMeeting{State: row.MeetingState, CallKind: row.CallKind, TakeMinutes: row.TakeMinutes}, row.Response != "" && scope.can(roomCall), organizer)
 			out = append(out, v)
 		}
 		return nil

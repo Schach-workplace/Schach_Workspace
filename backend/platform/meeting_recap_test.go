@@ -639,6 +639,9 @@ func TestMigration100MirrorsAndCoversModels(t *testing.T) {
 			t.Fatalf("table %s missing", statement.Schema.Table)
 		}
 		for _, field := range statement.Schema.Fields {
+			if minutesColumn(statement.Schema.Table, field.DBName) { // Migration 133 adds it (TestMigration133MirrorsAndCoversModels).
+				continue
+			}
 			if field.DBName != "" && !bytes.Contains(up, []byte("\n "+field.DBName+" ")) {
 				t.Errorf("%s.%s is not created by migration 100", statement.Schema.Table, field.DBName)
 			}
@@ -682,6 +685,8 @@ func TestMigration100UpDownUpOnPostgres(t *testing.T) {
 		t.Fatal("down removed work")
 	}
 	run("100_connect_meeting_recaps.up.sql")
+	// The model also writes the column that migration 133 adds to this table.
+	applyMinutesMigration(t, f.s.db, "connect_meeting_recaps")
 	if insert("meeting_recap") != nil || insert("summary") != nil || insert("nonsense") == nil {
 		t.Fatal("operation check")
 	}

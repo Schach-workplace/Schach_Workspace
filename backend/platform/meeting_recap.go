@@ -28,6 +28,11 @@ const (
 	recapStateStale     = "stale"
 	recapStateDiscarded = "discarded"
 
+	// Origin of a recap (migration 133): a person asked for it, or the server
+	// wrote it by itself as the minutes of a meeting. No route sets it.
+	recapOriginPerson = "person"
+	recapOriginAuto   = "auto"
+
 	recapTaskOperation = "recap_task"
 	recapNotice        = "Only the selected transcript segments are processed, by the configured local model. The draft can be wrong. Nothing is shared and no task is created until you review and approve it. Company admins can read transcripts and approved recaps; each of their reads is recorded."
 )
@@ -59,6 +64,7 @@ type ConnectMeetingRecap struct {
 	UpdatedAt  time.Time   `gorm:"not null"`
 	CheckedAt  time.Time   `gorm:"not null"`
 	ApprovedAt *time.Time
+	Origin     string `gorm:"size:16;not null;default:person"`
 }
 
 type ConnectMeetingRecapSource struct {
@@ -722,7 +728,7 @@ func (s *Server) enqueueRecap(tx *gorm.DB, r *http.Request, a *access, recap Con
 // --- views ----------------------------------------------------------------
 
 func recapSummaryView(recap ConnectMeetingRecap, a *access) map[string]any {
-	out := map[string]any{"id": recap.ID, "callId": recap.CallID, "occurrenceId": recap.OccurrenceID, "transcriptId": recap.TranscriptID, "state": recap.State, "createdBy": recap.CreatedBy, "mine": recap.CreatedBy == a.User.ID, "createdAt": recap.CreatedAt}
+	out := map[string]any{"id": recap.ID, "callId": recap.CallID, "occurrenceId": recap.OccurrenceID, "transcriptId": recap.TranscriptID, "state": recap.State, "createdBy": recap.CreatedBy, "mine": recap.CreatedBy == a.User.ID, "createdAt": recap.CreatedAt, "origin": recap.Origin}
 	if recap.StaleReason != "" {
 		out["staleReason"] = recap.StaleReason
 	}
