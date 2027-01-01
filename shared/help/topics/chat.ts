@@ -28,7 +28,7 @@ export const chatHelp: readonly HelpArticle[] = [
         "Write your message and press **Send**.",
       ],
     },
-    tips: ["Only you two can read a private chat. You cannot add a third person. Make a group for that."],
+    tips: ["You can write to everybody in your company, also to people of other teams and departments.", "Only you two can read a private chat. You cannot add a third person. Make a group for that."],
     problems: [
       {
         problem: "The app says: You cannot write to this person.",
@@ -73,6 +73,7 @@ export const chatHelp: readonly HelpArticle[] = [
       "Standard channel: everybody in the company can find it and join.",
       "Private channel: only invited people see it.",
       "Announcement channel: everybody can read it, only the owner and the moderators write.",
+      "You can choose everybody in your company, also people of other teams and departments.",
       "You are the owner of what you make. You can add people later.",
     ],
     problems: [

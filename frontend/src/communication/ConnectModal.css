@@ -243,6 +243,13 @@
   overflow-wrap: anywhere;
 }
 
+/* The job title tells two equal names apart */
+.connect-picker-name small {
+  display: block;
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+
 .connect-picker-check {
   display: grid;
   flex: none;

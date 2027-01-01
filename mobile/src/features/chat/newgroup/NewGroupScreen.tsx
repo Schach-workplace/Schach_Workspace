@@ -152,6 +152,13 @@ function NewGroupPage({ head }: NewGroupScreenProps) {
           {chosen}
         </Text>
         {chat.error ? <Notice kind="red" text={chat.error} /> : null}
+        {chat.readPeopleAgain ? (
+          <Notice
+            kind="grey"
+            text="Not all people of your company could be read."
+            action={{ label: "Try again", onPress: chat.readPeopleAgain }}
+          />
+        ) : null}
       </View>
       <FlatList<Person>
         testID="group-people"

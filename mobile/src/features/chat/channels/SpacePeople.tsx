@@ -12,6 +12,7 @@ import { PersonPicker } from "../../../ui/PersonPicker";
 import { SectionTitle } from "../../../ui/SectionTitle";
 import { Sheet } from "../../../ui/Sheet";
 import { avatar, color, space as gap, text } from "../../../ui/theme";
+import { useEverybody } from "../../meetings/useCompanyPeople";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { failedMessage, useSend } from "../settings/sending";
 import type { SpaceMember, SpaceState } from "./useSpace";
@@ -19,13 +20,14 @@ import type { SpaceMember, SpaceState } from "./useSpace";
 export type SpacePeopleProps = { spaceId: string; data: SpaceState };
 
 export function SpacePeople({ spaceId, data }: SpacePeopleProps) {
-  const { work } = useWorkspace();
+  const { company, work } = useWorkspace();
   const say = useMessage();
   const { busy, send } = useSend();
   const [open, setOpen] = useState<SpaceMember | null>(null);
-  const people = work?.people ?? [];
+  const { people } = useEverybody(company, work?.people);
+  const known = [...(work?.people ?? []), ...people]; // also who left the company
   const nameOf = ({ userId, displayName }: SpaceMember) =>
-    displayName || people.find(({ id }) => id === userId)?.name || "Somebody";
+    displayName || known.find(({ id }) => id === userId)?.name || "Somebody";
   const inside = new Set(data.members.map(({ userId }) => userId));
 
   async function change(userId: string, role: SpaceMember["role"], active: boolean, done: string) {
@@ -61,7 +63,7 @@ export function SpacePeople({ spaceId, data }: SpacePeopleProps) {
           label="Add a person"
           icon={icons.invite}
           people={people
-            .filter(({ id, active }) => active && !inside.has(id))
+            .filter(({ id }) => !inside.has(id))
             .map(({ id, name, title }) => ({ id, name, detail: title || undefined }))}
           value={[]}
           onChange={([id]) => {

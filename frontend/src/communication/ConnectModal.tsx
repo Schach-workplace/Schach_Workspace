@@ -128,7 +128,7 @@ export function ConnectPeoplePicker({
 }: {
   heading: string;
   hint?: string;
-  people: ReadonlyArray<{ id: string; name: string }>;
+  people: ReadonlyArray<{ id: string; name: string; title?: string }>;
   selected?: readonly string[];
   onPick: (id: string) => void;
   disabled: boolean;
@@ -182,11 +182,14 @@ export function ConnectPeoplePicker({
             return (
               <li key={person.id}>
                 <Button type="button" variant="ghost" className="connect-picker-row"
-                  aria-label={person.name} aria-pressed={pressed} disabled={disabled}
+                  aria-label={person.name} aria-description={person.title || undefined} aria-pressed={pressed} disabled={disabled}
                   onClick={() => onPick(person.id)}
                 >
                   <Avatar size="sm"><AvatarFallback>{initials(person.name)}</AvatarFallback></Avatar>
-                  <span className="connect-picker-name">{person.name}</span>
+                  <span className="connect-picker-name">
+                    {person.name}
+                    {person.title && <small>{person.title}</small>}
+                  </span>
                   {selected ? (
                     <span className="connect-picker-check" aria-hidden="true">
                       {pressed && <Check size={13} />}

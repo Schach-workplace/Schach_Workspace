@@ -32,6 +32,7 @@ import { notAvailableText } from "../../shell/accessRule";
 import { phoneOffline } from "../../shell/connection";
 import { PageFrame } from "../../shell/PageFrame";
 import { useConnection } from "../../shell/useConnection";
+import { useEverybody } from "../../meetings/useCompanyPeople";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { TaskChoiceSheet } from "../../tasks/TaskChoiceSheet";
 import { NoRight } from "../settings/RoomState";
@@ -148,6 +149,7 @@ function NewSpace({ root }: { root: string }) {
   const problem = newSpaceProblem(draft);
   const project = draft.kind === "project";
   const places: readonly { id: string; name: string }[] = (project ? w.work?.projects : w.work?.departments) ?? [];
+  const colleagues = useEverybody(w.company, w.work?.people, w.session?.user.id);
   const placeId = project ? draft.projectId : draft.departmentId;
   const set = (values: Partial<SpaceDraft>) => {
     if (busy) return;
@@ -245,9 +247,7 @@ function NewSpace({ root }: { root: string }) {
           icon={icons.people}
           multiple
           help={draft.kind === "team" ? undefined : `The people of the ${draft.kind} come in by themselves.`}
-          people={(w.work?.people ?? [])
-            .filter(({ id, active }) => active && id !== w.session?.user.id)
-            .map(({ id, name, title }) => ({ id, name, detail: title || undefined }))}
+          people={colleagues.people.map(({ id, name, title }) => ({ id, name, detail: title || undefined }))}
           value={draft.memberIds}
           onChange={(memberIds) => set({ memberIds })}
         />

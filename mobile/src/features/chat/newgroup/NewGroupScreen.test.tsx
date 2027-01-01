@@ -18,6 +18,12 @@ const env = vi.hoisted(() => ({
   clock: 1_000_000,
 }));
 vi.mock("../../../client", () => ({ client: { request: env.request } }));
+// The list of the whole company has its own test (useNewChat.test.tsx)
+vi.mock("../../meetings/useCompanyPeople", () => ({
+  useEverybody: (_company: string, known: { id: string; active: boolean }[] = [], me = "") => ({
+    people: known.filter(({ id, active }) => active && id !== me), failed: false, retry: () => undefined,
+  }),
+}));
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("../../shell/useConnection", () => ({ useConnection: () => ({ strip: env.strip }) }));
 vi.mock("../../shell/PageFrame", () => ({

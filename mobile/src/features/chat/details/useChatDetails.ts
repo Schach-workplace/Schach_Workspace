@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { conversationParticipantNames } from "../../../../../shared/communication/identity";
 import { membershipErrorText, ownerCandidates } from "../../../../../shared/communication/membership";
 import { client, NativeApiError } from "../../../client";
+import { useEverybody } from "../../meetings/useCompanyPeople";
 import { useWorkspace } from "../../shell/WorkspaceProvider";
 import type { Conversation } from "../../shell/workspaceTypes";
 import type { ConversationMember } from "../logic/conversationRights";
@@ -60,6 +61,7 @@ export function useChatDetails(given: Conversation, onChanged: () => Promise<voi
   const members = (meta?.members ?? []).filter(({ active }) => active !== false);
   const people = w.work?.people ?? [];
   const me = w.session?.user.id ?? "";
+  const colleagues = useEverybody(w.company, w.work?.people, me);
   const mine = members.find(({ userId }) => userId === me);
   const reader = w.work?.me.role === "viewer"; // of the whole company
   const direct = conversation.kind === "dm";
@@ -123,8 +125,8 @@ export function useChatDetails(given: Conversation, onChanged: () => Promise<voi
     },
     /** Who can own this chat next. */
     nextOwners: ownerCandidates(me, members).filter(({ userId }) => !companyViewers.has(userId)),
-    /** Who is not in the chat yet. */
-    others: people.filter(({ id, active }) => active && id !== me && !members.some(({ userId }) => userId === id)),
+    /** Who is not in the chat yet, from the whole company. */
+    others: colleagues.people.filter(({ id }) => !members.some(({ userId }) => userId === id)),
 
     busy,
     error,

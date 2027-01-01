@@ -1,3 +1,4 @@
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldTitle } from '@/components/ui/field';
@@ -6,6 +7,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { MessageCircle, Users, Hash } from 'lucide-react';
 import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { ConnectCreateActions, ConnectModal, ConnectPeoplePicker, toggleConnectMember } from './ConnectModal';
+import { useEverybody } from './useCompanyPeople';
 import type { WorkspaceData } from '../types';
 import {
   CHANNEL_TYPE_HINTS,
@@ -67,7 +69,7 @@ export default function NewConversation({
       alive.current = false;
     };
   }, []);
-  const people = data.people.filter((p) => p.active && p.id !== data.me.id);
+  const { people, failed, retry } = useEverybody(data.company.id, data.people, data.me.id);
   async function create(participants = ids) {
     if (busy) return;
     const tags = parseTagText(tagText);
@@ -99,6 +101,13 @@ export default function NewConversation({
   }
   const canCreate = title.trim().length > 0 && (publicChannel || ids.length > 0);
   const picker = (
+    <>
+    {failed && (
+      <Alert>
+        <AlertDescription>Not all colleagues could be loaded. The list may be incomplete.</AlertDescription>
+        <Button type="button" variant="outline" onClick={retry}>Try again</Button>
+      </Alert>
+    )}
     <ConnectPeoplePicker
       heading={kind === 'dm' ? 'People' : 'Members'}
       hint={
@@ -116,6 +125,7 @@ export default function NewConversation({
         else setIds((old) => toggleConnectMember(old, id));
       }}
     />
+    </>
   );
   return (
     <ConnectModal

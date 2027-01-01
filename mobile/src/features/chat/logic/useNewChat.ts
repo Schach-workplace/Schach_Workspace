@@ -9,6 +9,7 @@ import {
 } from "../../../../../shared/communication/spaces";
 import { parseTagText } from "../../../../../shared/communication/threads";
 import { client } from "../../../client";
+import { useEverybody } from "../../meetings/useCompanyPeople";
 import type { useWorkspace } from "../../shell/WorkspaceProvider";
 
 export type NewChatKind = "dm" | "group" | "channel";
@@ -47,6 +48,7 @@ export function useNewChat(
 
   const publicChannel = kind === "channel" && channelTypeRequest(channelKind).public;
   const query = search.trim().toLowerCase();
+  const colleagues = useEverybody(w.company, w.work?.people, w.session?.user.id);
 
   /** @param participantIds the chosen people, or the one person of a direct message. */
   async function create(participantIds = ids) {
@@ -99,13 +101,12 @@ export function useNewChat(
     setTitle,
     search,
     setSearch,
-    /** The people that fit the typed name, without yourself. */
-    people: (w.work?.people ?? []).filter(
-      (person) =>
-        person.active &&
-        person.id !== w.session?.user.id &&
-        person.name.toLowerCase().includes(query),
-    ),
+    /** The people of the whole company that fit the typed name, without yourself. */
+    people: colleagues.people.filter((person) => person.name.toLowerCase().includes(query)),
+    /** Everybody, also while a name is typed. */
+    everybody: colleagues.people,
+    /** Only the people of your own work are there. Undefined when all of them are. */
+    readPeopleAgain: colleagues.failed ? colleagues.retry : undefined,
     searching: !!query,
     ids,
     /** Chooses a person, or takes the choice back. */

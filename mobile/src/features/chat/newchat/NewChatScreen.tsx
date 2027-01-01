@@ -88,6 +88,13 @@ function NewChatPage() {
                 action={chat.error === DENIED ? undefined : { label: "Try again", onPress: () => open(chosen) }}
               />
             ) : null}
+            {chat.readPeopleAgain ? (
+              <Notice
+                kind="grey"
+                text="Not all people of your company could be read."
+                action={{ label: "Try again", onPress: chat.readPeopleAgain }}
+              />
+            ) : null}
           </View>
             <FlatList<Person>
               testID="new-chat-people"
