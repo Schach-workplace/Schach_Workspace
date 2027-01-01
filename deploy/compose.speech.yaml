@@ -1,0 +1,55 @@
+# Speech service of the meeting minutes. Combine with compose.yaml. See docs/deploy/SPEECH_SERVICE.md.
+# It has no port on the host. Only `app` reaches it, on a network that has no way to the outside.
+services:
+  speech:
+    build:
+      context: .
+      target: speech
+    command:
+      - --model=/speech/model
+      # Empty: only the tiny model of the old program starts. Another model needs its checksum file.
+      - --pins=${SPEECH_PINS:-}
+      - --name=${SPEECH_MODEL_NAME:-}
+      - --listen=0.0.0.0:8090
+      # Workers times threads should not be more than SPEECH_CPUS.
+      - --workers=${SPEECH_WORKERS:-2}
+      - --threads=${SPEECH_THREADS:-2}
+    environment:
+      SPEECH_TOKEN: ${SPEECH_TOKEN:?Set SPEECH_TOKEN, a long random secret shared by the app and the speech service}
+    volumes:
+      # z: on a server with SELinux, Docker gives the folder the label that a container may read. Without it the
+      # service stops with "model path". Elsewhere it changes nothing.
+      - ${SPEECH_MODEL_DIR:?Provide the folder of the speech model}:/speech/model:ro,z
+    networks: [speech]
+    cpus: ${SPEECH_CPUS:-4}
+    mem_limit: ${SPEECH_MEMORY:-4g}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # Python reads the token from the environment, so it is in no command line.
+      test: ["CMD", "python3", "-c", "import os,urllib.request as u;r=u.Request('http://127.0.0.1:8090/health');t=os.environ.get('SPEECH_TOKEN','');t and r.add_header('Authorization','Bearer '+t);u.urlopen(r,timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 120s
+    restart: unless-stopped
+
+  app:
+    environment:
+      SPEECH_URL: http://speech:8090
+      SPEECH_TOKEN: ${SPEECH_TOKEN:?Set SPEECH_TOKEN, a long random secret shared by the app and the speech service}
+      MINUTES_ENABLED: ${MINUTES_ENABLED:-false}
+      MINUTES_COMPANY_IDS: ${MINUTES_COMPANY_IDS:-}
+    # The app waits until the model is loaded. If the service stops later, the app keeps asking until it is back.
+    depends_on:
+      speech:
+        condition: service_healthy
+    networks: [default, speech]
+
+networks:
+  speech:
+    internal: true

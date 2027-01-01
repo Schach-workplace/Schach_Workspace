@@ -1,0 +1,151 @@
+# Speech service
+
+The speech service turns spoken sentences of a meeting into text for the minutes. It is one container, named `speech`. It loads the speech model once when it starts and keeps it in memory. The old way started a new program for every sentence and loaded the model again each time.
+
+Only the app talks to it, over a private Docker network. It has no port on the server and no way to the internet.
+
+The contract (routes, fields, error codes) is in `docs/meeting-minutes/DECISIONS.md`. The program is `backend/tools/speech_server.py`.
+
+## What you need
+
+1. A model folder on the server (see below).
+2. A secret that the app and the speech service share.
+3. These lines in the `.env` file of the server:
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `SPEECH_MODEL_DIR` | Folder of the model on the server, for example `/opt/schach/speech/model` | none, must be set |
+| `SPEECH_TOKEN` | The shared secret. Make one with `openssl rand -hex 32` | none, must be set |
+| `SPEECH_PINS` | Checksum file, as the container sees it: `/speech/model/pins.json` | empty: only the tiny model starts |
+| `SPEECH_MODEL_NAME` | Name of the model that `/health` shows, for example `large-v3-turbo` | `whisper-tiny` without a checksum file, else `model` |
+| `SPEECH_CPUS` | CPUs the container may use. Not more than the server has, or Docker refuses to start it | `4` |
+| `SPEECH_MEMORY` | Memory limit | `4g` |
+| `SPEECH_WORKERS` | Sentences written at the same time | `2` |
+| `SPEECH_THREADS` | CPU threads for one sentence. Workers times threads should not be more than `SPEECH_CPUS` | `2` |
+| `MINUTES_ENABLED` | Minutes exist on this server | `false` |
+| `MINUTES_COMPANY_IDS` | Companies that may use minutes. Empty means all | empty |
+
+## The model folder
+
+The service never downloads a model. Copy the folder to the server yourself, for example with `scp -r`.
+
+The folder holds the files of one faster-whisper (CTranslate2) model, directly in it: `config.json`, `model.bin`, `tokenizer.json`, `vocabulary.txt`, and for some models a few more.
+
+Rules:
+
+- No links. Every file must be a real file.
+- No other files or folders in it, except names that start with a dot and the checksum file.
+- The container runs as user 100, group 101 (the same as the app). It must be able to read the folder: `chmod -R a+rX /opt/schach/speech/model`.
+- On a server with SELinux, Docker sets the right label on the folder by itself (`:ro,z` in the overlay). So use a folder of its own. Never point `SPEECH_MODEL_DIR` at a system folder such as `/usr` or `/home`.
+
+The folder of the tiny model that the old program uses (`INTELLIGENCE_WHISPER_DIR`) works as it is. Its checksums are built into the program, so it needs no checksum file.
+
+## The checksum file
+
+Every other model needs a checksum file. It is a small JSON file that maps each file name to its SHA-256 checksum. The service checks every file against it at each start. If one file differs, it does not start.
+
+This command prints the file for a folder:
+
+```bash
+cd /opt/schach/speech/model
+sha256sum -- * | awk 'BEGIN { printf "{" } { sub(/^\*/, "", $2); printf "%s\n  \"%s\": \"%s\"", (NR > 1 ? "," : ""), $2, $1 } END { print "\n}" }'
+```
+
+It prints, for example (shortened to two files):
+
+```json
+{
+  "config.json": "a73a28cdfe1c43ccc7202fa333d1f89c202477271407ae9a7f19afa52039cac8",
+  "model.bin": "dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1"
+}
+```
+
+Steps:
+
+1. Run the command **before** `pins.json` is in the folder, and save the output outside the folder, for example `> /tmp/pins.json`.
+2. Compare the checksums with the ones written down when the model was chosen (`docs/meeting-minutes/MODEL.md`). Only then you know that it is the right model.
+3. Move the file into the model folder as `pins.json`, make it readable (`chmod a+r`), and set `SPEECH_PINS=/speech/model/pins.json`.
+
+## Start
+
+From `/opt/schach`, add the overlay to the usual command:
+
+```bash
+docker compose -f compose.yaml -f compose.production.yaml -f deploy/compose.speech.yaml up -d --build
+```
+
+The first build takes a few minutes. The first start of a large model can take a minute: the service first checks the files, then loads the model.
+
+Use the same `-f` list in every later command. If you leave the overlay out, the app loses the address of the speech service (`SPEECH_URL`) and goes back to the old program.
+
+## Check that it works
+
+```bash
+docker compose -f compose.yaml -f compose.production.yaml -f deploy/compose.speech.yaml ps speech
+```
+
+The state must be `healthy`.
+
+To ask the service itself:
+
+```bash
+docker compose -f compose.yaml -f compose.production.yaml -f deploy/compose.speech.yaml exec speech \
+  python3 -c "import os,urllib.request as u;r=u.Request('http://127.0.0.1:8090/health');r.add_header('Authorization','Bearer '+os.environ['SPEECH_TOKEN']);print(u.urlopen(r,timeout=4).read().decode())"
+```
+
+The answer looks like this:
+
+```json
+{"ok":true,"identity":"faster-whisper/1.2.1/whisper-tiny/dcb76c6586fc"}
+```
+
+The last part is the start of the checksum of `model.bin`. It tells you which model is really loaded.
+
+The log shows one line for each request: the route, the status, the time in milliseconds and the length of the sound in seconds.
+
+```bash
+docker compose -f compose.yaml -f compose.production.yaml -f deploy/compose.speech.yaml logs speech --tail 30
+```
+
+## If it does not start
+
+The log says `speech refused to start:` and a reason.
+
+| Reason | What to do |
+|---|---|
+| `model path` | The folder is missing, is not readable for user 100, or is a link. Check `SPEECH_MODEL_DIR` and the rights |
+| `model path: <file>` | This file is missing or is a link. Without `SPEECH_PINS` the service expects the four files of the tiny model |
+| `model identity: <file>` | This file is not the one in the checksum file. Copy the model again. Do not change the checksum to make it fit |
+| `model file without checksum: <file>` | The folder holds a file that the checksum file does not name. Remove it or make the checksum file again |
+| `pins file` | The checksum file is missing, is not readable, or is not the JSON shown above |
+| `package version`, `python version` | The image was not built from this repository. Build it again |
+
+If the log says `speech model=failed`, the files match their checksums, but the program could not load them as a model. Check that the folder holds a faster-whisper (CTranslate2) model.
+
+If the container starts again and again without such a line, the memory limit is too small for the model. Raise `SPEECH_MEMORY`.
+
+If Docker says that the range of CPUs is too small, lower `SPEECH_CPUS` to the number of CPUs of the server.
+
+## Limits
+
+- One request is one piece of sound of at most 30 seconds (960,000 bytes: 16 kHz, one channel, 16 bit).
+- `SPEECH_WORKERS` sentences are written at the same time. Up to 32 more wait. A request that waits more than 20 seconds gets the answer `busy`.
+- Hints (names of people and projects) are at most 1,000 characters. Longer hints are cut.
+- The container may use `SPEECH_CPUS` CPUs and `SPEECH_MEMORY` memory. A larger model needs more memory and more time for each sentence.
+
+## What it never does
+
+- It never opens a connection to the internet. Its network has no way out.
+- It never downloads a model and never looks one up by name.
+- It never writes the sound to a disk. The sound is in memory only while the sentence is written. The disk of the container is read-only.
+- It never writes the sound, the text or the hints into the log.
+- It never starts with a model file that does not match its checksum.
+- Started with this overlay, it never answers without the secret.
+
+## Tests
+
+The tests use a stand-in for the model. They need no model and no extra package:
+
+```bash
+PYTHONUTF8=1 python -m unittest backend/tools/speech_server_test.py -v
+```

@@ -33,10 +33,12 @@ EXPOSE 8080
 ENTRYPOINT ["/app/workspace"]
 CMD ["--addr", ":8080", "--frontend", "/app/web"]
 
-FROM python:3.14.7-slim-trixie@sha256:51dafde81dbdb6ebde285137a295cf18a47ca95234fe388a343719cb97305b3d AS intelligence
+FROM python:3.14.7-slim-trixie@sha256:51dafde81dbdb6ebde285137a295cf18a47ca95234fe388a343719cb97305b3d AS speech-base
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg libgomp1 socat tzdata wget && rm -rf /var/lib/apt/lists/*
 RUN pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: \
     faster-whisper==1.2.1 av==18.1.1 ctranslate2==4.8.2 huggingface-hub==2.2.0
+
+FROM speech-base AS intelligence
 # Keep the existing musl-linked Go binary and the application's volume UID/GID.
 COPY --from=runtime /lib/ld-musl-*.so.1 /lib/
 COPY --from=runtime /app /app
@@ -48,5 +50,17 @@ USER 100:101
 EXPOSE 8080
 ENTRYPOINT ["/app/workspace"]
 CMD ["--addr", ":8080", "--frontend", "/app/web"]
+
+# The speech service of the meeting minutes (docs/deploy/SPEECH_SERVICE.md). The same Python and the same
+# packages as `intelligence`, without the Go server and the website. It loads the model once.
+FROM speech-base AS speech
+COPY --chmod=0644 backend/tools/whisper_transcribe.py backend/tools/speech_server.py /app/tools/
+ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app/tools
+# Not root. The same UID/GID as the app, so that the model folder of the app can be read as it is.
+USER 100:101
+EXPOSE 8090
+ENTRYPOINT ["/usr/local/bin/python3", "/app/tools/speech_server.py"]
+CMD ["--model", "/speech/model", "--listen", "0.0.0.0:8090"]
 
 FROM runtime AS standard

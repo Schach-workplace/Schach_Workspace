@@ -1,0 +1,568 @@
+#!/usr/bin/env python3
+"""Tests of speech_server.py with a fake model. They need no faster-whisper.
+
+Run from the root of the repository:
+    PYTHONUTF8=1 python -m unittest backend/tools/speech_server_test.py -v
+"""
+import http.client
+import json
+import os
+from pathlib import Path
+import socket
+import sys
+import tempfile
+import threading
+import unittest
+from unittest import mock
+from urllib.parse import quote
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import speech_server  # noqa: E402
+
+try:
+    import numpy
+except ImportError:  # the service then gets the bytes themselves
+    numpy = None
+
+SECRET_TEXT = 'Budget des Projekts Falke'
+SECRET_HINT = 'Yatindra Kulkarni'
+TOKEN = 'token-for-tests-0123456789'
+IDENTITY = speech_server.build_identity('1.2.1', 'whisper-test', 'ab' * 32)
+
+
+class Segment:
+    def __init__(self, start, end, text):
+        self.start, self.end, self.text = start, end, text
+
+
+class Info:
+    def __init__(self, language):
+        self.language = language
+
+
+class FakeModel:
+    supported_languages = ['mr', 'en', 'hi', 'yue', 'not a code']
+
+    def __init__(self):
+        self.calls = []
+        self.segments = [Segment(0.0, 1.5, ' ' + SECRET_TEXT + ' '), Segment(1.5, 1.6, '  '), Segment(1.6, 4.2104, 'ist fertig.')]
+        self.detected = 'en'
+        self.entered = threading.Event()
+        self.gate = None
+        self.error = None
+
+    def transcribe(self, audio, **options):
+        self.calls.append((audio, options))
+        self.entered.set()
+        if self.gate is not None:
+            self.gate.wait(20)
+        if self.error is not None:
+            raise self.error
+        return iter(self.segments), Info(options.get('language') or self.detected)
+
+
+def pcm(seconds=5.0):
+    return b'\x00\x40' * int(seconds * speech_server.SAMPLE_RATE)  # every sample is 0.5
+
+
+class ServiceCase(unittest.TestCase):
+    token = ''
+    workers = 2
+    busy_wait = 5.0
+    max_waiting = 4
+    load = True
+
+    def setUp(self):
+        self.lines = []
+        self.model = FakeModel()
+        self.service = speech_server.SpeechService(
+            token=self.token, workers=self.workers, busy_wait=self.busy_wait, max_waiting=self.max_waiting,
+            log=self.lines.append, to_samples=None if numpy is not None else (lambda data: data))
+        self.failed = threading.Event()
+        self.service.on_load_failure = self.failed.set
+        self.httpd = speech_server.make_server(self.service, '127.0.0.1', 0)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, kwargs={'poll_interval': 0.02}, daemon=True)
+        self.thread.start()
+        if self.load:
+            self.service.start_loading(lambda: self.model, IDENTITY).join(5)
+
+    def tearDown(self):
+        if self.model.gate is not None:
+            self.model.gate.set()
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join(5)
+
+    def call(self, method, path, body=None, headers=None, token=None):
+        headers = dict(headers or {})
+        if token is None:
+            token = self.token
+        if token:
+            headers['Authorization'] = 'Bearer ' + token
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=30)
+        try:
+            connection.request(method, path, body=body, headers=headers)
+            response = connection.getresponse()
+            raw = response.read()
+            return response.status, json.loads(raw), response
+        finally:
+            connection.close()
+
+    def raw(self, request):
+        """Sends bytes as they are and returns (status, JSON) of the answer."""
+        with socket.create_connection(('127.0.0.1', self.port), timeout=10) as s:
+            s.sendall(request)
+            data = b''
+            while True:
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+        head, _, body = data.partition(b'\r\n\r\n')
+        return int(head.split()[1]), json.loads(body), head.decode('latin-1')
+
+    def wait_lines(self, count):
+        for _ in range(200):
+            if len([line for line in self.lines if ' route=' in line]) >= count:
+                return
+            threading.Event().wait(0.01)
+
+
+class HealthTest(ServiceCase):
+    load = False
+
+    def test_not_ready_then_ready(self):
+        for method, path, body in (('GET', '/health', None), ('GET', '/languages', None), ('POST', '/transcribe', pcm(1))):
+            status, answer, _ = self.call(method, path, body)
+            self.assertEqual((status, answer), (503, {'error': 'not_ready'}), path)
+        self.assertEqual(self.model.calls, [])
+
+        gate = threading.Event()
+
+        def factory():
+            gate.wait(5)
+            return self.model
+        loading = self.service.start_loading(factory, IDENTITY)
+        self.assertEqual(self.call('GET', '/health')[0], 503)
+        gate.set()
+        loading.join(5)
+        status, answer, response = self.call('GET', '/health')
+        self.assertEqual(status, 200)
+        self.assertEqual(answer, {'ok': True, 'identity': 'faster-whisper/1.2.1/whisper-test/abababababab'})
+        self.assertEqual(response.getheader('Content-Type'), 'application/json; charset=utf-8')
+        self.assertFalse(self.failed.is_set())
+
+    def test_load_failure_stops_the_service(self):
+        def factory():
+            raise RuntimeError('/secret/path of the provider')
+        self.service.start_loading(factory, IDENTITY).join(5)
+        self.assertTrue(self.failed.is_set())
+        self.assertEqual(self.call('GET', '/health')[0], 503)
+        self.assertNotIn('secret', '\n'.join(self.lines))
+        self.assertIn('speech model=failed error=RuntimeError', self.lines)
+
+    def test_the_factory_can_be_replaced(self):
+        with mock.patch.object(speech_server, 'create_model', return_value=self.model) as factory:
+            self.service.start_loading(lambda: speech_server.create_model(Path('/m'), 3, 2), IDENTITY).join(5)
+        factory.assert_called_once_with(Path('/m'), 3, 2)
+        self.assertEqual(self.call('GET', '/health')[0], 200)
+        self.assertNotIn('faster_whisper', sys.modules)
+
+
+class RoutesTest(ServiceCase):
+    def test_languages_are_the_sorted_codes_of_the_model(self):
+        self.assertEqual(self.call('GET', '/languages')[:2], (200, {'languages': ['en', 'hi', 'mr', 'yue']}))
+
+    def test_unknown_route_and_wrong_method(self):
+        self.assertEqual(self.call('GET', '/nothing')[:2], (404, {'error': 'not_found'}))
+        self.assertEqual(self.call('POST', '/health', b'ab')[:2], (405, {'error': 'method_not_allowed'}))
+        status, answer, response = self.call('GET', '/transcribe')
+        self.assertEqual((status, answer, response.getheader('Allow')), (405, {'error': 'method_not_allowed'}, 'POST'))
+
+    def test_json_shape(self):
+        status, answer, response = self.call('POST', '/transcribe', pcm(5))
+        self.assertEqual(status, 200)
+        self.assertEqual(answer, {'language': 'en', 'text': SECRET_TEXT + ' ist fertig.', 'startMs': 0, 'endMs': 4210})
+        self.assertEqual(list(answer), ['language', 'text', 'startMs', 'endMs'])
+        self.assertEqual(response.getheader('Cache-Control'), 'no-store')
+        self.assertEqual(response.getheader('Server'), 'speech')
+
+    def test_text_in_other_scripts_is_not_escaped(self):
+        self.model.segments = [Segment(0.25, 2.0, 'नमस्ते, बैठक शुरू करते हैं')]
+        self.model.detected = 'hi'
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=30)
+        connection.request('POST', '/transcribe', body=pcm(3))
+        raw = connection.getresponse().read()
+        connection.close()
+        self.assertIn('नमस्ते'.encode('utf-8'), raw)
+        self.assertEqual(json.loads(raw), {'language': 'hi', 'text': 'नमस्ते, बैठक शुरू करते हैं', 'startMs': 250, 'endMs': 2000})
+
+    def test_no_speech_is_an_empty_text(self):
+        self.model.segments = []
+        self.assertEqual(self.call('POST', '/transcribe', pcm(2))[:2], (200, {'language': 'en', 'text': '', 'startMs': 0, 'endMs': 0}))
+        self.model.segments = [Segment(0.0, 2.0, '   ')]
+        self.assertEqual(self.call('POST', '/transcribe', pcm(2))[:2], (200, {'language': 'en', 'text': '', 'startMs': 0, 'endMs': 0}))
+
+    def test_times_stay_inside_the_sound(self):
+        self.model.segments = [Segment(-1.0, 0.5, 'a'), Segment(0.5, 99.0, 'b')]
+        self.assertEqual(self.call('POST', '/transcribe', pcm(2))[1], {'language': 'en', 'text': 'a b', 'startMs': 0, 'endMs': 2000})
+        self.model.segments = [Segment(float('nan'), float('inf'), 'a')]
+        self.assertEqual(self.call('POST', '/transcribe', pcm(2))[1], {'language': 'en', 'text': 'a', 'startMs': 0, 'endMs': 2000})
+
+    def test_the_model_gets_the_samples_and_the_fixed_options(self):
+        self.assertEqual(self.call('POST', '/transcribe', pcm(1))[0], 200)
+        audio, options = self.model.calls[0]
+        self.assertEqual(options, {'beam_size': 5, 'vad_filter': False, 'condition_on_previous_text': False,
+                                   'language': None, 'hotwords': None})
+        if numpy is None:
+            self.skipTest('numpy is not installed')
+        self.assertEqual((audio.dtype, audio.shape), (numpy.float32, (16000,)))
+        self.assertTrue(bool((audio == 0.5).all()))
+        self.assertEqual(speech_server.pcm_to_samples(b'\x00\x80\xff\x7f').tolist(), [-1.0, 32767 / 32768])
+
+    def test_language(self):
+        self.assertEqual(self.call('POST', '/transcribe?language=hi', pcm(1))[:2][1]['language'], 'hi')
+        self.assertEqual(self.model.calls[-1][1]['language'], 'hi')
+        self.assertEqual(self.call('POST', '/transcribe?language=', pcm(1))[0], 200)
+        self.assertIsNone(self.model.calls[-1][1]['language'])
+        before = len(self.model.calls)
+        for query in ('language=xx', 'language=EN', 'language=en&language=hi', 'language=not%20a%20code', 'language=en%0A'):
+            self.assertEqual(self.call('POST', '/transcribe?' + query, pcm(1))[:2], (400, {'error': 'invalid_language'}), query)
+        self.assertEqual(len(self.model.calls), before)
+
+    def test_hints(self):
+        def heard(header):
+            self.assertEqual(self.call('POST', '/transcribe', pcm(1), None if header is None else {'X-Speech-Hints': header})[0], 200)
+            return self.model.calls[-1][1]['hotwords']
+        self.assertIsNone(heard(None))
+        self.assertIsNone(heard('%20%0A'))
+        self.assertEqual(heard(quote('Yatindra Kulkarni, प्रोजेक्ट गरुड़, Falke+1', safe='')), 'Yatindra Kulkarni, प्रोजेक्ट गरुड़, Falke+1')
+        self.assertEqual(heard('a%00b%0D%0Ac%1B%7Fd%09e%E2%80%A8f'), 'a b c d e f')
+        self.assertEqual(heard('ab%FFcd'), 'ab cd')  # not UTF-8
+        self.assertEqual(heard(quote('क्ष' + '\u200d', safe='')), 'क्ष\u200d')  # the joiner of Indian scripts stays
+        self.assertEqual(heard('x' * 1500), 'x' * 1000)
+        long = heard(quote('ह' * 1200, safe=''))
+        self.assertEqual(long, 'ह' * 1000)
+        self.assertEqual(heard(quote('😀' * 1001, safe='')), '😀' * 1000)
+
+    def test_one_connection_serves_many_requests(self):
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=30)
+        try:
+            for _ in range(3):
+                connection.request('POST', '/transcribe', body=pcm(1))
+                response = connection.getresponse()
+                self.assertEqual((response.status, response.getheader('Connection')), (200, None))
+                response.read()
+            connection.request('GET', '/health')
+            self.assertEqual(connection.getresponse().status, 200)
+        finally:
+            connection.close()
+
+    def test_a_failure_of_the_model_says_nothing(self):
+        self.model.error = RuntimeError(SECRET_TEXT)
+        self.assertEqual(self.call('POST', '/transcribe', pcm(1))[:2], (500, {'error': 'failed'}))
+        self.model.error = None
+        self.assertEqual(self.call('POST', '/transcribe', pcm(1))[0], 200)  # the worker is free again
+        self.assertNotIn(SECRET_TEXT, '\n'.join(self.lines))
+        self.assertIn('speech transcribe=failed error=RuntimeError', self.lines)
+
+
+class BodyTest(ServiceCase):
+    def test_too_long(self):
+        status, answer, response = self.call('POST', '/transcribe', b'\x00' * (speech_server.MAX_AUDIO_BYTES + 2))
+        self.assertEqual((status, answer, response.getheader('Connection')), (413, {'error': 'too_long'}, 'close'))
+        # The answer comes from the header alone: nothing of the body has to arrive.
+        status, answer, _ = self.raw(b'POST /transcribe HTTP/1.1\r\nHost: x\r\nContent-Length: 99999999999\r\n\r\n')
+        self.assertEqual((status, answer), (413, {'error': 'too_long'}))
+        self.assertEqual(self.model.calls, [])
+
+    def test_the_longest_sound_is_accepted(self):
+        status, answer, _ = self.call('POST', '/transcribe', b'\x00' * speech_server.MAX_AUDIO_BYTES)
+        self.assertEqual((status, answer['endMs']), (200, 4210))
+        self.assertEqual(len(self.model.calls), 1)
+
+    def test_odd_and_empty(self):
+        self.assertEqual(self.call('POST', '/transcribe', b'\x00' * 3201)[:2], (400, {'error': 'invalid_audio'}))
+        self.assertEqual(self.call('POST', '/transcribe', b'')[:2], (400, {'error': 'invalid_audio'}))
+        self.assertEqual(self.model.calls, [])
+
+    def test_length_is_required(self):
+        head = b'POST /transcribe HTTP/1.1\r\nHost: x\r\n'
+        for request in (head + b'\r\n',
+                        head + b'Transfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\n0\r\n\r\n',
+                        head + b'Content-Length: -2\r\n\r\n',
+                        head + b'Content-Length: 4\r\nContent-Length: 6\r\n\r\nabcd',
+                        head + b'Content-Length: four\r\n\r\nabcd'):
+            status, answer, text = self.raw(request)
+            self.assertEqual((status, answer), (400, {'error': 'invalid_audio'}), request)
+            self.assertIn('Connection: close', text)
+        self.assertEqual(self.model.calls, [])
+
+    def test_a_body_shorter_than_announced(self):
+        with socket.create_connection(('127.0.0.1', self.port), timeout=10) as s:
+            s.sendall(b'POST /transcribe HTTP/1.1\r\nHost: x\r\nContent-Length: 3200\r\n\r\n' + b'\x00' * 100)
+            s.shutdown(socket.SHUT_WR)
+            data = b''
+            while chunk := s.recv(65536):
+                data += chunk
+        self.assertTrue(data.startswith(b'HTTP/1.1 400 '))
+        self.assertTrue(data.endswith(b'{"error":"invalid_audio"}'))
+        self.assertEqual(self.model.calls, [])
+
+
+class TokenTest(ServiceCase):
+    token = TOKEN
+
+    def test_every_route_needs_the_token(self):
+        for method, path, body in (('GET', '/health', None), ('GET', '/languages', None),
+                                   ('POST', '/transcribe', pcm(1)), ('GET', '/nothing', None)):
+            for headers in ({}, {'Authorization': 'Bearer ' + TOKEN + 'x'}, {'Authorization': 'Bearer ' + TOKEN[:-1]},
+                            {'Authorization': 'Basic ' + TOKEN}, {'Authorization': TOKEN}, {'Authorization': 'Bearer'}):
+                status, answer, _ = self.call(method, path, body, headers, token='')
+                self.assertEqual((status, answer), (401, {'error': 'unauthorized'}), (path, headers))
+        self.assertEqual(self.model.calls, [])
+
+    def test_the_token_opens(self):
+        self.assertEqual(self.call('GET', '/health')[0], 200)
+        self.assertEqual(self.call('GET', '/languages')[0], 200)
+        self.assertEqual(self.call('POST', '/transcribe', pcm(1))[0], 200)
+        self.assertEqual(self.call('GET', '/health', headers={'Authorization': 'bearer ' + TOKEN}, token='')[0], 200)
+
+    def test_without_a_token_the_service_is_open(self):
+        self.service.token = b''
+        self.assertEqual(self.call('GET', '/health', token='')[0], 200)
+
+
+class BlockedCase(ServiceCase):
+    workers = 1
+
+    def blocked(self):
+        """One request holds the only worker until the gate opens."""
+        self.model.gate = threading.Event()
+        first = {}
+        thread = threading.Thread(target=lambda: first.update(answer=self.call('POST', '/transcribe', pcm(1))[:2]))
+        thread.start()
+        self.assertTrue(self.model.entered.wait(5))
+        return first, thread
+
+
+class BusyTest(BlockedCase):
+    busy_wait = 0.3
+
+    def test_busy_after_the_wait(self):
+        first, thread = self.blocked()
+        self.assertEqual(self.call('POST', '/transcribe', pcm(1))[:2], (429, {'error': 'busy'}))
+        self.assertEqual(self.call('GET', '/health')[0], 200)  # health never waits for a worker
+        self.model.gate.set()
+        thread.join(10)
+        self.assertEqual(first['answer'][0], 200)
+        self.assertEqual(len(self.model.calls), 1)
+        self.assertEqual(self.call('POST', '/transcribe', pcm(1))[0], 200)
+
+    def test_a_waiting_request_runs_when_the_worker_is_free(self):
+        self.service.busy_wait = 10
+        first, thread = self.blocked()
+        second = {}
+        other = threading.Thread(target=lambda: second.update(answer=self.call('POST', '/transcribe', pcm(1))[:2]))
+        other.start()
+        threading.Event().wait(0.2)
+        self.assertEqual(len(self.model.calls), 1)
+        self.model.gate.set()
+        thread.join(10)
+        other.join(10)
+        self.assertEqual((first['answer'][0], second['answer'][0], len(self.model.calls)), (200, 200, 2))
+
+
+class FullLineTest(BlockedCase):
+    max_waiting = 0
+    busy_wait = 30
+
+    def test_busy_at_once_when_the_line_is_full(self):
+        first, thread = self.blocked()
+        status, answer, response = self.call('POST', '/transcribe', pcm(1))  # at once: the line is full
+        self.assertEqual((status, answer, response.getheader('Connection')), (429, {'error': 'busy'}, 'close'))
+        self.model.gate.set()
+        thread.join(10)
+        self.assertEqual(first['answer'][0], 200)
+
+
+class LogTest(ServiceCase):
+    token = TOKEN
+
+    def test_one_line_per_request_without_sound_text_hints_or_token(self):
+        start = len(self.lines)
+        self.call('GET', '/health')
+        self.call('POST', '/transcribe?language=hi', pcm(2.5), {'X-Speech-Hints': quote(SECRET_HINT, safe='')})
+        self.call('POST', '/transcribe?language=xx', pcm(1))
+        self.call('GET', '/' + SECRET_HINT.replace(' ', '') + '?q=' + SECRET_HINT.replace(' ', ''))
+        self.call('GET', '/health', token='wrong-' + TOKEN)
+        self.wait_lines(5)
+        lines = self.lines[start:]
+        self.assertEqual(len(lines), 5, lines)
+        self.assertRegex(lines[0], r'^speech route=/health method=GET status=200 ms=\d+ audio_s=0\.00$')
+        self.assertRegex(lines[1], r'^speech route=/transcribe method=POST status=200 ms=\d+ audio_s=2\.50$')
+        self.assertRegex(lines[2], r'^speech route=/transcribe method=POST status=400 ms=\d+ audio_s=0\.00$')
+        self.assertRegex(lines[3], r'^speech route=other method=GET status=404 ms=\d+ audio_s=0\.00$')
+        self.assertRegex(lines[4], r'^speech route=/health method=GET status=401 ms=\d+ audio_s=0\.00$')
+        everything = '\n'.join(self.lines)
+        for secret in (SECRET_TEXT, 'Falke', 'fertig', SECRET_HINT, 'Yatindra', 'Kulkarni', TOKEN, 'language', '=hi', '=xx'):
+            self.assertNotIn(secret, everything, secret)
+
+    def test_nothing_goes_to_the_standard_streams(self):
+        with mock.patch('sys.stderr') as stderr, mock.patch('sys.stdout') as stdout:
+            self.call('POST', '/transcribe', pcm(1), {'X-Speech-Hints': quote(SECRET_HINT, safe='')})
+            with socket.create_connection(('127.0.0.1', self.port), timeout=10) as s:
+                s.sendall(b'BROKEN\r\n\r\n')  # not HTTP: the standard library answers and would log it
+                while s.recv(65536):
+                    pass
+            self.wait_lines(1)
+        self.assertEqual(stderr.write.call_args_list, [])
+        self.assertEqual(stdout.write.call_args_list, [])
+
+
+class ModelFilesTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve() / 'model'
+        self.root.mkdir()
+        self.pins = {}
+        for name, content in (('config.json', b'{}'), ('model.bin', b'weights'), ('tokenizer.json', b'[]')):
+            (self.root / name).write_bytes(content)
+            self.pins[name] = speech_server.hashlib.sha256(content).hexdigest()
+
+    def refused(self, reason, root=None, pins=None, ignore=()):
+        with self.assertRaises(speech_server.Refused) as raised:
+            speech_server.verify_model(root or self.root, pins or self.pins, ignore)
+        self.assertEqual(str(raised.exception), reason)
+
+    def test_a_matching_folder_gives_the_checksum_of_the_model(self):
+        digest = speech_server.verify_model(self.root, self.pins)
+        self.assertEqual(digest, speech_server.hashlib.sha256(b'weights').hexdigest())
+        self.assertEqual(speech_server.build_identity('1.2.1', 'large-v3-turbo', digest), 'faster-whisper/1.2.1/large-v3-turbo/' + digest[:12])
+
+    def test_a_changed_file_is_refused(self):
+        (self.root / 'model.bin').write_bytes(b'other weights')
+        self.refused('model identity: model.bin')
+
+    def test_a_missing_file_is_refused(self):
+        (self.root / 'tokenizer.json').unlink()
+        self.refused('model path: tokenizer.json')
+
+    def test_a_file_without_checksum_is_refused(self):
+        (self.root / 'preprocessor_config.json').write_bytes(b'{}')
+        self.refused('model file without checksum: preprocessor_config.json')
+        speech_server.verify_model(self.root, self.pins, ('preprocessor_config.json',))
+        (self.root / 'preprocessor_config.json').unlink()
+        (self.root / '.cache').mkdir()  # hidden entries are never read by the model
+        speech_server.verify_model(self.root, self.pins)
+
+    def test_the_path_must_be_absolute_resolved_and_a_folder(self):
+        self.refused('model path', root=Path('model'))
+        self.refused('model path', root=self.root / '..' / 'model')
+        self.refused('model path', root=self.root / 'model.bin')
+        self.refused('model path', root=self.root.parent / 'nothing')
+
+    def test_links_are_refused(self):
+        target = self.root.parent / 'elsewhere.bin'
+        target.write_bytes(b'weights')
+        (self.root / 'model.bin').unlink()
+        try:
+            (self.root / 'model.bin').symlink_to(target)
+            link = self.root.parent / 'link'
+            link.symlink_to(self.root, target_is_directory=True)
+        except OSError:
+            self.skipTest('this system does not allow links')
+        self.refused('model path: model.bin')
+        self.refused('model path', root=link)
+
+    def test_pins_file(self):
+        file = self.root.parent / 'pins.json'
+        file.write_text(json.dumps(self.pins), encoding='utf-8')
+        self.assertEqual(speech_server.load_pins(str(file)), (self.pins, True))
+        for wrong in ('', 'x', '[]', '{}', json.dumps({'config.json': self.pins['config.json']}),
+                      json.dumps({**self.pins, 'model.bin': 'ABCDEF'}), json.dumps({**self.pins, 'model.bin': self.pins['model.bin'].upper()}),
+                      json.dumps({**self.pins, '../model.bin': self.pins['model.bin']}), json.dumps({**self.pins, 'a/b': self.pins['model.bin']}),
+                      json.dumps({**self.pins, '.hidden': self.pins['model.bin']}), json.dumps({**self.pins, 'x': 5})):
+            file.write_text(wrong, encoding='utf-8')
+            with self.assertRaises(speech_server.Refused, msg=wrong):
+                speech_server.load_pins(str(file))
+        with self.assertRaises(speech_server.Refused):
+            speech_server.load_pins(str(self.root.parent / 'nothing.json'))
+
+    def test_without_pins_only_the_tiny_model_of_the_old_program_starts(self):
+        import whisper_transcribe
+        pins, given = speech_server.load_pins('')
+        self.assertEqual((pins, given), (whisper_transcribe.PINS, False))
+        self.assertIsNot(pins, whisper_transcribe.PINS)
+        self.assertIs(speech_server.VERSIONS, whisper_transcribe.VERSIONS)
+        self.refused('model identity: config.json', pins=pins)  # this folder is not the tiny model
+
+
+class StartTest(unittest.TestCase):
+    def run_main(self, arguments, runtime=None):
+        lines = []
+        with mock.patch.object(speech_server, '_stderr_log', lines.append), \
+                mock.patch.object(speech_server, 'verify_runtime', runtime or (lambda: None)), \
+                mock.patch.object(speech_server, 'make_server', side_effect=AssertionError('must not listen')), \
+                mock.patch.object(speech_server, 'create_model', side_effect=AssertionError('must not load')), \
+                mock.patch.dict(os.environ, {'HF_HUB_OFFLINE': '0'}):
+            code = speech_server.main(arguments)
+            offline = [os.environ.get(name) for name in ('HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE', 'HF_DATASETS_OFFLINE')]
+        self.assertEqual(offline, ['1', '1', '1'])
+        return code, lines
+
+    def test_wrong_packages_refuse_the_start(self):
+        def runtime():
+            raise speech_server.Refused('package version: faster-whisper')
+        with tempfile.TemporaryDirectory() as folder:
+            code, lines = self.run_main(['--model', str(Path(folder).resolve())], runtime)
+        self.assertEqual((code, lines), (2, ['speech refused to start: package version: faster-whisper']))
+
+    def test_the_runtime_check(self):
+        import importlib.metadata
+        found = dict(speech_server.VERSIONS)
+
+        def version(name):
+            if found[name] is None:
+                raise importlib.metadata.PackageNotFoundError(name)
+            return found[name]
+
+        def reason():
+            with self.assertRaises(speech_server.Refused) as raised:
+                speech_server.verify_runtime()
+            return str(raised.exception)
+        with mock.patch.object(importlib.metadata, 'version', version):
+            with mock.patch.object(speech_server, 'PYTHON_VERSION', sys.version_info[:3]):
+                speech_server.verify_runtime()
+                found['ctranslate2'] = '4.8.3'
+                self.assertEqual(reason(), 'package version: ctranslate2')
+                found['ctranslate2'] = None
+                self.assertEqual(reason(), 'package version: ctranslate2')
+            with mock.patch.object(speech_server, 'PYTHON_VERSION', (2, 7, 18)):
+                self.assertEqual(reason(), 'python version')
+        self.assertEqual(speech_server.PYTHON_VERSION, (3, 14, 7))
+        self.assertEqual(set(found), {'faster-whisper', 'av', 'ctranslate2', 'huggingface_hub'})
+
+    def test_a_folder_that_is_not_the_tiny_model_needs_pins(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            (root / 'model.bin').write_bytes(b'weights')
+            code, lines = self.run_main(['--model', str(root)])
+            self.assertEqual(code, 2)
+            self.assertEqual(lines, ['speech refused to start: model path: config.json'])
+            pins = root / 'pins.json'
+            pins.write_text(json.dumps({'model.bin': speech_server.hashlib.sha256(b'other').hexdigest()}), encoding='utf-8')
+            code, lines = self.run_main(['--model', str(root), '--pins', str(pins)])
+            self.assertEqual((code, lines), (2, ['speech refused to start: model identity: model.bin']))
+
+    def test_arguments(self):
+        for wrong in (['--model', '/m', '--workers', '0'], ['--model', '/m', '--threads', '65'],
+                      ['--model', '/m', '--listen', '8090'], ['--listen', '0.0.0.0:8090']):
+            with mock.patch('sys.stderr'), self.assertRaises(SystemExit, msg=wrong):
+                speech_server.main(wrong)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,449 @@
+#!/usr/bin/env python3
+"""Speech service of the meeting minutes: the model is loaded once and stays in memory.
+
+Contract: docs/meeting-minutes/DECISIONS.md, section "Speech service". Plain HTTP on a private
+network. No model-name resolution, no URL, no download, no file of the sound, and no log of the
+sound, the text or the hints.
+"""
+import argparse
+import hashlib
+import hmac
+import json
+import math
+import os
+from pathlib import Path
+import re
+import signal
+import sys
+import threading
+import time
+import unicodedata
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlsplit
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+# One list of package versions and one set of checksums of the tiny model for both programs.
+from whisper_transcribe import PINS as TINY_PINS, VERSIONS  # noqa: E402
+
+PYTHON_VERSION = (3, 14, 7)  # the same check as in whisper_transcribe.py
+SAMPLE_RATE = 16000
+MAX_AUDIO_BYTES = 960_000  # 30 s of 16 kHz mono signed 16 bit
+MAX_HINT_CHARS = 1000
+MAX_HINT_HEADER = 12 * MAX_HINT_CHARS  # one character is at most 12 percent-encoded characters
+BUSY_WAIT_SECONDS = 20.0
+MAX_WAITING = 32  # requests that may wait for a worker; each holds at most MAX_AUDIO_BYTES
+SOCKET_TIMEOUT_SECONDS = 60
+DRAIN_SECONDS = 2
+ROUTES = {'/health': 'GET', '/languages': 'GET', '/transcribe': 'POST'}
+_LANGUAGE = re.compile(r'^[a-z]{2,3}$')
+_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+_SHA256 = re.compile(r'^[0-9a-f]{64}$')
+
+
+class Refused(Exception):
+    """The service must not start. The message is a fixed reason, never a provider error."""
+
+
+class Busy(Exception):
+    pass
+
+
+def verify_runtime():
+    if sys.version_info[:3] != PYTHON_VERSION:
+        raise Refused('python version')
+    import importlib.metadata
+    for name, expected in VERSIONS.items():
+        try:
+            found = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            found = None
+        if found != expected:
+            raise Refused('package version: ' + name)
+
+
+def load_pins(path):
+    """The checksums to trust: the given JSON file, or the ones of the tiny model."""
+    if not path:
+        return dict(TINY_PINS), False
+    try:
+        file = Path(path)
+        if not file.is_file() or file.stat().st_size > 65536:
+            raise ValueError
+        pins = json.loads(file.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        raise Refused('pins file') from None
+    if not isinstance(pins, dict) or not 0 < len(pins) <= 64 or 'model.bin' not in pins:
+        raise Refused('pins file')
+    for name, digest in pins.items():
+        if not isinstance(name, str) or not isinstance(digest, str) or not _SHA256.match(digest):
+            raise Refused('pins file')
+        if not name or name.startswith('.') or '/' in name or '\\' in name or '\x00' in name:
+            raise Refused('pins file')
+    return pins, True
+
+
+def verify_model(root, pins, ignore=()):
+    """Every pinned file has its checksum, and the folder holds no other file. Returns the
+    checksum of model.bin."""
+    root = Path(root)
+    try:
+        if not root.is_absolute() or root.resolve() != root or root.is_symlink() or not root.is_dir():
+            raise Refused('model path')
+        found = sorted(entry.name for entry in root.iterdir())
+    except OSError:
+        raise Refused('model path') from None
+    for name in found:
+        # A file without a recorded checksum must not be loaded. Hidden entries are never read.
+        if name not in pins and name not in ignore and not name.startswith('.'):
+            raise Refused('model file without checksum: ' + name)
+    for name, digest in pins.items():
+        path = root / name
+        try:
+            if path.is_symlink() or not path.is_file():
+                raise Refused('model path: ' + name)
+            with path.open('rb') as f:
+                if hashlib.file_digest(f, 'sha256').hexdigest() != digest:
+                    raise Refused('model identity: ' + name)
+        except OSError:
+            raise Refused('model path: ' + name) from None
+    return pins['model.bin']
+
+
+def build_identity(version, name, model_sha256):
+    return 'faster-whisper/%s/%s/%s' % (version, name, model_sha256[:12])
+
+
+def set_offline():
+    os.environ['HF_HUB_OFFLINE'] = '1'
+    os.environ['TRANSFORMERS_OFFLINE'] = '1'
+    os.environ['HF_DATASETS_OFFLINE'] = '1'
+    os.environ['TOKENIZERS_PARALLELISM'] = 'false'
+
+
+def create_model(root, threads, workers):
+    """The only place that touches faster-whisper. Tests replace it with a fake."""
+    set_offline()
+    from faster_whisper import WhisperModel
+    return WhisperModel(str(root), device='cpu', compute_type='int8', local_files_only=True,
+                        cpu_threads=threads, num_workers=workers)
+
+
+def pcm_to_samples(pcm):
+    import numpy
+    return numpy.frombuffer(pcm, dtype='<i2').astype(numpy.float32) / 32768.0
+
+
+def clean_hints(raw):
+    """The decoded X-Speech-Hints header: no control characters, at most MAX_HINT_CHARS."""
+    if not raw:
+        return None
+    text = unquote(raw[:MAX_HINT_HEADER], encoding='utf-8', errors='replace')
+    text = ''.join(' ' if unicodedata.category(c) in ('Cc', 'Cs', 'Zl', 'Zp') or c == '\ufffd' else c for c in text)
+    text = ' '.join(text.split())[:MAX_HINT_CHARS].strip()
+    return text or None
+
+
+def _milliseconds(seconds, fallback, limit):
+    try:
+        value = float(seconds)
+    except (TypeError, ValueError):
+        return fallback
+    if not math.isfinite(value):
+        return fallback
+    return min(max(round(value * 1000), 0), limit)
+
+
+def _stderr_log(line):
+    print(line, file=sys.stderr, flush=True)
+
+
+class SpeechService:
+    def __init__(self, token='', workers=2, busy_wait=BUSY_WAIT_SECONDS, max_waiting=MAX_WAITING,
+                 log=None, to_samples=None):
+        self.token = (token or '').encode('utf-8')
+        self.busy_wait = busy_wait
+        self.log = log or _stderr_log
+        self.to_samples = to_samples or pcm_to_samples
+        self.on_load_failure = lambda: os._exit(2)
+        self.model = None
+        self.identity = ''
+        self.languages = []
+        self._ready = threading.Event()
+        self._workers = threading.BoundedSemaphore(workers)
+        self._slots = threading.BoundedSemaphore(workers + max_waiting)
+
+    @property
+    def ready(self):
+        return self._ready.is_set()
+
+    def start_loading(self, factory, identity):
+        """Loads the model beside the listener; until it is there every route answers 503."""
+        def run():
+            try:
+                model = factory()
+                languages = sorted({str(code) for code in model.supported_languages if _LANGUAGE.match(str(code))})
+                if not languages:
+                    raise ValueError('languages')
+            except Exception as error:  # never the provider's message, a path or prose
+                self.log('speech model=failed error=' + type(error).__name__)
+                self.on_load_failure()
+                return
+            self.model, self.languages, self.identity = model, languages, identity
+            self._ready.set()
+            self.log('speech model=ready identity=' + identity)
+        thread = threading.Thread(target=run, name='speech-model', daemon=True)
+        thread.start()
+        return thread
+
+    def enter(self):
+        """A place in the line. Taken before the sound is read, so that memory stays bounded."""
+        return self._slots.acquire(blocking=False)
+
+    def leave(self):
+        self._slots.release()
+
+    def transcribe(self, pcm, language, hints):
+        if not self._workers.acquire(timeout=self.busy_wait):
+            raise Busy()
+        try:
+            limit = math.ceil(len(pcm) // 2 * 1000 / SAMPLE_RATE)
+            segments, info = self.model.transcribe(
+                self.to_samples(pcm), beam_size=5, vad_filter=False, condition_on_previous_text=False,
+                language=language, hotwords=hints)
+            parts, start, end = [], 0, 0
+            for segment in segments:  # the model runs while this loop reads
+                text = str(segment.text).strip()
+                if not text:
+                    continue
+                if not parts:
+                    start = _milliseconds(segment.start, 0, limit)
+                end = max(_milliseconds(segment.end, limit, limit), start)
+                parts.append(text)
+            heard = str(getattr(info, 'language', '') or '')
+        finally:
+            self._workers.release()
+        return {'language': heard if _LANGUAGE.match(heard) else (language or ''),
+                'text': ' '.join(parts), 'startMs': start, 'endMs': end}
+
+
+def make_handler(service):
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+        timeout = SOCKET_TIMEOUT_SECONDS
+
+        def version_string(self):  # no Python version in the Server header
+            return 'speech'
+
+        def log_message(self, format, *args):  # the standard line holds the query; ours does not
+            pass
+
+        def do_GET(self):
+            self._serve('GET')
+
+        def do_POST(self):
+            self._serve('POST')
+
+        def _serve(self, method):
+            started = time.monotonic()
+            self._seconds = 0.0
+            self._length, self._must_close = self._declared_length()
+            self._unread = self._length or 0
+            route = urlsplit(self.path).path
+            try:
+                status = self._route(method, route)
+            except OSError:  # the caller went away or was too slow
+                status = 0
+                self.close_connection = True
+            service.log('speech route=%s method=%s status=%d ms=%d audio_s=%.2f' % (
+                route if route in ROUTES else 'other', method, status,
+                round((time.monotonic() - started) * 1000), self._seconds))
+
+        def _declared_length(self):
+            """(bytes of the body or None, whether the connection cannot be used again)."""
+            if self.headers.get('Transfer-Encoding') is not None:
+                return None, True
+            raw = self.headers.get_all('Content-Length') or []
+            if not raw:
+                return None, False
+            if len(raw) != 1 or not re.fullmatch(r'[0-9]{1,12}', raw[0].strip()):
+                return None, True
+            return int(raw[0]), False
+
+        def _send(self, status, payload, allow=None):
+            body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+            close = self._must_close or self._unread > 0
+            self.send_response(status)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            if allow:
+                self.send_header('Allow', allow)
+            if close:
+                self.send_header('Connection', 'close')
+            self.end_headers()
+            self.wfile.write(body)
+            self.wfile.flush()
+            if close:
+                self.close_connection = True
+                self._drain()
+            return status
+
+        def _drain(self):
+            """Reads and drops a bounded part of a refused body, so that the answer arrives."""
+            left = min(self._unread, MAX_AUDIO_BYTES + 1)
+            self._unread = 0
+            try:
+                self.connection.settimeout(DRAIN_SECONDS)
+                while left > 0:
+                    chunk = self.rfile.read(min(left, 65536))
+                    if not chunk:
+                        break
+                    left -= len(chunk)
+            except OSError:
+                pass
+
+        def _authorized(self):
+            if not service.token:
+                return True
+            scheme, _, given = self.headers.get('Authorization', '').strip().partition(' ')
+            given = given.strip().encode('latin-1', 'replace')  # the bytes as they came
+            return hmac.compare_digest(given, service.token) and scheme.lower() == 'bearer'
+
+        def _route(self, method, route):
+            if not self._authorized():
+                return self._send(401, {'error': 'unauthorized'})
+            if route not in ROUTES:
+                return self._send(404, {'error': 'not_found'})
+            if method != ROUTES[route]:
+                return self._send(405, {'error': 'method_not_allowed'}, allow=ROUTES[route])
+            if not service.ready:
+                return self._send(503, {'error': 'not_ready'})
+            if route == '/health':
+                return self._send(200, {'ok': True, 'identity': service.identity})
+            if route == '/languages':
+                return self._send(200, {'languages': service.languages})
+            return self._transcribe()
+
+        def _transcribe(self):
+            length = self._length
+            if self._must_close or length is None:  # no length: nothing says where the body ends
+                self._must_close = True
+                return self._send(400, {'error': 'invalid_audio'})
+            if length > MAX_AUDIO_BYTES:
+                return self._send(413, {'error': 'too_long'})
+            if length == 0 or length % 2:
+                return self._send(400, {'error': 'invalid_audio'})
+            values = parse_qs(urlsplit(self.path).query, keep_blank_values=True).get('language', [''])
+            if len(values) != 1 or (values[0] and values[0] not in service.languages):
+                return self._send(400, {'error': 'invalid_language'})
+            language = values[0] or None
+            hints = clean_hints(self.headers.get('X-Speech-Hints'))
+            if not service.enter():
+                return self._send(429, {'error': 'busy'})
+            try:
+                pcm = self.rfile.read(length)  # never more than MAX_AUDIO_BYTES
+                self._unread = 0
+                if len(pcm) != length:
+                    self._must_close = True
+                    return self._send(400, {'error': 'invalid_audio'})
+                self._seconds = length / 2 / SAMPLE_RATE
+                try:
+                    result = service.transcribe(pcm, language, hints)
+                except Busy:
+                    return self._send(429, {'error': 'busy'})
+                except Exception as error:  # never the provider's message
+                    service.log('speech transcribe=failed error=' + type(error).__name__)
+                    return self._send(500, {'error': 'failed'})
+                return self._send(200, result)
+            finally:
+                service.leave()
+
+    return Handler
+
+
+class SpeechHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 64
+
+    def __init__(self, address, service):
+        self.service = service
+        super().__init__(address, make_handler(service))
+
+    def handle_error(self, request, client_address):  # no traceback, no address
+        error = sys.exception()
+        self.service.log('speech connection=failed error=' + (type(error).__name__ if error else 'unknown'))
+
+
+def make_server(service, host, port):
+    return SpeechHTTPServer((host, port), service)
+
+
+def _bounded(low, high):
+    def parse(value):
+        number = int(value)
+        if not low <= number <= high:
+            raise argparse.ArgumentTypeError('out of range')
+        return number
+    return parse
+
+
+def _listen(value):
+    host, _, port = value.rpartition(':')
+    if not host or not port.isdigit() or not 0 < int(port) < 65536:
+        raise argparse.ArgumentTypeError('host:port')
+    return host, int(port)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description='Speech service: faster-whisper, model loaded once.')
+    p.add_argument('--model', required=True, help='absolute folder of the model')
+    p.add_argument('--pins', default='', help='JSON file: file name to sha256. Without it only the tiny model starts')
+    p.add_argument('--name', default='', help='name of the model in /health; default: the name of the folder')
+    p.add_argument('--listen', default='0.0.0.0:8090', type=_listen)
+    p.add_argument('--workers', default=2, type=_bounded(1, 16), help='transcriptions at the same time')
+    p.add_argument('--threads', default=4, type=_bounded(1, 64), help='CPU threads of one transcription')
+    args = p.parse_args(argv)
+    set_offline()
+    log = _stderr_log
+    try:
+        verify_runtime()
+        pins, given = load_pins(args.pins)
+        root = Path(args.model)
+        ignore = ()
+        if given and Path(args.pins).is_absolute() and Path(args.pins).parent == root:
+            ignore = (Path(args.pins).name,)  # the checksum file may lie in the folder itself
+        digest = verify_model(root, pins, ignore)
+        name = args.name or ('whisper-tiny' if not given else root.name)
+        if not _NAME.match(name):
+            raise Refused('model name')
+    except Refused as reason:
+        log('speech refused to start: %s' % reason)
+        return 2
+    token = os.environ.get('SPEECH_TOKEN', '')
+    if not token:
+        log('speech warning: SPEECH_TOKEN is empty, every caller on the network is accepted')
+    service = SpeechService(token=token, workers=args.workers, log=log)
+    try:
+        httpd = make_server(service, *args.listen)
+    except OSError:
+        log('speech refused to start: listen address')
+        return 2
+    service.start_loading(lambda: create_model(root, args.threads, args.workers),
+                          build_identity(VERSIONS['faster-whisper'], name, digest))
+
+    def stop(*_):  # as process 1 of a container there is no standard action for SIGTERM
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    log('speech listening workers=%d threads=%d' % (args.workers, args.threads))
+    try:
+        httpd.serve_forever()
+    finally:
+        httpd.server_close()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

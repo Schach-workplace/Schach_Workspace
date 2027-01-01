@@ -46,8 +46,10 @@ Plain HTTP on a private network. Python, faster-whisper, model loaded once at st
 | `GET /languages` | — | `200 {"languages":["en","hi",…]}` |
 | `POST /transcribe?language=<code or empty>` | body: sound, 16 kHz, mono, signed 16 bit little endian, at most 30 s (960,000 bytes). Header `X-Speech-Hints`: percent-encoded names and words, at most 1,000 characters, optional | `200 {"language":"hi","text":"…","startMs":0,"endMs":4210}` |
 
-Errors are `{"error":"<code>"}`: 400 `invalid_audio`, 401 `unauthorized`, 413 `too_long`, 429 `busy` (all workers busy for more than 20 s), 503 `not_ready`.
-With `SPEECH_TOKEN` set, every request needs `Authorization: Bearer <token>`.
+Errors are `{"error":"<code>"}`: 400 `invalid_audio` (also without `Content-Length`), 400 `invalid_language`, 401 `unauthorized`, 404 `not_found`, 405 `method_not_allowed`, 413 `too_long`, 429 `busy` (all workers busy for more than 20 s, or 32 requests already wait), 500 `failed`, 503 `not_ready`.
+The server tries again later after 429, 500, 503 and a broken connection. The other codes are final for that sentence.
+Hints longer than 1,000 characters are cut. `language` must be a code from `/languages`.
+With `SPEECH_TOKEN` set, every request needs `Authorization: Bearer <token>`, `/health` and `/languages` too.
 The service never opens a connection to the outside, never downloads a model, and refuses to start when a model file does not match its recorded checksum.
 
 ## Database (migration 133)
