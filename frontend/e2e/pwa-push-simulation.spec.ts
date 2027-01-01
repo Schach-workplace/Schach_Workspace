@@ -61,6 +61,25 @@ for (const [kind, payloadTag] of [
       }
     });
     const expectedTag = Object.values(payloadTag)[0];
+    // The worker's own showNotification must have finished before the page asks
+    // for the notification. A read that comes earlier can miss it for good, and
+    // this list also tells a push that never arrived from one that was refused.
+    await worker!.evaluate(() => {
+      const scope = self as unknown as {
+        registration: ServiceWorkerRegistration;
+        qaShown: { tag?: string; error?: string }[];
+      };
+      const show = scope.registration.showNotification.bind(scope.registration);
+      scope.qaShown = [];
+      scope.registration.showNotification = (title, options) =>
+        show(title, options).then(
+          () => void scope.qaShown.push({ tag: options?.tag }),
+          (error) => {
+            scope.qaShown.push({ tag: options?.tag, error: String(error) });
+            throw error;
+          },
+        );
+    });
     await cdp.send('ServiceWorker.deliverPushMessage', {
       origin,
       registrationId: registrationId!,
@@ -71,6 +90,9 @@ for (const [kind, payloadTag] of [
         privateText: 'fixture-private-text',
       }),
     });
+    await expect
+      .poll(() => worker!.evaluate(() => (self as unknown as { qaShown: unknown[] }).qaShown))
+      .toEqual([{ tag: expectedTag }]);
     await expect.poll(() => page.evaluate(async (tag) => {
       const registration = await navigator.serviceWorker.ready;
       const notification = (await registration.getNotifications({ tag }))[0];
