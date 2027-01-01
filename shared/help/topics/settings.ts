@@ -494,4 +494,65 @@ export const settingsHelp: readonly HelpArticle[] = [
     ],
     related: ["change-my-password", "sign-out"],
   },
+  {
+    id: "delete-my-account",
+    topic: "settings",
+    title: "Delete your account",
+    summary: "Your name, email, password and settings are deleted. The work that you did stays in your company.",
+    words: ["delete account", "remove account", "close account", "erase", "my data", "leave"],
+    web: {
+      where: ["Settings", "My account"],
+      open: "settings",
+      steps: [
+        "Open **Settings** and press **My account**.",
+        "Press **Delete my account**.",
+        "Write your **Password** and press **Delete my account** again.",
+      ],
+    },
+    app: {
+      where: ["More", "My account", "Delete my account"],
+      open: "/account/delete",
+      steps: [
+        "Open **More**, then **My account**. Press **Delete my account** at the end of the page.",
+        "Read what is deleted and what stays.",
+        "Write your **Password** and press **Delete my account**.",
+        "Press **Delete** in the question.",
+      ],
+    },
+    tips: [
+      "You cannot undo this. You lose the access to all your companies at once.",
+      "Tasks, expenses, files and messages belong to your company. They stay and show “Former member” in place of your name.",
+      "The leaders of your company get a notice.",
+    ],
+    problems: [
+      { problem: "It says that you are the only founder or the only admin.", answer: "Give this role to another person first. Then try again." },
+      { problem: "I do not know my password.", answer: "Sign out and press Forgot password on the page where you sign in. Then delete the account." },
+    ],
+    related: ["sign-out", "read-the-privacy-policy-and-the-terms"],
+  },
+  {
+    id: "read-the-privacy-policy-and-the-terms",
+    topic: "settings",
+    title: "Read the privacy policy and the terms of use",
+    summary: "See which data Workspace keeps about you, and which rules everybody accepts.",
+    words: ["privacy", "data", "terms", "rules", "policy", "legal", "conditions", "accept"],
+    web: {
+      where: ["Settings", "My account"],
+      open: "settings",
+      steps: ["Open **Settings** and press **My account**.", "Press **Privacy policy** or **Terms of use**."],
+    },
+    app: {
+      where: ["More", "My account"],
+      open: "/account",
+      steps: [
+        "Open **More**, then **My account**.",
+        "Press **Privacy policy** or **Terms of use**. The page opens in the browser of your phone.",
+      ],
+    },
+    tips: ["After the first sign-in the app asks you to accept the terms of use. It asks again when the terms change."],
+    problems: [
+      { problem: "I do not want to accept the terms.", answer: "Then you cannot use the app. Sign out and speak with the admin of your company." },
+    ],
+    related: ["delete-my-account", "see-who-sees-my-last-seen"],
+  },
 ];

@@ -9,11 +9,13 @@ import { Button } from "../../ui/Button";
 import { IconBox } from "../../ui/IconBox";
 import { icons } from "../../ui/icons";
 import { ListRow } from "../../ui/ListRow";
+import { useMessage } from "../../ui/Message";
 import { Notice } from "../../ui/Notice";
 import { SectionTitle } from "../../ui/SectionTitle";
 import { TextButton } from "../../ui/TextButton";
 import { avatar, border, color, space, text } from "../../ui/theme";
 import { SignOutSheet } from "../more/SignOutSheet";
+import { openLegalPage, type LegalPage } from "../safety/legalPages";
 import { PageFrame } from "../shell/PageFrame";
 import { useWorkspace } from "../shell/WorkspaceProvider";
 import type { EmailStatus } from "./useChangeEmail";
@@ -83,7 +85,7 @@ export function AccountScreen() {
 }
 
 type RowPage =
-  | "/account/password" | "/account/email" | "/account/two-step" | "/account/devices"
+  | "/account/delete" | "/account/password" | "/account/email" | "/account/two-step" | "/account/devices"
   | "/call-setup" | "/last-seen" | "/notification-settings";
 
 function AccountPage() {
@@ -91,6 +93,7 @@ function AccountPage() {
   const { settings, readAgain } = useAccountSettings(w.foreground);
   const [signingOut, setSigningOut] = useState(false);
   const rows = accountRows(settings);
+  const say = useMessage();
 
   const user = w.session?.user;
   const me = w.foreground ? w.work?.me : undefined;
@@ -99,6 +102,9 @@ function AccountPage() {
   const role = me ? (workspaceRoleLabels[me.role] ?? me.role) : "";
 
   const open = (pathname: RowPage) => () => router.push({ pathname, params: { company: w.company } });
+  const read = (page: LegalPage) => async () => {
+    if (!(await openLegalPage(page))) say({ kind: "failed", title: "The page did not open" });
+  };
 
   return (
     <>
@@ -176,6 +182,20 @@ function AccountPage() {
           onPress={open("/last-seen")}
           testID="account-last-seen"
         />
+        <ListRow
+          title="Privacy policy"
+          second="Which data the app uses, and why"
+          lead={<IconBox icon={icons.security} />}
+          onPress={() => void read("privacy")()}
+          testID="account-privacy-policy"
+        />
+        <ListRow
+          title="Terms of use"
+          second="The rules for everybody"
+          lead={<IconBox icon={icons.document} />}
+          onPress={() => void read("terms")()}
+          testID="account-terms"
+        />
 
         <SectionTitle title="Alerts" />
         <ListRow
@@ -194,6 +214,12 @@ function AccountPage() {
             onPress={() => setSigningOut(true)}
             style={styles.signOut}
             testID="account-sign-out"
+          />
+          <TextButton
+            label="Delete my account"
+            onPress={open("/account/delete")}
+            style={styles.deletes}
+            testID="account-delete"
           />
         </View>
       </PageFrame>
@@ -231,4 +257,5 @@ const styles = StyleSheet.create({
     paddingBottom: space.block + space.xxs, // 26 in the design
   },
   signOut: { alignSelf: "center" },
+  deletes: { alignSelf: "center", marginTop: space.md },
 });

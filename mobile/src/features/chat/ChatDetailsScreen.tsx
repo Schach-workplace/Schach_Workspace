@@ -23,6 +23,7 @@ import { KeptFor } from "./details/KeptFor";
 import { LeaveChatSheet } from "./details/LeaveChatSheet";
 import { MuteSheet } from "./details/MuteSheet";
 import { PersonSheet } from "./details/PersonSheet";
+import { ReportSheet } from "../safety/ReportSheet";
 import { SessionRows } from "./details/SessionRows";
 import { ToolRow } from "./details/ToolRow";
 import { ROLE_WORDS, useChatDetails } from "./details/useChatDetails";
@@ -71,6 +72,12 @@ export function ChatDetailsScreen(props: ChatDetailsScreenProps) {
   const [sheet, setSheet] = useState<OpenSheet>(null);
   const [personId, setPersonId] = useState("");
   const [everyone, setEveryone] = useState(false);
+  const [reported, setReported] = useState({ id: "", name: "" }); // stays while its sheet goes down
+  const [reporting, setReporting] = useState(false);
+  const report = (id: string, person: string) => {
+    setReported({ id, name: person });
+    setReporting(true);
+  };
   const nameOf = (id: string) => names[id] ?? "Company member";
 
   const open = (next: OpenSheet) => {
@@ -259,6 +266,15 @@ export function ChatDetailsScreen(props: ChatDetailsScreenProps) {
             testID="details-block"
           />
         ) : null}
+        {conversation.kind === "dm" && conversation.peerId ? (
+          <MenuRow
+            icon={icons.missing}
+            label={`Report ${firstName}`}
+            danger
+            onPress={() => report(conversation.peerId ?? "", name)}
+            testID="details-report"
+          />
+        ) : null}
       </View>
 
       <PersonSheet
@@ -276,7 +292,19 @@ export function ChatDetailsScreen(props: ChatDetailsScreenProps) {
         onRemove={
           changes ? () => person && void finish(details.remove(person), `${nameOf(personId)} was removed`) : undefined
         }
+        onReport={() => {
+          choosePerson("");
+          report(personId, nameOf(personId));
+        }}
         onClose={() => choosePerson("")}
+      />
+      <ReportSheet
+        open={reporting}
+        company={w.company}
+        target={{ kind: "person", userId: reported.id }}
+        title={`Report ${reported.name}`}
+        intro="The founder and the administrators of your company see your report."
+        onClose={() => setReporting(false)}
       />
       <AddPeopleSheet
         open={sheet === "add"}

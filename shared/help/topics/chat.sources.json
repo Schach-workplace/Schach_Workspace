@@ -314,5 +314,8 @@
       "mobile/src/features/chat/settings/ChatSettingsScreen.tsx",
       "mobile/src/features/chat/settings/ChatExportScreen.tsx"
     ]
+  },
+  "report-a-message-or-a-person": {
+    "app": ["mobile/src/features/chat/select/SelectionBar.tsx", "mobile/src/features/chat/select/MoreActionsSheet.tsx", "mobile/src/features/chat/ChatDetailsScreen.tsx", "mobile/src/features/safety/ReportFields.tsx", "mobile/src/features/safety/report.ts"]
   }
 }

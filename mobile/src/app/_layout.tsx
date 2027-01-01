@@ -19,6 +19,7 @@ import IosCallKitHost from "../callsNative/IosCallKitHost";
 import { client } from "../client";
 import { useLateLink } from "../lateLink";
 import { FirstPasswordScreen } from "../features/auth/FirstPasswordScreen";
+import { TermsScreen } from "../features/safety/TermsScreen";
 import { homePieces } from "../features/home/homeParts";
 import { AskAlertsSheet } from "../features/notifications/AskAlertsSheet";
 import { useOpenChat } from "../features/notifications/usePush";
@@ -137,7 +138,7 @@ function Opening({ onOver, children }: { onOver: () => void; children: ReactNode
     <OpeningScreen
       // The opening leaves only when the page that comes next is there. Else a white page shows between them
       signedIn={session ? true : looking || pathname !== "/login" ? null : false}
-      ready={!!session?.passwordChangeRequired || noCompany || !!work || !!saved}
+      ready={!!session?.passwordChangeRequired || session?.termsAccepted === false || noCompany || !!work || !!saved}
       offline={isOffline(strip) && !strip?.server}
       noServer={!!strip?.server || (!!error && !work)}
       interrupted={interrupted}
@@ -156,16 +157,20 @@ function WorkspaceRoutes() {
   useLateLink();
   const { session, foreground, company, policyEpoch, reloadSession } = useWorkspace();
   const locked = !!session?.passwordChangeRequired;
+  // Calls still ring: the page with the terms stands only in the place of the other pages
+  const terms = !locked && session?.termsAccepted === false ? session.termsVersion : undefined;
   const [openingOver, setOpeningOver] = useState(false);
   const scope = session ? JSON.stringify([session.user.id, company, policyEpoch]) : null;
 
   return (
     <AppMessages scope={scope} enabled={foreground}>
-      <StatusBar style="auto" />
+      <StatusBar style="light" />
       <View style={{ flex: 1, backgroundColor: color.page }}>
         <Opening onOver={() => setOpeningOver(true)}>
           {locked ? (
             <FirstPasswordScreen key={session?.user.id} onSaved={() => reloadSession()} />
+          ) : terms ? (
+            <TermsScreen key={session?.user.id} version={terms} onAccepted={() => reloadSession()} />
           ) : (
             <Stack screenLayout={pageLayout} screenOptions={{ headerShown: false, gestureEnabled: true }} />
           )}
@@ -176,7 +181,7 @@ function WorkspaceRoutes() {
         <IncomingCallHost />
         <NativeCallHost />
         <IosCallKitHost />
-        <AskAlertsSheet openingOver={openingOver} />
+        <AskAlertsSheet openingOver={openingOver && !terms} />
       </>}
     </AppMessages>
   );

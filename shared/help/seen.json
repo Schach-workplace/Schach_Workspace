@@ -17,7 +17,7 @@
   },
   "add-or-remove-people-in-a-chat": {
     "web": "b2b32153369d7e8b",
-    "app": "803fed0cbadc515e"
+    "app": "424daded7b27a00f"
   },
   "answer-a-meeting-invitation": {
     "web": "a7696580956f5109",
@@ -25,7 +25,7 @@
   },
   "answer-a-message-in-a-chat": {
     "web": "80b1d97c72eaab0e",
-    "app": "03f983dcdbfe0c4f"
+    "app": "dc4f27072d905e0b"
   },
   "answer-a-request": {
     "web": "22584b8a02db0e63",
@@ -53,7 +53,7 @@
   },
   "ask-ai-a-question": {
     "web": "6a0e9178f03c4945",
-    "app": "c45caef9ec8c3f32"
+    "app": "5e415cb219a356bb"
   },
   "ask-another-team-for-work": {
     "web": "22584b8a02db0e63",
@@ -69,7 +69,7 @@
   },
   "block-a-person": {
     "web": "5283469f15c354c6",
-    "app": "37a552b7152f4013"
+    "app": "6a2a6d29f24413a2"
   },
   "bring-in-a-bank-statement": {
     "web": "a17e18ed65ca116d",
@@ -109,15 +109,15 @@
   },
   "change-company-details": {
     "web": "2d7e5a8ab248f4fe",
-    "app": "714fd74675f65a84"
+    "app": "2a8690731eaee003"
   },
   "change-my-email": {
     "web": "4d25c73fbf8f8423",
-    "app": "06477688f7334797"
+    "app": "0babcc746ca5a7c0"
   },
   "change-my-password": {
     "web": "9db90efbbb6c7bc8",
-    "app": "d78380a6c3d5c00f"
+    "app": "2fec33a47020b500"
   },
   "change-or-cancel-a-meeting": {
     "web": "8dab71b6b3b2967e",
@@ -125,7 +125,7 @@
   },
   "change-or-delete-a-message": {
     "web": "438d45f7104e9f3d",
-    "app": "96061f9a962ba1e2"
+    "app": "1b11109b2cdfa042"
   },
   "change-or-stop-a-saved-report": {
     "web": "13463533b934148c",
@@ -155,6 +155,10 @@
     "web": "7ff1b6cc1179bc65",
     "app": "ab97f12497ee5476"
   },
+  "check-reported-content": {
+    "web": "23095582d499b24e",
+    "app": "4ea0327fbab48718"
+  },
   "check-the-plan": {
     "web": "efbea2a235208de1",
     "app": "2aa76ba41f436335"
@@ -169,7 +173,7 @@
   },
   "choose-who-leads-a-chat": {
     "web": "5283469f15c354c6",
-    "app": "04995d22591cd1ed"
+    "app": "11d6a082347ba3e6"
   },
   "correct-a-goal-result": {
     "web": "e50009fd9d269c77",
@@ -190,6 +194,10 @@
   "create-a-task": {
     "web": "d909c10bcb9575a4",
     "app": "f14e3a5beed0a412"
+  },
+  "delete-my-account": {
+    "web": "247412ef42b5ebc8",
+    "app": "e585f606dcee521a"
   },
   "export-a-chat": {
     "web": "cb3b602635f959e5",
@@ -264,7 +272,7 @@
   },
   "forward-a-message": {
     "web": "ab42e25700ab1a1a",
-    "app": "3342fa910afd40bd"
+    "app": "68924ea41a199220"
   },
   "get-a-report-automatically": {
     "web": "9691f6571e948683",
@@ -276,7 +284,7 @@
   },
   "get-the-activity-record": {
     "web": "d85fe3cafb880462",
-    "app": "4ce9f405c6381aa4"
+    "app": "8af4eae791de4dc0"
   },
   "give-feedback-as-a-mentor": {
     "web": "d9e880ad9e4fe6f0",
@@ -417,7 +425,7 @@
   },
   "open-a-page-without-access": {
     "web": "5d71531fa3c60ccd",
-    "app": "a8a01b75f97cb8ce"
+    "app": "c13ade102e54ddd4"
   },
   "open-a-task-again": {
     "web": "2ea95e5f65cbd788",
@@ -474,6 +482,10 @@
     "web": "879c7bb290db14e2",
     "app": "0e1dc3159bb7e535"
   },
+  "read-the-privacy-policy-and-the-terms": {
+    "web": "247412ef42b5ebc8",
+    "app": "ff9b7443c7d7e306"
+  },
   "read-the-reports": {
     "web": "5dba54a55d16d0e9",
     "app": "431bf1b944abbce3"
@@ -497,6 +509,9 @@
   "repeat-a-task": {
     "web": "d909c10bcb9575a4",
     "app": "e30f70864e95efae"
+  },
+  "report-a-message-or-a-person": {
+    "app": "b490633bc16b2b5f"
   },
   "reset-forgotten-password": {
     "web": "ac33fa637b5eec5b",
@@ -565,11 +580,11 @@
   },
   "see-who-read-a-message": {
     "web": "2536012d6a68ad44",
-    "app": "a1b404cfc4117df3"
+    "app": "c055c5fa173fb664"
   },
   "see-who-sees-my-last-seen": {
     "web": "fa412d40512f948a",
-    "app": "c8b11596a3e98ef0"
+    "app": "58e56ac2dedab069"
   },
   "send-a-chat-message": {
     "web": "c083ffc107c49f56",
@@ -605,7 +620,7 @@
   },
   "set-chat-and-guest-rules": {
     "web": "ba0150364751570c",
-    "app": "35e9ff5952d0b0f8"
+    "app": "fd43f1c8a4aa7d70"
   },
   "set-quiet-hours": {
     "web": "6aa9663de6a71d31",
@@ -633,7 +648,7 @@
   },
   "sign-out-a-lost-device": {
     "web": "5931f3f4c1337973",
-    "app": "7f7190efa6d1b508"
+    "app": "0a12dfcace42f06c"
   },
   "split-into-small-groups": {
     "web": "970e0c0df4be4804",
@@ -681,7 +696,7 @@
   },
   "turn-on-two-step": {
     "web": "6b6dc13d5a2c65cb",
-    "app": "eee75632d751a9d4"
+    "app": "d1e43418065076e9"
   },
   "understand-the-roles": {
     "web": "9db90efbbb6c7bc8",

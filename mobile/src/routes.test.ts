@@ -54,7 +54,7 @@ const answeredBy: Record<string, string> = { "/intelligence/history": "/intellig
 
 type Load = () => Promise<{ default: () => ReactNode }>;
 /** New addresses that show a page of their own. */
-const built = ["/company/activity-record", "/company/chat-rules", "/goals/form", "/help", "/help/[id]", "/help/topic", "/meeting/join", "/meeting/new", "/meeting/recap", "/meeting/webinar", "/notification-settings", "/people/access/[id]", "/people/departments", "/people/invite", "/quiet-hours", "/report/questions", "/report/saved", "/chat/spaces", "/chat/space", "/chat/channel", "/chat/settings", "/chat/access", "/chat/guests", "/chat/automations", "/chat/automation", "/chat/export", "/task/import", "/task/templates", "/account/password", "/account/devices", "/account/email", "/account/two-step", "/meetings", "/milestone/[id]", "/project-form", "/move-dates", "/planning-check", "/call-setup", "/chat/new", "/company/edit", "/finance/budget", "/finance/categories", "/finance/history", "/finance/summary", "/expense/new", "/expense/receipt", "/knowledge/[id]", "/kpis", "/last-seen", "/search", "/task/activity", "/task/edit", "/task/new", "/task/proof", "/task/review-list"];
+const built = ["/account/delete", "/company/reported", "/company/activity-record", "/company/chat-rules", "/goals/form", "/help", "/help/[id]", "/help/topic", "/meeting/join", "/meeting/new", "/meeting/recap", "/meeting/webinar", "/notification-settings", "/people/access/[id]", "/people/departments", "/people/invite", "/quiet-hours", "/report/questions", "/report/saved", "/chat/spaces", "/chat/space", "/chat/channel", "/chat/settings", "/chat/access", "/chat/guests", "/chat/automations", "/chat/automation", "/chat/export", "/task/import", "/task/templates", "/account/password", "/account/devices", "/account/email", "/account/two-step", "/meetings", "/milestone/[id]", "/project-form", "/move-dates", "/planning-check", "/call-setup", "/chat/new", "/company/edit", "/finance/budget", "/finance/categories", "/finance/history", "/finance/summary", "/expense/new", "/expense/receipt", "/knowledge/[id]", "/kpis", "/last-seen", "/search", "/task/activity", "/task/edit", "/task/new", "/task/proof", "/task/review-list"];
 
 /** The routes here have no state of their own, so they can be called like a function. */
 async function open(load: Load, params: Params): Promise<ReactElement<{ href?: Target | string }>> {
@@ -85,9 +85,9 @@ describe("route files and the list of pages", () => {
     expect(addresses.filter((address, i) => addresses.indexOf(address) !== i)).toEqual([]);
   });
 
-  it("keeps every old address and has the 55 new ones, and one page for developers", () => {
+  it("keeps every old address and has the 57 new ones, and one page for developers", () => {
     const added = built;
-    expect(added).toHaveLength(55);
+    expect(added).toHaveLength(57);
     expect([...addresses].sort()).toEqual([...old, ...added, "/ui-gallery"].sort());
   });
 

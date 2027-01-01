@@ -372,7 +372,7 @@ export const chatHelp: readonly HelpArticle[] = [
     title: "Change or delete a message",
     summary: "Correct a message that you sent, or take it away for everybody.",
     words: ["edit", "remove", "correct", "undo", "mistake", "wrong"],
-    who: "You can change only your own messages. In the app the owner and the moderators can also delete messages of others.",
+    who: "You can change only your own messages. In the app the owner and the moderators can also delete messages of others. The founder, the CEO and the company admin can remove a message that somebody reported.",
     web: {
       where: ["Connect"],
       open: "connect",
@@ -857,7 +857,7 @@ export const chatHelp: readonly HelpArticle[] = [
       open: "/(tabs)/chats",
       steps: [
         "Open the private chat with the person and press the name at the top.",
-        "Press the last row, **Block** with the name of the person, and confirm with **Block**.",
+        "Press **Block** with the name of the person, and confirm with **Block**.",
         "To take the block away, press **Unblock** with the name in the same place.",
       ],
     },
@@ -866,7 +866,7 @@ export const chatHelp: readonly HelpArticle[] = [
       "The person gets no notice about the block.",
       "In groups and channels you still see each other.",
     ],
-    related: ["start-a-private-chat", "mute-a-chat"],
+    related: ["report-a-message-or-a-person", "start-a-private-chat", "mute-a-chat"],
   },
   {
     id: "see-how-long-a-chat-is-kept",
@@ -940,5 +940,34 @@ export const chatHelp: readonly HelpArticle[] = [
       { problem: "An old message is not in the list on the website.", answer: "Close the window, load older messages in the chat first, and start again." },
     ],
     related: ["forward-a-message", "see-how-long-a-chat-is-kept"],
+  },
+  {
+    id: "report-a-message-or-a-person",
+    topic: "chat",
+    title: "Report a message or a person",
+    summary: "Tell the leaders of your company when a message or a person insults, threatens or cheats.",
+    words: ["report", "abuse", "harassment", "insult", "hate", "threat", "spam", "fraud", "complain", "bad message"],
+    app: {
+      where: ["Chat"],
+      open: "/(tabs)/chats",
+      steps: [
+        "For a message: open the chat, hold your finger on the message, press **More actions**, then **Report**.",
+        "For a person: open the private chat, press the name at the top, then **Report** with the name of the person. In a group press the name of the person first.",
+        "Choose the reason.",
+        "Write in **What happened?** what the leaders must know. You can leave it empty, but not with **Something else**.",
+        "Press **Send report**.",
+      ],
+    },
+    tips: [
+      "The founder, the CEO and the company admin see your report with your name. The person that you report is not told.",
+      "You get a notice when somebody checked your report.",
+      "You can block the person too. Then you get no private messages and calls from this person.",
+      "Is somebody in danger? Call the police first.",
+    ],
+    problems: [
+      { problem: "There is no Report in the menu of a message.", answer: "You can report only messages of other people." },
+      { problem: "It says that nobody can check the report.", answer: "You report the only leader of the company. Write to the address on the page Privacy policy. You open it under My account." },
+    ],
+    related: ["block-a-person", "check-reported-content"],
   },
 ];

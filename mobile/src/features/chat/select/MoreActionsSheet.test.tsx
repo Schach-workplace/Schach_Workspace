@@ -87,9 +87,9 @@ const show = (one = message(), more: Partial<SelectionInput> = {}) =>
 
 describe("the rights", () => {
   it("has Reply and the rest only for one message", () => {
-    expect(selectionRights(base)).toEqual({ reply: true, react: true, edit: true, remove: true, seenBy: true });
+    expect(selectionRights(base)).toEqual({ reply: true, react: true, edit: true, remove: true, seenBy: true, report: false });
     expect(selectionRights({ ...base, chosen: [message(), message({ id: "m2" })] })).toEqual({
-      reply: false, react: false, edit: false, remove: false, seenBy: false,
+      reply: false, react: false, edit: false, remove: false, seenBy: false, report: false,
     });
   });
 
@@ -137,6 +137,29 @@ describe("the sheet", () => {
     await act(async () => root.render(null));
     await show(message({ id: "m2", senderId: "aditi" }));
     expect(find("Who has seen it")).toBeNull();
+  });
+
+  it("reports a message of another person, never my own", async () => {
+    await show();
+    expect(find("Report")).toBeNull();
+    await act(async () => root.render(null));
+    await show(message({ id: "m/2", senderId: "aditi" }));
+    await press("Report");
+    await press("Send report");
+    expect(env.request).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Choose a reason.");
+    env.request.mockRejectedValueOnce(new Error("Too many tries."));
+    await press("Insult or harassment");
+    await press("Send report");
+    expect(host.textContent).toContain("Too many tries.");
+    expect(onDone).not.toHaveBeenCalled();
+    env.request.mockResolvedValue({ ok: true });
+    await press("Send report");
+    expect(env.request).toHaveBeenLastCalledWith("/companies/c/conversations/r/messages/m%2F2/report", "POST", {
+      reason: "harassment", details: "",
+    });
+    expect(env.say).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "done", title: "Report sent" }));
+    expect(onDone).toHaveBeenCalledOnce();
   });
 
   it("copies the link", async () => {

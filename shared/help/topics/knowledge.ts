@@ -256,6 +256,7 @@ export const knowledgeHelp: readonly HelpArticle[] = [
     },
     tips: [
       "AI can be wrong. Check the source before you decide something.",
+      "Is an answer wrong, insulting or dangerous? In the app press Report under the answer and choose the reason. The leaders of your company see your question and the answer then.",
       "It answers only from work that you may see yourself. It changes nothing.",
       "In the app you find your old questions with **History** at the top. They stay for 30 days, only you can see them, and you can delete them.",
     ],

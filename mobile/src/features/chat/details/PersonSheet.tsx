@@ -17,6 +17,7 @@ export type PersonSheetProps = {
   onRole?: (role: ChatRole) => void;
   onOwner?: () => void;
   onRemove?: () => void;
+  onReport?: () => void;
   onClose: () => void;
 };
 
@@ -36,6 +37,7 @@ export function PersonSheet({
   onRole,
   onOwner,
   onRemove,
+  onReport,
   onClose,
 }: PersonSheetProps) {
   const [step, setStep] = useState<"menu" | "role" | "owner" | "remove">("menu");
@@ -93,6 +95,9 @@ export function PersonSheet({
               onPress={() => setStep("remove")}
               testID="person-remove"
             />
+          ) : null}
+          {onReport ? (
+            <MenuRow icon={icons.missing} label="Report" danger onPress={onReport} testID="person-report" />
           ) : null}
         </>
       )}

@@ -37,6 +37,9 @@ export const companyNetworkMessage =
 export interface Session {
   user: { id: string; name: string; email?: string; isPlatformAdmin?: boolean };
   passwordChangeRequired?: boolean;
+  /** The terms of use that the server has now. A server from before says nothing about them. */
+  termsVersion?: string;
+  termsAccepted?: boolean;
   companies: { id: string; name: string; slug?: string; industry?: string }[];
 }
 /** M2-T04.2: what one request says about the connection. */

@@ -58,5 +58,9 @@
   "see-the-company-overview": {
     "web": ["frontend/src/views/Overview.tsx"],
     "app": ["mobile/src/features/overview/OverviewScreen.tsx"]
+  },
+  "check-reported-content": {
+    "web": ["frontend/src/views/InboxSettings.tsx", "frontend/src/components/ReportedContent.tsx"],
+    "app": ["mobile/src/features/company/CompanySettingsScreen.tsx", "mobile/src/features/safety/ReportedScreen.tsx"]
   }
 }

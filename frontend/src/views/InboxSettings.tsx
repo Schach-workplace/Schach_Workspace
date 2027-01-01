@@ -10,6 +10,8 @@ import AttentionInbox from '../components/AttentionInbox';
 import ChatMentions from '../components/ChatMentions';
 import AuthenticatorSettings from '../components/AuthenticatorSettings';
 import AutomationAdmin from '../components/AutomationAdmin';
+import DeleteAccount from '../components/DeleteAccount';
+import ReportedContent from '../components/ReportedContent';
 import { hasCalendarReturn } from '../calendarReturn';
 import ExternalChannelsAdmin from '../components/ExternalChannelsAdmin';
 import { CompanyLogoControls, CompanyMark } from '../components/CompanyLogo';
@@ -550,10 +552,14 @@ export function SettingsPage() {
             </FieldGroup>
           </Card>
           {store.mode === 'api' && <AuthenticatorSettings />}
+          {store.mode === 'api' && <DeleteAccount />}
         </>
       )}
       {tab === 'workflow' && (
         <>
+          {store.mode === 'api' && store.companyId && canAdmin(data) && (
+            <ReportedContent key={`reported:${store.companyId}`} company={store.companyId} />
+          )}
           {store.mode === 'api' && store.companyId && canAdmin(data) && (
             <ExternalChannelsAdmin key={`external:${store.companyId}`} company={store.companyId} />
           )}
