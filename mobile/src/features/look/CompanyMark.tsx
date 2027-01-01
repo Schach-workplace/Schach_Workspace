@@ -6,6 +6,7 @@ import { BrandMark } from "../home/BrandMark";
 import { SchachLetters } from "./SchachLetters";
 import KAROTRIP_LINE from "../../../assets/look/karotrip-line.png";
 import KAROTRIP_MARK from "../../../assets/look/karotrip-mark.png";
+import WORKSPACE from "../../../assets/look/splash-workspace.png";
 import type { CompanyLook } from "./companyLook";
 
 const HELMET_RATIO = 293 / 435;
@@ -42,20 +43,12 @@ export function CompanyMark({ look, onDrawn, ...size }: {
   return <Image source={KAROTRIP_MARK} style={box} fadeDuration={0} onLoad={onDrawn} testID="mark-karotrip" />;
 }
 
-/** Both marks side by side: the first picture of the phone before a company is known (splash-both.png). */
-export const BOTH_MARKS = { helmet: 40, karotrip: 96, gap: 16 } as const;
-export function BothMarks({ onDrawn }: { onDrawn?: () => void }) {
-  return (
-    <View style={styles.marks} testID="both-marks">
-      <BrandMark height={BOTH_MARKS.helmet / HELMET_RATIO} />
-      <Image
-        source={KAROTRIP_MARK}
-        fadeDuration={0}
-        onLoad={onDrawn}
-        style={{ width: BOTH_MARKS.karotrip, height: BOTH_MARKS.karotrip / KAROTRIP_RATIO }}
-      />
-    </View>
-  );
+/**
+ * The app's own mark and name: the first picture of the phone before a company is known, and no company in it
+ * (owner, 1 January 2027). app.config.ts gives the phone the same file in the same size, so nothing jumps.
+ */
+export function AppMark({ onDrawn }: { onDrawn?: () => void }) {
+  return <Image source={WORKSPACE} fadeDuration={0} onLoad={onDrawn} style={styles.appMark} testID="app-mark" />;
 }
 
 /** What the logo has besides its mark, in the frame of the whole logo. */
@@ -77,6 +70,6 @@ export function AppName() {
 const APP_NAME_GROWS = 1.4;
 
 const styles = StyleSheet.create({
-  marks: { flexDirection: "row", alignItems: "center", gap: BOTH_MARKS.gap },
+  appMark: { width: 160, height: 160 }, // imageWidth of the splash in app.config.ts
   appName: { ...text.appName, color: color.onBar, textAlign: "center" },
 });

@@ -30,7 +30,7 @@ registerScopeReset("kept_forms", () => keptForms.clear());
 // M3-T04: the kind and ID of the records the person opened last.
 registerScopeReset("opened_recently", () => void openedRecently.clear());
 
-// The look of the company for the next start. After a sign-out the phone shows both companies again.
+// The look of the company for the next start. After a sign-out the phone shows no company.
 registerScopeReset("company_look", (reason) => {
   if (reason === "logout") void keepLook(null);
 });

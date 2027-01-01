@@ -290,8 +290,8 @@ describe("slow and no internet", () => {
     phone.storage = false;
     await open({ signedIn: null, ready: false });
     await pass(500);
-    // The company is not known then, so both are there; the app opens as soon as it can
-    expect(host.querySelector('[data-testid="both-marks"]')).not.toBeNull();
+    // The company is not known then, so the app shows its own mark; it opens as soon as it can
+    expect(host.querySelector('[data-testid="app-mark"]')).not.toBeNull();
     await change({ signedIn: true, ready: true });
     await pass(SHORT_TIMES.end + 40);
     expect(isOpen()).toBe(false);
@@ -349,10 +349,11 @@ describe("the look of the company", () => {
     expect(isOpen()).toBe(false);
   });
 
-  it("shows both companies and no building while nobody is signed in", async () => {
+  it("shows the name of the app, no company and no building, while nobody is signed in", async () => {
     phone.stored.set(LOOK_KEY, "none");
     await open({ signedIn: false, ready: false });
-    expect([building(), has("both-marks"), has("opening-flight")]).toEqual([false, true, false]);
+    expect([building(), has("app-mark"), has("opening-flight")]).toEqual([false, true, false]);
+    expect(has("mark-karotrip")).toBe(false);
     await pass(SHORT_TIMES.leave + 40);
     expect(has("app-name")).toBe(true);
     await pass(TO_SIGN_IN.form.start + TO_SIGN_IN.form.length);

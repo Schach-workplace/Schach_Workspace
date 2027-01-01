@@ -31,7 +31,7 @@ export async function readLook(values: PhoneValues = phoneValues): Promise<Compa
   return kept === "schach" || kept === "karotrip" ? kept : null;
 }
 
-/** null: signed out, so the next start shows both companies. */
+/** null: signed out, so the next start shows the app and no company. */
 export async function keepLook(look: CompanyLook | null, values: PhoneValues = phoneValues): Promise<void> {
   void setSplashLook(look);
   await values.set(LOOK_KEY, look ?? "none").catch(() => undefined);

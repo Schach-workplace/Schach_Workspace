@@ -31,7 +31,7 @@ import { BEND, BuildingPicture, FRONT_PIECES, partOf } from "../../../ui/Buildin
 import { Button } from "../../../ui/Button";
 import { icons } from "../../../ui/icons";
 import { color, radius, space, text } from "../../../ui/theme";
-import { AppName, BothMarks, CompanyMark, LogoLetters } from "../../look/CompanyMark";
+import { AppMark, AppName, CompanyMark, LogoLetters } from "../../look/CompanyMark";
 import { LOOK_NAMES, readLook, type CompanyLook } from "../../look/companyLook";
 import { keepsSplashLook } from "../../look/splashLook";
 import type { Pieces } from "../../home/monthNumber";
@@ -84,7 +84,7 @@ const CALM_WAIT_MS = 2500;
 /** The app never waits longer than this for the building, whatever happens. */
 const BUILDING_LIMIT_MS = 15_000;
 /** The building of the opening: ten panels, and the orange one is next. */
-/** Both marks give way to the mark of the company, where the phone cannot keep its first picture. */
+/** The mark of the app gives way to the mark of the company, where the phone cannot keep its first picture. */
 const SWAP_MS = 260;
 const DRAWN_LIMIT_MS = 600;
 const DRAWN_PIECES: Pieces = { fixed: FRONT_PIECES, next: true };
@@ -156,7 +156,7 @@ async function rememberDay(day: string) {
   else await setItemAsync(OPENING_DAY_KEY, day);
 }
 
-/** look: the company of the last time. null: nobody is signed in, so the opening shows both and no building. */
+/** look: the company of the last time. null: nobody is signed in, so the opening shows only the app and no building. */
 type Plan = { opening: Opening; reduceMotion: boolean; look: CompanyLook | null };
 
 async function makePlan(onceADay: boolean): Promise<Plan> {
@@ -347,7 +347,7 @@ function Picture({
     };
   });
 
-  // The phone began with both marks, and now the company is known
+  // The phone began with the mark of the app, and now the company is known
   const swap = useSharedValue(0);
   const [begun, setBegun] = useState(false);
   const drawn = () => {
@@ -369,7 +369,7 @@ function Picture({
     else if (look && begun) swap.set(withTiming(1, { duration: SWAP_MS, easing: Easing.linear }));
   }, [look, swaps, begun, swap]);
   const leavesBoth = !look && (toHome || toSignIn);
-  const bothStyle = useAnimatedStyle(() => ({
+  const appMarkStyle = useAnimatedStyle(() => ({
     opacity: leavesBoth ? 1 - hide(partOf(leave.get(), TO_SIGN_IN.building.start, TO_SIGN_IN.building.length)) : 1 - swap.get(),
   }));
 
@@ -466,8 +466,8 @@ function Picture({
         </Animated.View>
       ) : null}
       {plan && (!look || swaps) ? (
-        <Animated.View style={[styles.both, bothStyle]}>
-          <BothMarks onDrawn={drawn} />
+        <Animated.View style={[styles.appMark, appMarkStyle]}>
+          <AppMark onDrawn={drawn} />
         </Animated.View>
       ) : null}
       {!look && toSignIn ? (
@@ -556,7 +556,7 @@ const styles = StyleSheet.create({
   homePicture: { position: "absolute", backgroundColor: color.bar },
   sheet: { position: "absolute", left: 0, right: 0, top: 0, backgroundColor: color.card },
   letters: { position: "absolute", pointerEvents: "none" },
-  both: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", pointerEvents: "none" },
+  appMark: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", pointerEvents: "none" },
   appName: { position: "absolute", left: 0, right: 0, pointerEvents: "none" },
   line: { position: "absolute", pointerEvents: "box-none" },
   safety: { ...text.noteStrong, color: color.onBarSub, textAlign: "center" },

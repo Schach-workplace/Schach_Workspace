@@ -55,9 +55,9 @@ const splash: NonNullable<ExpoConfig["plugins"]> = installed(
       [
         "expo-splash-screen",
         {
-          // The marks of both companies, as BothMarks in features/look draws them, in a square picture of 160.
+          // The mark and the name of the app, no company. AppMark in features/look shows the same file in the same size.
           // Android 12 and newer changes it to the open company (modules/schach-splash-look).
-          image: "./assets/look/splash-both.png",
+          image: "./assets/look/splash-workspace.png",
           imageWidth: 160,
           resizeMode: "contain",
           backgroundColor: charcoal,
