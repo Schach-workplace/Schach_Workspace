@@ -475,7 +475,10 @@ func (s *Server) deleteStoredTranscript(tx *gorm.DB, a *conversationScope, id st
 	if e := appendCommunicationEventWithCall(tx, room, eventCallCaptionsChanged, "", 0, session.CallID); e != nil {
 		return nil, e
 	}
-	return func(context.Context) { s.captions.finish(session.ID, false) }, nil
+	return func(context.Context) {
+		s.captions.finish(session.ID, false)
+		s.captions.line.forget(session.ID)
+	}, nil
 }
 
 func deleteStoredRecap(tx *gorm.DB, a *conversationScope, id string) error {

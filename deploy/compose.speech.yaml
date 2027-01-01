@@ -46,11 +46,20 @@ services:
       SPEECH_TOKEN: ${SPEECH_TOKEN:?Set SPEECH_TOKEN, a long random secret shared by the app and the speech service}
       MINUTES_ENABLED: ${MINUTES_ENABLED:-false}
       MINUTES_COMPANY_IDS: ${MINUTES_COMPANY_IDS:-}
+      # Where spoken sentences wait until they are written down. On a volume, so they survive a new container.
+      MINUTES_SPOOL_ROOT: /app/minutes-spool
+      MINUTES_SPOOL_MAX_BYTES: ${MINUTES_SPOOL_MAX_BYTES:-}
+    volumes:
+      # The image holds this folder with the right owner (the app, mode 0700). A new volume takes both over.
+      - minutes_spool:/app/minutes-spool
     # The app waits until the model is loaded. If the service stops later, the app keeps asking until it is back.
     depends_on:
       speech:
         condition: service_healthy
     networks: [default, speech]
+
+volumes:
+  minutes_spool:
 
 networks:
   speech:

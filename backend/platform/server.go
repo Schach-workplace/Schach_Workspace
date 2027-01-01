@@ -113,6 +113,11 @@ type Options struct {
 	// (empty or "*": every company approved for captions).
 	MinutesEnabled   bool
 	MinutesCompanies []string
+	// MinutesSpoolRoot is the private folder where sentences wait until they
+	// are written down (empty: minutes are unavailable), MinutesSpoolMaxBytes
+	// the most it may hold (0: 4 GiB).
+	MinutesSpoolRoot     string
+	MinutesSpoolMaxBytes int64
 	// T045: live captions. CaptionEngine is the self-hosted speech engine and
 	// CaptionAudio the audio source (either nil: captions unavailable, fail
 	// closed); CaptionCompanies the approved companies ("*": all). Zero bounds

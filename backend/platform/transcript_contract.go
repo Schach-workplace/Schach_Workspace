@@ -291,5 +291,5 @@ func auditTranscriptRead(tx *gorm.DB, a *conversationScope, transcriptID string)
 // transcriptComplete: ended, and the capturing process has stored or dropped
 // everything it still held (it releases its lease last).
 func transcriptComplete(session ConnectCaptionSession) bool {
-	return session.State == captionEnded && session.LeaseToken == ""
+	return session.State == captionEnded && session.LeaseToken == "" && session.Pending == 0
 }
