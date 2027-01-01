@@ -279,7 +279,7 @@ export const startHelp: readonly HelpArticle[] = [
       ],
     },
     tips: [
-      "A Member sees the own tasks. A manager sees the late work and the hours of the team.",
+      "A Member sees the own tasks, and **My priorities** under the round buttons. A manager sees the late work and the hours of the team.",
       "A Viewer can read, but not change.",
     ],
     problems: [

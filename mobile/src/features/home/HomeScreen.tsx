@@ -108,12 +108,12 @@ export function HomeScreen() {
           onOpenKpis={() => router.push({ pathname: overviewAvailable(me.role) ? "/kpis" : "/goals", params })}
         />
         {me.role === "viewer" ? <Text style={styles.readOnly}>You can read, but not change.</Text> : null}
-        {me.role==="member" && source.live && w.work && <RolePriorities work={w.work} now={now} openTask={openTask}/>}
         <HomeShortcuts
           shortcuts={homeShortcuts(me.role)}
           claims={source.claims}
           onOpen={(id) => router.push({ pathname: SHORTCUT_PAGE[id], params })}
         />
+        {me.role==="member" && source.live && w.work && <RolePriorities work={w.work} now={now} openTask={openTask}/>}
         {shows("needs") ? (
           <NeedsYouNow list={needs} onOpen={(route) => (route ? router.push(route) : openInbox())} />
         ) : null}

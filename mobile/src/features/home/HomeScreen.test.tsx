@@ -153,6 +153,10 @@ describe("what each role sees", () => {
     const round = [...host.querySelectorAll('[data-testid^="home-shortcut-"]')].map((one) => one.getAttribute("aria-label"));
     expect(round).toEqual(shortcuts);
     expect(host.textContent?.includes("You can read, but not change.")).toBe(role === "viewer");
+    // Right under the picture, above every list: on a phone they must be seen without scrolling
+    const last = [...host.querySelectorAll('[data-testid^="home-shortcut-"]')].at(-1)!;
+    const list = host.querySelector('[role="heading"]')!;
+    expect(last.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
