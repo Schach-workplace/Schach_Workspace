@@ -140,6 +140,9 @@ export function minutesNote(m: Pick<MeetingMinutes, "state" | "summary" | "check
 }
 
 /** The heading of the notice that everybody sees once in a meeting that is written down. */
+/** The update "Minutes are ready" in the Inbox. It names the meeting and its date, and opens the minutes. */
+export const MINUTES_READY_KIND = "minutes_ready";
+
 export const MINUTES_NOTICE_TITLE = "This meeting is being written down";
 /**
  * The lines of that notice. Nobody is asked (owner, 1 January 2027), so the

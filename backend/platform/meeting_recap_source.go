@@ -251,6 +251,12 @@ func (s *Server) captureRecapSelection(tx *gorm.DB, a *access, r IntelligenceSou
 // stored order. The model never sees a segment, person or company ID.
 func recapCitationKey(position int) string { return "t" + strconv.Itoa(position) }
 
+// recapKeyPosition is the position behind a key of recapCitationKey.
+func recapKeyPosition(key string) int {
+	n, _ := strconv.Atoi(strings.TrimPrefix(key, "t"))
+	return n
+}
+
 func recapTimestamp(ms int64) string {
 	total := ms / 1000
 	pad := func(n int64) string {
@@ -357,6 +363,14 @@ func markMeetingRecapsStale(tx *gorm.DB, source TranscriptSource, companyID, tra
 	}
 	for i := range recaps {
 		found := reason
+		if reason == recapSourceCorrected && recaps[i].Origin == recapOriginAuto {
+			// The minutes of a meeting outlive a corrected word.
+			if kept, e := repinMinutes(tx, source, &recaps[i]); e != nil {
+				return e
+			} else if kept {
+				continue
+			}
+		}
 		if reason == recapConsentWithdrawn {
 			var e error
 			if _, _, found, e = recapSegments(tx, source, recaps[i]); e != nil {
@@ -463,6 +477,9 @@ func lockRecapCall(tx *gorm.DB, companyID, conversationID, callID string) error 
 // while it is waiting, running, ready or failed (a failed job stays visible,
 // with its reason, until the user discards it or the selection goes stale).
 func recapDeadJob(tx *gorm.DB, recap ConnectMeetingRecap) (string, error) {
+	if recap.Origin == recapOriginAuto {
+		return "", nil // the server wrote it itself: there never was a job
+	}
 	if recap.JobID == nil {
 		return recapDraftExpired, nil
 	}

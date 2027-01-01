@@ -337,7 +337,7 @@ func (s *Server) deleteStorageItem(w http.ResponseWriter, r *http.Request) error
 		case storageTranscript:
 			after, e = s.deleteStoredTranscript(tx, a, id)
 		case storageRecap:
-			e = deleteStoredRecap(tx, a, id)
+			after, e = s.deleteStoredRecap(tx, a, id)
 		default:
 			e = missing()
 		}
@@ -478,15 +478,24 @@ func (s *Server) deleteStoredTranscript(tx *gorm.DB, a *conversationScope, id st
 	return func(context.Context) { s.captions.finish(session.ID, false) }, nil
 }
 
-func deleteStoredRecap(tx *gorm.DB, a *conversationScope, id string) error {
+// deleteStoredRecap deletes a recap. Minutes that the server wrote go together
+// with the record they were made from.
+func (s *Server) deleteStoredRecap(tx *gorm.DB, a *conversationScope, id string) (func(context.Context), error) {
 	var recap ConnectMeetingRecap
 	if e := tx.First(&recap, "company_id=? AND id=? AND created_by=? AND state=?", a.CompanyID, id, a.UserID, recapStateApproved).Error; e != nil {
-		return missing()
+		return nil, missing()
+	}
+	if recap.Origin == recapOriginAuto {
+		room, e := storageRoom(tx, a, recap.ConversationID)
+		if e != nil {
+			return nil, e
+		}
+		return s.deleteMinutes(tx, room, &recap, a.UserID)
 	}
 	if e := refuseHeldDelete(tx, recap.CompanyID, recap.ConversationID, recap.TranscriptID, "recap", "transcripts", "recordings"); e != nil {
-		return e
+		return nil, e
 	}
-	return markRecapStale(tx, &recap, recapStateDiscarded, "", a.UserID)
+	return nil, markRecapStale(tx, &recap, recapStateDiscarded, "", a.UserID)
 }
 
 func (s *Server) personalStorageRoutes() {

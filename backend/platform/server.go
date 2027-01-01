@@ -680,6 +680,7 @@ func (s *Server) routes() {
 	s.workIntegrationRoutes()
 	s.automationRoutes()
 	s.meetingRecapRoutes()
+	s.route("POST /api/companies/{cid}/calls/{call}/minutes/retry", s.retryMinutes)
 	s.peopleRoutes()
 	s.developmentRoutes()
 	s.knowledgeRoutes()

@@ -190,6 +190,7 @@ export interface Notification {
   expenseId?: string;
   /** The chat, and the date of the meeting, that the update is about. */
   conversationId?: string;
+  meetingId?: string;
   occurrenceId?: string;
   title: string;
   body: string;

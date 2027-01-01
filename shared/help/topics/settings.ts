@@ -15,7 +15,7 @@ export const settingsHelp: readonly HelpArticle[] = [
         "Under **Action required** you see the work that waits for you.",
         "Press **Open business decision** or **Open source** to open the work and answer it there.",
         "Below are the updates. Press **Unread** to see only the new ones, or **All updates** for every update.",
-        "Press an update to open its task, expense or recording. Press **Mark all read** when you have seen them all.",
+        "Press an update to open its task, expense, recording or minutes of a meeting. Press **Mark all read** when you have seen them all.",
       ],
     },
     app: {

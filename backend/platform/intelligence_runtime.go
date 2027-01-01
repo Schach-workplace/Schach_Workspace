@@ -306,6 +306,12 @@ func (s *Server) RunIntelligenceWorker(ctx context.Context) {
 		}
 	}()
 	defer func() { stopMaintenance(); <-maintenanceDone }()
+	minutesDone := make(chan struct{})
+	go func() {
+		defer close(minutesDone)
+		s.runMinutesSummaries(maintenanceCtx)
+	}()
+	defer func() { stopMaintenance(); <-minutesDone }()
 	if s.opts.Intelligence == nil || s.opts.Intelligence.DisabledReason != "" {
 		<-ctx.Done()
 		return

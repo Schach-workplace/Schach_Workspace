@@ -2,7 +2,7 @@ import { FieldGroup } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { useEffect, useState, type FormEvent } from 'react';
+import { lazy, Suspense, type FormEvent, useEffect, useState } from 'react';
 import { fiscalMonthLabel } from '../../../shared/companySettings';
 import AttentionPreferences from '../components/AttentionPreferences';
 import AccountEmailSettings from '../components/AccountEmailSettings';
@@ -19,6 +19,7 @@ import { CompanyLogoControls, CompanyMark } from '../components/CompanyLogo';
 import { BrowserNotifications } from '../communication/NotificationCenter';
 import { NoticeRecordings } from '../communication/CallRecordings';
 import { RECORDING_EXPIRING_KIND } from '../../../shared/communication/callRecording';
+import { MINUTES_READY_KIND } from '../../../shared/communication/meetingMinutes';
 import {
   Bell,
   Building2,
@@ -58,7 +59,17 @@ import {
 } from '../../../shared/notificationHistory';
 import '../styles/shell.css';
 
+// A large part of the website, loaded when somebody opens the update
+const MeetingMinutesPage = lazy(async () => {
+  const { MeetingReminderDialog, viewerTimeZone } = await import('../communication/MeetingScheduler');
+  return {
+    default: (props: Omit<Parameters<typeof MeetingReminderDialog>[0], 'zone'>) => (
+      <MeetingReminderDialog {...props} zone={viewerTimeZone('UTC')} />
+    ),
+  };
+});
 const recordingOf = (n: Notification) => n.kind === RECORDING_EXPIRING_KIND && !!n.conversationId;
+const minutesOf = (n: Notification) => n.kind === MINUTES_READY_KIND && !!n.meetingId && !!n.occurrenceId;
 
 export function InboxPage({
   onTask,
@@ -72,6 +83,7 @@ export function InboxPage({
   const [filter, setFilter] = useState<NotificationFilter>('all');
   const [error, setError] = useState('');
   const [recordings, setRecordings] = useState<Notification | null>(null);
+  const [minutes, setMinutes] = useState<Notification | null>(null);
   const [bulkRead, setBulkRead] = useState<'idle' | 'pending' | 'complete'>('idle');
   const [position, setPosition] = useState<{ snapshot: string; trail: string[] }>();
   const [revision, setRevision] = useState(0);
@@ -201,6 +213,8 @@ export function InboxPage({
               ? `Open task: ${n.title}`
               : recordingOf(n)
                 ? `Open recordings: ${n.body}`
+                : minutesOf(n)
+                ? `Open minutes: ${n.body}`
                 : `Mark ${n.title} as read`;
           return (
             <article className={`notification ${n.read ? 'read' : 'unread'}`} key={n.id}>
@@ -219,7 +233,7 @@ export function InboxPage({
                   <time>{relativeTime(n.createdAt)}</time>
                 </div>
               </div>
-              {(n.expenseId || n.taskId || recordingOf(n) || !n.read) && (
+              {(n.expenseId || n.taskId || recordingOf(n) || minutesOf(n) || !n.read) && (
                 <Button
                   type="button"
                   className="notification-open"
@@ -229,6 +243,7 @@ export function InboxPage({
                     if (!n.read) void read([n.id]);
                     if (n.expenseId) onExpense(n.expenseId);
                     else if (recordingOf(n)) setRecordings(n);
+                    else if (minutesOf(n)) setMinutes(n);
                     else if (n.taskId) {
                       if (data.tasks.some((t) => t.id === n.taskId)) onTask(n.taskId);
                       else
@@ -239,7 +254,7 @@ export function InboxPage({
                   }}
                 />
               )}
-              {!n.read && (n.expenseId || n.taskId || recordingOf(n)) && (
+              {!n.read && (n.expenseId || n.taskId || recordingOf(n) || minutesOf(n)) && (
                 <Button
                   type="button"
                   className="icon-button notification-mark-read"
@@ -272,6 +287,20 @@ export function InboxPage({
           {!!nextCursor && <Button variant="secondary" disabled={store.saving} onClick={() =>
             setPosition({ snapshot, trail: [...trail, nextCursor] })}>Older updates</Button>}
         </div>
+      )}
+      {/* The page of the meeting has the button "See minutes" */}
+      {minutes?.meetingId && minutes.occurrenceId && (
+        <Suspense fallback={<p role="status">Opening the meeting…</p>}>
+        <MeetingMinutesPage
+          key={minutes.id}
+          company={data.company.id}
+          userId={data.me.id}
+          meetingId={minutes.meetingId}
+          occurrenceId={minutes.occurrenceId}
+          names={(id) => data.people.find((person) => person.id === id)?.name ?? 'Member'}
+          onClose={() => setMinutes(null)}
+        />
+        </Suspense>
       )}
       {recordings?.conversationId && (
         <NoticeRecordings

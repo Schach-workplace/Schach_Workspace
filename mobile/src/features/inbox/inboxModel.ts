@@ -3,6 +3,7 @@
 import type { AttentionView } from "../../../../shared/attention/types";
 import { conversationDisplayName } from "../../../../shared/communication/identity";
 import { RECORDING_EXPIRING_KIND } from "../../../../shared/communication/callRecording";
+import { MINUTES_READY_KIND } from "../../../../shared/communication/meetingMinutes";
 import type { NotificationItem, NotificationReason } from "../../../../shared/communication/notifications";
 import { formatExactMoney } from "../../../../shared/finance/money";
 import { workspaceRoleLabels } from "../../../../shared/workspaceNavigation";
@@ -27,8 +28,9 @@ export type WorkUpdate = {
   kind?: string;
   taskId?: string;
   expenseId?: string;
-  /** The chat, and the date of the meeting, of a recording that will be deleted. */
+  /** The chat, and the date of the meeting, of a recording that will be deleted or of minutes. */
   conversationId?: string;
+  meetingId?: string;
   occurrenceId?: string;
   read?: boolean;
   createdAt?: string;
@@ -55,6 +57,7 @@ export type InboxRoute =
   | AttentionRoute
   | { pathname: (typeof LIST_OF_KIND)[string]["pathname"]; params: { company: string; view?: "from" } }
   | { pathname: "/meetings"; params: { company: string; view: "recordings"; chat: string; occurrence?: string } }
+  | { pathname: "/meeting/recap"; params: { company: string; id: string; occurrence: string } }
   | {
       pathname: "/meeting/[id]";
       params: { company: string; id: string; occurrence: string; panel?: "lobby" };
@@ -280,6 +283,7 @@ const WORK_KINDS = {
   blocker: { icon: "blocked", tone: "red" },
   milestone: { icon: "priority", tone: "grey" }, // the flag
   recording_expiring: { icon: "record", tone: "red" },
+  minutes_ready: { icon: "minutes", tone: "green" },
   content_report: { icon: "notAllowed", tone: "red" },
   content_report_answer: { icon: "done", tone: "green" },
   account_deleted: { icon: "removedPerson", tone: "grey" },
@@ -345,6 +349,8 @@ function updateRoute(one: WorkUpdate, company: string): InboxRoute | undefined {
       pathname: "/meetings",
       params: { company, view: "recordings", chat: one.conversationId, ...(one.occurrenceId ? { occurrence: one.occurrenceId } : {}) },
     };
+  if (kindOf(one) === MINUTES_READY_KIND && one.meetingId && one.occurrenceId)
+    return { pathname: "/meeting/recap", params: { company, id: one.meetingId, occurrence: one.occurrenceId } };
   const page = own(LIST_OF_KIND, kindOf(one));
   // What this person asked for stands under "From us", not under "For us"
   const mine = page?.pathname === "/team-requests" && one.title.startsWith("Your ");

@@ -12,6 +12,12 @@ vi.mock('../communication/CallRecordings', () => ({
     <div role="dialog">{`${props.company} ${props.conversationId} ${props.occurrenceId}`}</div>
   ),
 }));
+vi.mock('../communication/MeetingScheduler', () => ({
+  viewerTimeZone: () => 'UTC',
+  MeetingReminderDialog: (p: { company: string; meetingId: string; occurrenceId: string }) => (
+    <div role="dialog">{[p.company, p.meetingId, p.occurrenceId].join(' ')}</div>
+  ),
+}));
 vi.mock('../store', () => ({
   useWorkspace: () => ({
     mode: 'api',
@@ -78,4 +84,20 @@ it('opens the recordings that a notice is about', async () => {
   render(<InboxPage onTask={vi.fn()} onExpense={vi.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: /^Open recordings: Lift plan/ }));
   expect((await screen.findByRole('dialog')).textContent).toBe('company room occ');
+});
+
+it('opens the meeting whose minutes are ready', async () => {
+  env.request.mockResolvedValue({
+    items: [{
+      id: 'n1', title: 'Minutes are ready', body: 'Lift plan', kind: 'minutes_ready',
+      conversationId: 'room', meetingId: 'm1', occurrenceId: 'occ', read: false, createdAt: '2027-01-02T00:00:00Z',
+    }],
+    snapshot: 's',
+    nextCursor: '',
+  });
+  env.mutate.mockResolvedValue({ ok: true });
+  render(<InboxPage onTask={vi.fn()} onExpense={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open minutes: Lift plan' }));
+  expect((await screen.findByRole('dialog')).textContent).toBe('company m1 occ');
+  expect(env.mutate).toHaveBeenCalledWith('/notifications/read', { ids: ['n1'] });
 });

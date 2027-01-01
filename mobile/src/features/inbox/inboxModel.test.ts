@@ -212,6 +212,16 @@ describe("updates about work", () => {
     expect(call?.params).not.toHaveProperty("occurrence");
   });
 
+  it("opens the minutes that are ready, and only tells it when the server names no meeting", () => {
+    const notice = { kind: "minutes_ready", taskId: "", conversationId: "room", occurrenceId: "occ" };
+    const [ready, old] = rows({
+      updates: [work("Minutes are ready", { ...notice, meetingId: "m1" }), work("Minutes are ready", notice)],
+    }).updates;
+    expect([ready.icon, ready.tone]).toEqual(["minutes", "green"]);
+    expect(ready.route).toEqual({ pathname: "/meeting/recap", params: { company: expect.any(String), id: "m1", occurrence: "occ" } });
+    expect(old.route).toBeUndefined();
+  });
+
   it("gives a result its own shape", () => {
     expect(look(work("Task approved", { kind: "review" }))).toEqual(["done", "green", "/task/[id]"]);
     expect(look(work("Expense rejected", { kind: "finance", taskId: "", expenseId: "e" }))).toEqual(["refused", "red", "/expense/[id]"]);
