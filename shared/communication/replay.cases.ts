@@ -151,6 +151,36 @@ export function registerReplayCases(
       ["m5", 2, true, ""],
     ]);
   });
+  it("takes a changed reaction of a loaded message, without telling about a new source", async () => {
+    let replay = false;
+    const told: string[][] = [];
+    const withHeart = { ...row(1), reactions: [{ emoji: "❤️", count: 1, reacted: true }] };
+    const h = new ConversationHistory(
+      async (path): Promise<any> =>
+        path === "/messages"
+          ? { messages: [row(1), row(2)], cursor: "o", eventsCursor: "e0", hasMore: false }
+          : replay
+            ? {
+                events: [
+                  { kind: "reaction_changed", messageId: "m1" },
+                  { kind: "reaction_changed", messageId: "m0" },
+                ],
+                messages: [row(0), withHeart], // m0 is older than what is loaded
+                cursor: "e2",
+                hasMore: false,
+              }
+            : { events: [], messages: [], cursor: "e0", hasMore: false },
+      (ids) => told.push(ids),
+      { resolveSources: true },
+    );
+    await h.bootstrap();
+    replay = true;
+    told.length = 0;
+    await h.sync();
+    expect(h.messages).toEqual([withHeart, row(2)]);
+    expect(h.eventsCursor).toBe("e2");
+    expect(told.flat()).toEqual([]);
+  });
   it("tombstones a changed source the server no longer shows and reconciles", async () => {
     let replay = false;
     const h = new ConversationHistory(
