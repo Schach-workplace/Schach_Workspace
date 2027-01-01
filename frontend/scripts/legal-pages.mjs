@@ -94,7 +94,7 @@ ${list(
   "attacks on the app, or trying to see what you have no access to",
 )}
 <h2>Report and block</h2>
-<p>You can report a message, a person or an AI answer in the app, and block a person. Administrators of your company check each report. They can remove the message and take the access away from the person. The reported person is not told who reported.</p>
+<p>You can report a message, a person or an AI answer in the app, and block a person. The founder, the CEO and the administrators of your company check each report. They can remove the message and take the access away from the person. The reported person is not told who reported.</p>
 <p>If you cannot use the app, or the report is about an administrator, write to ${mail}.</p>
 <h2>What you write and send</h2>
 <p>It stays yours or your company's. We use it only to run Workspace.</p>
