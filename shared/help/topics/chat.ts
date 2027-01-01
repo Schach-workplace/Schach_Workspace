@@ -318,8 +318,8 @@ export const chatHelp: readonly HelpArticle[] = [
       open: "/(tabs)/chats",
       steps: [
         "Open the chat and hold your finger on the message.",
-        "Press one of the signs. Press the plus **More emoji** to choose any other emoji.",
-        "Press the same sign again to take it away.",
+        "Press one of the signs that float over the message. Press the plus **More emoji** to choose any other emoji.",
+        "To take your sign away, hold the message again and press the same sign.",
       ],
     },
     tips: ["Your own sign has a dark or orange edge.", "In the app you can also press the signs under a message to open its options."],

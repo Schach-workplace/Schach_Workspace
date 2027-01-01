@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { isReactionEmoji } from "../../../../../shared/communication/reactions";
 import { MessageProvider } from "../../../ui/Message";
 import { EmojiDrawer } from "./EmojiDrawer";
-import { MessageReactions } from "./MessageReactions";
+import { MessageReactions, ReactionDrawer } from "./MessageReactions";
 import { emojiMemory } from "./useRecentEmoji";
 
 const env = vi.hoisted(() => ({ request: vi.fn(), clock: 1_000_000 }));
@@ -115,30 +115,36 @@ const answer = (count: number, reacted: boolean) => ({
   pinned: false,
   reactions: count ? [{ emoji: "👍", count, reacted }] : [],
 });
-const reactions = <MessageReactions root="/companies/c/conversations/r" message={{ id: "m", revision: 1 }} />;
+const onDone = vi.fn();
+const onMore = vi.fn();
+const chat = { root: "/companies/c/conversations/r", message: { id: "m", revision: 1 }, onDone };
+const reactions = <MessageReactions {...chat} onMore={onMore} />;
 
 it("offers only reactions the server takes", async () => {
   env.request.mockResolvedValue(answer(0, false));
-  await show(<MessageReactions root="/r" message={{ id: "m", revision: 1 }} anyEmoji={false} />);
+  await show(<MessageReactions {...chat} onMore={onMore} anyEmoji={false} />);
   const offered = [...host.querySelectorAll('[aria-label^="React with"]')].map((key) => key.textContent);
   expect(offered).toEqual(["👍", "👎", "❤️", "🎉", "✅", "👀", "❓"]);
   expect(find("More emoji")).toBeNull();
 
   await show(reactions);
+  expect([...host.querySelectorAll('[aria-label^="React with"]')].map((key) => key.textContent)).toEqual(["👍", "❤️", "😂", "😮", "😢", "🙏"]);
   await press("More emoji");
+  expect(onMore).toHaveBeenCalledOnce();
+  const onClose = vi.fn();
+  await show(<ReactionDrawer {...chat} onClose={onClose} />);
   const keys = [...host.querySelectorAll('[data-testid="emoji-drawer-react"] [role="button"]')]
     .map((key) => key.textContent ?? "")
     .filter((words) => words && !/[a-z]/i.test(words));
   expect(keys.length).toBeGreaterThan(20);
   expect(keys.every(isReactionEmoji)).toBe(true);
   await press("Close");
-  expect(find("More emoji")).not.toBeNull();
+  expect(onClose).toHaveBeenCalledOnce();
 });
 
-it("changes the number at once and goes back after a failure", async () => {
+it("is away at once, and comes back after a failure and says why", async () => {
   env.request.mockResolvedValue(answer(1, false));
   await show(reactions);
-  expect(find("Reactions: 👍 1")).not.toBeNull();
 
   let refuse: (error: Error) => void = () => {};
   env.request.mockImplementation((_path: string, method?: string) =>
@@ -153,9 +159,11 @@ it("changes the number at once and goes back after a failure", async () => {
     emoji: "👍",
     active: true,
   });
-  expect(find("Reactions: 👍 2, also from you")).not.toBeNull();
+  expect(find("React with heart")).toBeNull();
+  expect(find("React with thumbs up")).toBeNull();
   await act(async () => refuse(new Error("You cannot react here. Ask the owner.")));
-  expect(find("Reactions: 👍 1")).not.toBeNull();
+  expect(find("React with thumbs up")).not.toBeNull();
+  expect(onDone).not.toHaveBeenCalled();
   expect(host.textContent).toContain("You cannot react here");
 });
 
@@ -167,5 +175,12 @@ it("takes the own reaction away with the second tap", async () => {
   );
   await press("Take away your thumbs up");
   expect(env.request).toHaveBeenCalledWith(expect.stringContaining("/reactions"), "POST", { emoji: "👍", active: false });
-  expect(find("React with thumbs up")).not.toBeNull();
+  expect(onDone).toHaveBeenCalledOnce();
+});
+
+it("knows my own reaction before the server answered", async () => {
+  env.request.mockReturnValue(new Promise(() => {}));
+  await show(<MessageReactions {...chat} message={{ ...chat.message, reactions: [{ emoji: "🙏", count: 1, reacted: true }] }} onMore={onMore} />);
+  await press("Take away your folded hands");
+  expect(env.request).toHaveBeenLastCalledWith(expect.stringContaining("/reactions"), "POST", { emoji: "🙏", active: false });
 });

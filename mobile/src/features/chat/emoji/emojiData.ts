@@ -120,6 +120,7 @@ const SMILEYS = `
 😑 no expression | bored
 😬 awkward face | nervous teeth
 🙄 rolling eyes | bored
+😮 amazed | wow surprised open mouth
 😯 surprised face | wow
 😴 sleeping face | night tired
 🤤 hungry face | food

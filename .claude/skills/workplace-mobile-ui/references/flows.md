@@ -44,7 +44,8 @@ Works like WhatsApp because everyone already knows it.
 - Bar: back, picture, name, below it "Online", "typing…", "Last seen today at 4:02 pm" or "6 people"; video, phone, more.
 - Your messages right, charcoal; others left, white. Time and ticks inside: one tick sent, two ticks delivered, then the word Seen. Not sent: red icon, tap to try again.
 - Message box: emoji, text, clip, camera; the round orange button is a microphone, and becomes Send when there is text.
-- Long press or tap a message: reply, forward, copy, make a task, delete, and a row of reactions with a plus.
+- Long press or tap a message: reply, forward, copy, make a task, delete. The quick reactions float over the chosen message in a white bubble, as in WhatsApp: 👍 ❤️ 😂 😮 😢 🙏 and a plus for any other emoji (owner's decision, 1 January 2027; the picture `ChatSelect` still shows a row above the message box). One tap reacts and lets go of the message. Without room over the message the bubble stands under it; while the person scrolls it is away.
+- A group does not offer to start a huddle (owner's decision, 1 January 2027). The card at the top comes only with a voice room that an owner made, or while people talk.
 - Attach: photos, camera, file, voice note, schedule, task, meeting, bold text. Photos show a preview with a caption before sending. Sending shows progress and Cancel.
 - Voice note: time runs, wave moves, delete, pause, send.
 - Calls appear in the chat as a line: "Voice call, 4:12", "Missed video call"; tap to call back.

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { View } from "react-native";
 import { attachmentUnavailable, chatMediaBody } from "../../../../shared/communication/media";
 import { messageReceipt, type ReceiptsView } from "../../../../shared/communication/receipts";
@@ -16,6 +16,7 @@ import { FileBubble } from "./parts/FileBubble";
 import { linkActions, MessageText, type LinkTarget } from "./parts/MessageText";
 import { TaskButton } from "./parts/TaskButton";
 import { documentName } from "./select/messageWords";
+import type { ViewRef } from "./parts/OverMessage";
 import { ReactionSign } from "./parts/ReactionSign";
 import { ThreadLine } from "./threads/ThreadLine";
 import { VoiceNote } from "./VoiceNote";
@@ -35,6 +36,7 @@ export type MessageTools = {
   playing: string; // the voice note that plays
   onPlay: (id: string) => void;
   onOptions: (message: Message) => void; // chooses the message, or lets go of it
+  chosenRow?: Ref<ViewRef>; // the one chosen message, for the signs that float over it
   chosen?: readonly string[]; // while messages are chosen, a tap on a photo or a file chooses too
   onGoTo: (messageId: string) => void;
   onLink: (target: LinkTarget) => void;
@@ -76,7 +78,7 @@ export function MessageRow(props: MessageRowProps) {
   const { message, tools } = props;
   const chosen = !!tools.chosen?.includes(message.id);
   return (
-    <View testID={chosen ? "chat-chosen" : undefined}>
+    <View ref={chosen ? tools.chosenRow : undefined} collapsable={false} testID={chosen ? "chat-chosen" : undefined}>
       <Bubbles {...props} />
       {tools.onThread ? (
         <ThreadLine
