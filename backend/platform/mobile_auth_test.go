@@ -89,7 +89,7 @@ func TestMobileAuthThirtyDaysOnlyForThePhone(t *testing.T) {
 				t.Fatalf("session lives %s, want %s", lifetime, tc.want)
 			}
 			// The answer keeps its shape for every client.
-			want, session := []string{"companies", "user"}, body
+			want, session := []string{"companies", "termsAccepted", "termsVersion", "user"}, body
 			if tc.path == native {
 				if keys := slices.Sorted(maps.Keys(body)); !slices.Equal(keys, []string{"session", "token"}) {
 					t.Fatalf("native answer %v", keys)

@@ -121,7 +121,7 @@ func initialPasswordRoute(r *http.Request) bool {
 func (s *Server) sessionFor(db *gorm.DB, u User) (Session, error) {
 	companies := []Company{}
 	err := db.Joins("JOIN memberships ON memberships.company_id = companies.id").Where("memberships.user_id = ? AND memberships.active = ?", u.ID, true).Order("companies.created_at ASC, companies.name ASC").Find(&companies).Error
-	return Session{User: u, Companies: companies, PasswordChangeRequired: u.PasswordChangeRequired}, err
+	return Session{User: u, Companies: companies, PasswordChangeRequired: u.PasswordChangeRequired, TermsVersion: termsVersion, TermsAccepted: u.TermsVersion == termsVersion}, err
 }
 
 // sessionLifetime gives the phone lifetime only to the native sign-in route,

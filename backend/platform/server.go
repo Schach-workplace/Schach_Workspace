@@ -442,6 +442,10 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ChatHistoryEntry{}); err != nil {
 		return err
 	}
+	// Reports about messages, people and AI answers (migration 131).
+	if err := db.AutoMigrate(&ContentReport{}); err != nil {
+		return err
+	}
 	// People of a call: invited, rung, asked to unmute (migration 120).
 	if err := db.AutoMigrate(&CommunicationCallPerson{}); err != nil {
 		return err
@@ -689,6 +693,8 @@ func (s *Server) routes() {
 	s.route("POST /api/auth/email/request", s.requestEmailChange)
 	s.route("POST /api/auth/email/confirm", s.confirmEmailChange)
 	s.passwordResetRoutes()
+	s.accountRulesRoutes()
+	s.contentReportRoutes()
 	s.invitationRoutes()
 	s.workRequestRoutes()
 	s.route("GET /api/companies", s.companies)

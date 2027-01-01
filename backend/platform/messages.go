@@ -383,6 +383,26 @@ func narrowMentions(m *Message, ids *[]string, all *bool) error {
 	return nil
 }
 
+// saveMessageRevision writes a changed or removed message with its history row.
+func saveMessageRevision(tx *gorm.DB, m *Message, mentionsBefore []string) error {
+	m.Revision++
+	m.UpdatedAt = nowString()
+	if e := tx.Save(m).Error; e != nil {
+		return e
+	}
+	if e := tx.Create(&MessageRevision{CompanyID: m.CompanyID, ConversationID: m.ConversationID, MessageID: m.ID, Revision: m.Revision, Body: m.Body, Format: m.Format, Removed: m.Removed, CreatedAt: m.UpdatedAt}).Error; e != nil {
+		return e
+	}
+	// T022: a removal, or an edit that changes mentions, recomputes the
+	// thread from its live messages (count, newest reply, participation).
+	if m.Removed || !sameStringSet(mentionsBefore, m.MentionIDs) {
+		if e := refreshThreadOf(tx, m.CompanyID, m.ConversationID, m.ID, m.ReplyToID); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
 func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		ExpectedRevision int64   `json:"expectedRevision"`
@@ -463,20 +483,8 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 			m.Body = *input.Body
 			m.Format = format
 		}
-		m.Revision++
-		m.UpdatedAt = nowString()
-		if e := tx.Save(&m).Error; e != nil {
+		if e := saveMessageRevision(tx, &m, mentionsBefore); e != nil {
 			return e
-		}
-		if e := tx.Create(&MessageRevision{CompanyID: a.CompanyID, ConversationID: m.ConversationID, MessageID: m.ID, Revision: m.Revision, Body: m.Body, Format: m.Format, Removed: m.Removed, CreatedAt: m.UpdatedAt}).Error; e != nil {
-			return e
-		}
-		// T022: a removal, or an edit that changes mentions, recomputes the
-		// thread from its live messages (count, newest reply, participation).
-		if m.Removed || !sameStringSet(mentionsBefore, m.MentionIDs) {
-			if e := refreshThreadOf(tx, a.CompanyID, m.ConversationID, m.ID, m.ReplyToID); e != nil {
-				return e
-			}
 		}
 		result = projectMessage(tx, a, m)
 		return appendCommunicationEvent(tx, a, kind, m.ID, m.Sequence)
