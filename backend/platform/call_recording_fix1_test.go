@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -233,6 +234,57 @@ func TestRecordingKeepsTheGateUntilTheRecorderEnded(t *testing.T) {
 		}
 		if st, _ := f.peerToken(); st != 200 {
 			t.Fatalf("gate stuck after the stray ended: %d", st)
+		}
+	})
+	t.Run("our own listening for captions and minutes", func(t *testing.T) {
+		f := newRecordingFixture(t)
+		var call CommunicationCall
+		f.s.db.First(&call, "id=?", f.call)
+		f.s.opts.CaptionAudio = newLiveKitCaptionAudio(f.s.opts, "ws://app:8080", 48000, 2)
+		ours := "ws://app:8080" + captionAudioPath + strings.Repeat("ab", captionStreamSecret)
+		strays := func(id string, track map[string]any, event string) int64 {
+			t.Helper()
+			f.egress.set(id, RecordingEgressStatus{State: egressActive})
+			info := map[string]any{"egressId": id, "roomName": call.Room, "status": "EGRESS_ACTIVE"}
+			if track != nil {
+				info["track"] = track
+			}
+			body, _ := json.Marshal(map[string]any{"event": event, "id": "EV_" + id + event, "createdAt": "1", "egressInfo": info})
+			deliverLiveKit(t, f.s, body)
+			var n int64
+			f.s.db.Model(&ConnectCallStrayEgress{}).Where("egress_id=?", id).Count(&n)
+			return n
+		}
+		for _, key := range []string{"websocketUrl", "websocket_url"} {
+			for _, event := range []string{"egress_started", "egress_updated"} {
+				if n := strays("EG_ours"+key, map[string]any{"trackId": "TR_a", key: ours}, event); n != 0 {
+					t.Fatalf("our own listening is treated as a stray (%s, %s)", key, event)
+				}
+			}
+		}
+		if st, _ := f.peerToken(); st != 200 {
+			t.Fatalf("nobody may join while the meeting is written down: %d", st)
+		}
+		f.jobs()
+		if _, stopped := f.egress.counts(); stopped != 0 {
+			t.Fatalf("our own listening was stopped %d times", stopped)
+		}
+		// Everything else is still a stray.
+		for id, track := range map[string]map[string]any{
+			"EG_file":      {"trackId": "TR_a", "file": map[string]any{"filepath": "x"}},
+			"EG_elsewhere": {"trackId": "TR_a", "websocketUrl": "ws://other:8080" + captionAudioPath + strings.Repeat("ab", captionStreamSecret)},
+			"EG_lookalike": {"trackId": "TR_a", "websocketUrl": "ws://app:8080.other.example" + captionAudioPath + strings.Repeat("ab", captionStreamSecret)},
+			"EG_path":      {"trackId": "TR_a", "websocketUrl": ours + "/../../elsewhere"},
+			"EG_short":     {"trackId": "TR_a", "websocketUrl": "ws://app:8080" + captionAudioPath + "abab"},
+			"EG_room":      nil,
+		} {
+			if n := strays(id, track, "egress_started"); n != 1 {
+				t.Errorf("%s is not stopped", id)
+			}
+		}
+		f.s.opts.CaptionAudio = nil
+		if n := strays("EG_off", map[string]any{"trackId": "TR_a", "websocketUrl": ours}, "egress_started"); n != 1 {
+			t.Error("without captions in this process the line is a stray")
 		}
 	})
 	t.Run("a finished recording's egress runs again", func(t *testing.T) {

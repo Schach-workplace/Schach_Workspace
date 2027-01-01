@@ -121,6 +121,13 @@ type liveKitEgressInfo struct {
 	Status           any                 `json:"status"`
 	FileResults      []liveKitEgressFile `json:"fileResults"`
 	FileResultsSnake []liveKitEgressFile `json:"file_results"`
+	Track            *liveKitTrackEgress `json:"track"`
+}
+
+// liveKitTrackEgress is the request of an egress of one single track.
+type liveKitTrackEgress struct {
+	WebsocketURL      string `json:"websocketUrl"`
+	WebsocketURLSnake string `json:"websocket_url"`
 }
 
 // liveKitEgressFile is a FileInfo; its times are unix nanoseconds.
