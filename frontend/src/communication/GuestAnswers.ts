@@ -62,7 +62,7 @@ export const GUEST_ANSWERS: Record<GuestAnswerKey, GuestAnswerPage> = {
   cancelled: { icon: PhoneOff, title: 'The meeting was cancelled', text: 'Ask the person who sent you the link if there is a new date.' },
   left: { icon: LogOut, title: 'You left the meeting', text: 'You can close this page.', action: 'Join again' },
   accessEnded: { icon: Link2Off, title: 'Your access to this meeting has ended', text: 'Ask the host if you want to come back.' },
-  tooManyTries: { icon: Hourglass, title: 'Too many tries', text: 'Wait 15 minutes, then try again.', action: 'Try again' },
+  tooManyTries: { icon: Hourglass, title: 'Too many tries', text: 'Too many people are trying from this network. This page will check again when it can.', action: 'Try again' },
   serviceDown: { icon: PhoneOff, title: 'The call service is not answering', text: 'Wait a moment, then try again.', action: 'Try again' },
   noCalls: { icon: PhoneOff, title: 'Calls are not available', text: 'Contact the person who sent you the link.' },
   offline: { icon: WifiOff, title: 'No connection', text: 'Check your internet. This page tries again by itself.', action: 'Try again' },
@@ -78,6 +78,7 @@ const CODES: Record<string, GuestAnswerKey> = {
   lobby_full: 'full',
   meeting_full: 'full',
   too_many_attempts: 'tooManyTries',
+  guest_entry_busy: 'tooManyTries',
   guest_blocked: 'blocked',
   guest_unauthenticated: 'openLink',
   guest_session_ended: 'accessEnded',
@@ -109,6 +110,7 @@ export function guestAnswerFor(e: unknown): GuestAnswerKey {
     }
   }
   if (Object.hasOwn(CODES, e.code)) return CODES[e.code];
+  if (e.status === 429) return 'tooManyTries';
   if (e.status === 401) return 'accessEnded';
   return e.status >= 502 && e.status <= 504 ? 'serviceDown' : 'unknown';
 }

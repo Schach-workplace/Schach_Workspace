@@ -9,10 +9,13 @@ import {
   lobbyPaths,
   lobbyQueue,
   parseMeetingLobby,
+  parseLobbyEntry,
   type LobbyEntry,
   type LobbyMode,
 } from "../../../../shared/communication/meetingLobby";
+import { withinMeetingDecisionDeadline } from "../../../../shared/communication/meetingDecisions";
 import { client, NativeApiError } from "../../client";
+import { useMeetingDecisions } from "../../useMeetingDecisions";
 import { useMeetingPoll } from "../../useMeetingPoll";
 import { isRefused, notAvailableText } from "../shell/accessRule";
 import { useUnsavedForm } from "../shell/unsavedForm";
@@ -42,6 +45,8 @@ export function useLobby({
   reconnecting = false,
 }: LobbyOptions) {
   const [busy, setBusy] = useState("");
+  const decisions = useMeetingDecisions(company, meetingId, occurrenceId);
+  const { pending, errors: rowErrors } = decisions;
   const [notice, setNotice] = useState("");
   // null: the person typed no number of seats
   const [typedSeats, setTypedSeats] = useState<string | null>(null);
@@ -50,7 +55,7 @@ export function useLobby({
     if (!next || next.lobby.occurrenceId !== occurrenceId) throw Error("The lobby could not be read.");
     return next;
   }, [company, meetingId, occurrenceId]);
-  const { data: lobby, refresh, error: readError, denied } = useMeetingPoll(read, pollMs, describeReadError);
+  const { data: lobby, refresh, apply, error: readError, denied } = useMeetingPoll(read, pollMs, describeReadError);
   const sent = useUnsavedForm(typedSeats !== null && typedSeats !== String(lobby?.lobby.capacity));
   if (denied && typedSeats !== null) setTypedSeats(null);
 
@@ -67,9 +72,21 @@ export function useLobby({
     }
   }
   const decide = (e: LobbyEntry, action: "admit" | "reject" | "remove") =>
-    act(action + e.id, () =>
-      client.request(lobbyPaths.decide(company, meetingId, e.id, action), "POST", { expectedVersion: e.version }),
-    );
+    decisions.run(e.id, async () => {
+      try {
+        const response = await withinMeetingDecisionDeadline((signal) => client.request<{ entry?: unknown }>(
+          lobbyPaths.decide(company, meetingId, e.id, action), "POST", { expectedVersion: e.version }, signal,
+        ));
+        const row = parseLobbyEntry(response?.entry);
+        if (row) apply((before) => ({ ...before, entries: before.entries.map((item) => item.id === row.id && item.version < row.version ? row : item) }));
+      } catch (error) {
+        const words = errorText(error, "The decision could not be confirmed. Try again.");
+        setNotice(words);
+        throw new Error(words);
+      } finally {
+        await refresh();
+      }
+    });
   const changeSettings = (change: { lobbyMode: LobbyMode } | { capacity: number }) =>
     client.request(lobbyPaths.settings(company, meetingId), "POST", { occurrenceId, ...change });
   const maxSeats = lobby?.lobby.maxCapacity ?? MEETING_CAPACITY_MAX;
@@ -84,8 +101,11 @@ export function useLobby({
     refresh,
     /** Why the last decision was not saved. */
     notice,
+    decisionNotice: Object.values(rowErrors)[0] || "",
     /** The key of the running decision, "" when nothing runs. */
     busy,
+    pending,
+    rowErrors,
     letIn: (e: LobbyEntry) => decide(e, "admit"),
     refuse: (e: LobbyEntry) => decide(e, "reject"),
     remove: (e: LobbyEntry) => decide(e, "remove"),

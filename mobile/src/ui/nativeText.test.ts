@@ -37,7 +37,15 @@ it("finds words outside a Text", () => {
   expect(wordsOutsideText("a.tsx", 'const a = <Row label="Hello" />;')).toEqual([]);
 });
 
-it("has no words outside a Text in any page or part", () => {
+it("discovers the app screens and components", () => {
   expect(files.length).toBeGreaterThan(300);
-  expect(files.flatMap((file) => wordsOutsideText(relative(src, file), readFileSync(file, "utf8")))).toEqual([]);
 });
+
+// Bound the synchronous TypeScript parse work per test as the app grows.
+const batchSize = 50;
+for (let start = 0; start < files.length; start += batchSize) {
+  const batch = files.slice(start, start + batchSize);
+  it(`has no words outside a Text in files ${start + 1} to ${start + batch.length}`, () => {
+    expect(batch.flatMap((file) => wordsOutsideText(relative(src, file), readFileSync(file, "utf8")))).toEqual([]);
+  });
+}

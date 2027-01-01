@@ -550,10 +550,11 @@ it('takes the group that these people have, and makes one when there is none', a
   expect(posted()[0]).toEqual(['conversations', { kind: 'group', title: 'Alice, Dev', public: false, participantIds: ['alice', 'dev'] }]);
 });
 
-it('gives the guest link right after planning, and the plan is finished with Done', async () => {
+it('creates a guest link after choosing the allowance and finishes the plan with Done', async () => {
   const onScheduled = await planWith('Alice');
   fireEvent.click(screen.getByRole('checkbox', { name: 'People outside the company can join' }));
   await schedule();
+  fireEvent.click(await screen.findByRole('button', { name: 'Create guest link' }));
   const link = (await screen.findByRole('textbox', { name: 'Guest link' })) as HTMLInputElement;
   expect(link.value).toContain('https://app.example/#/meet?invite=');
   expect(posted().filter(([path]) => path === 'meetings')).toHaveLength(1);
@@ -575,17 +576,21 @@ it('needs nobody of the company when people from outside can join', async () => 
   expect(screen.getByText('Choose at least one person, or let people outside the company join.')).toBeTruthy();
   fireEvent.click(screen.getByRole('checkbox', { name: 'People outside the company can join' }));
   await schedule();
+  fireEvent.click(await screen.findByRole('button', { name: 'Create guest link' }));
   expect(await screen.findByRole('textbox', { name: 'Guest link' })).toBeTruthy();
   expect(posted().map(([path]) => path)).toEqual(['conversations', 'meetings', 'guest-links']);
   expect(posted()[0][1]).toEqual({ kind: 'group', title: 'Meetings with guests', public: false, participantIds: [] });
   expect(posted()[1][1]).toMatchObject({ conversationId: 'made', inviteeIds: [] });
 });
 
-it('gets a guest link from the meeting with one press', async () => {
+it('allows 15 guest requests when creating a link from the meeting', async () => {
   agenda(Date.parse('2027-03-01T00:00:00Z'));
   fireEvent.click(screen.getByRole('button', { name: /^Guest link, / }));
+  expect(posted()).toEqual([]);
+  fireEvent.change(await screen.findByRole('spinbutton', { name: 'Uses' }), { target: { value: '15' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create guest link' }));
   expect(((await screen.findByRole('textbox', { name: 'Guest link' })) as HTMLInputElement).value).toContain('invite=');
-  expect(posted()).toEqual([['guest-links', { occurrenceId: 'occ-2', maxUses: 10 }]]);
+  expect(posted()).toEqual([['guest-links', { occurrenceId: 'occ-2', maxUses: 15 }]]);
 });
 
 it('says who is missing, and who is not in a conversation that was chosen', async () => {

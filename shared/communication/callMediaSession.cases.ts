@@ -7,7 +7,7 @@ export function registerCallMediaSessionCases(
   media: typeof import("./callMedia"),
   lifecycle: typeof import("./callLifecycle"),
 ) {
-  const { startCallMedia, mountCallMedia, CALL_ROOM_EVENTS } = implementation;
+  const { startCallMedia, mountCallMedia, CALL_ROOM_EVENTS, CALL_LINK_LOST_MS } = implementation;
 
   function fakeRoom() {
     const listeners = new Map<string, Set<(...args: any[]) => void>>();
@@ -46,8 +46,16 @@ export function registerCallMediaSessionCases(
         }
       },
     };
+    // The peer connections: one that sends, one that receives.
+    const link = { publisher: "connected", subscriber: "connected" };
     const room = {
       state: "disconnected",
+      engine: {
+        pcManager: {
+          publisher: { getConnectionState: () => link.publisher },
+          subscriber: { getConnectionState: () => link.subscriber },
+        },
+      } as { pcManager?: object },
       localParticipant: local,
       remoteParticipants: new Map([["alice", { trackPublications: new Map<string, object>([["a", remoteAudio], ["v", remoteVideo]]) }]]),
       on(event: string, fn: (...args: any[]) => void) {
@@ -64,7 +72,7 @@ export function registerCallMediaSessionCases(
       },
       count: () => [...listeners.values()].reduce((n, set) => n + set.size, 0),
     };
-    return { room, stats, video, camera, local, polls, remoteAudio, remoteVideo };
+    return { room, link, stats, video, camera, local, polls, remoteAudio, remoteVideo };
   }
 
   function setup(kind: string, extra: object = {}, prepare?: (fake: ReturnType<typeof fakeRoom>) => void) {
@@ -290,6 +298,101 @@ export function registerCallMediaSessionCases(
     // LiveKit gave up, and the call joined again with a new grant: there is no "reconnected"
     t.room.emit(CALL_ROOM_EVENTS.Connected);
     expect(t.last()).toMatchObject({ connected: true, reconnecting: false });
+  });
+
+  // LiveKit says "reconnecting" only after its first attempt failed, half a minute
+  // after the network went: until then the call looked fine and nobody heard anything.
+  for (const side of ["publisher", "subscriber"] as const) {
+    it(`says reconnecting when the ${side} link is lost, before LiveKit does`, async () => {
+      const t = setup("audio");
+      t.room.emit(CALL_ROOM_EVENTS.Connected);
+      await t.session.tick();
+      t.link[side] = "disconnected";
+      await t.session.tick();
+      expect(t.last().reconnecting).toBe(false);
+      t.advance(CALL_LINK_LOST_MS);
+      await t.session.tick();
+      expect(t.last()).toMatchObject({ connected: true, reconnecting: true, failure: "" });
+      // The new attempt is not a connection yet.
+      for (const state of ["failed", "connecting"]) {
+        t.link[side] = state;
+        t.advance(1_000);
+        await t.session.tick();
+        expect(t.last().reconnecting).toBe(true);
+      }
+      t.link[side] = "connected";
+      await t.session.tick();
+      expect(t.last().reconnecting).toBe(false);
+      t.session.stop();
+    });
+  }
+
+  it("says nothing about a gap in the link that heals at once", async () => {
+    const t = setup("audio");
+    t.room.emit(CALL_ROOM_EVENTS.Connected);
+    t.link.subscriber = "disconnected";
+    await t.session.tick();
+    t.advance(CALL_LINK_LOST_MS - 1);
+    t.link.subscriber = "connected";
+    await t.session.tick();
+    // A later gap starts its own wait.
+    t.advance(CALL_LINK_LOST_MS);
+    t.link.subscriber = "disconnected";
+    await t.session.tick();
+    expect(t.states.some((s) => s.reconnecting)).toBe(false);
+    t.session.stop();
+  });
+
+  it("keeps saying reconnecting while LiveKit builds new connections", async () => {
+    const t = setup("audio");
+    const { pcManager } = t.room.engine;
+    t.room.emit(CALL_ROOM_EVENTS.Connected);
+    t.link.publisher = "failed";
+    await t.session.tick();
+    t.advance(CALL_LINK_LOST_MS);
+    await t.session.tick();
+    t.room.engine.pcManager = undefined;
+    await t.session.tick();
+    expect(t.last().reconnecting).toBe(true);
+    t.room.engine.pcManager = pcManager;
+    t.link.publisher = "new";
+    t.link.subscriber = "new";
+    await t.session.tick();
+    expect(t.last().reconnecting).toBe(true);
+    // Back: LiveKit's own word counts at once.
+    t.link.publisher = "connected";
+    t.link.subscriber = "connected";
+    t.room.emit(CALL_ROOM_EVENTS.Reconnected);
+    expect(t.last().reconnecting).toBe(false);
+    t.session.stop();
+  });
+
+  it("does not take LiveKit's reconnecting back while the link looks fine", async () => {
+    const t = setup("audio");
+    t.room.emit(CALL_ROOM_EVENTS.Connected);
+    t.room.emit(CALL_ROOM_EVENTS.Reconnecting);
+    t.advance(CALL_LINK_LOST_MS);
+    await t.session.tick();
+    expect(t.last().reconnecting).toBe(true);
+    t.session.stop();
+  });
+
+  it("takes a link that sends nothing yet as a good one, and a join as no lost link", async () => {
+    const listener = setup("audio");
+    listener.link.publisher = "new";
+    listener.room.emit(CALL_ROOM_EVENTS.Connected);
+    await listener.session.tick();
+    listener.advance(CALL_LINK_LOST_MS);
+    await listener.session.tick();
+    const joining = setup("audio");
+    joining.link.subscriber = "disconnected";
+    await joining.session.tick();
+    joining.advance(CALL_LINK_LOST_MS);
+    await joining.session.tick();
+    for (const t of [listener, joining]) {
+      expect(t.states.some((s) => s.reconnecting)).toBe(false);
+      t.session.stop();
+    }
   });
 
   it("mounts a session for a monitor and releases it on cleanup", () => {

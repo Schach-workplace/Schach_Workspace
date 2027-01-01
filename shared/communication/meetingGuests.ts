@@ -71,6 +71,8 @@ export interface GuestPreview {
   state: "open" | "too_early" | "locked" | "full";
   opensAt: string;
   pollAfterMs: number;
+  seatsFull?: boolean;
+  retrySupported?: boolean;
 }
 
 /** Why the guest who holds the session has no access any more. */
@@ -118,9 +120,10 @@ export interface GuestCallConnection {
 const enc = encodeURIComponent;
 /** Member (organizer and room reader) routes. */
 export const guestLinkPaths = {
-  links: (company: string, meeting: string, occurrence?: string) =>
+  links: (company: string, meeting: string, occurrence?: string, historyCursor?: string) =>
     `/companies/${enc(company)}/meetings/${enc(meeting)}/guest-links` +
-    (occurrence ? `?occurrenceId=${enc(occurrence)}` : ""),
+    (occurrence ? `?occurrenceId=${enc(occurrence)}` : "") +
+    (historyCursor ? `${occurrence ? "&" : "?"}historyCursor=${enc(historyCursor)}` : ""),
   revoke: (company: string, meeting: string, link: string) =>
     `/companies/${enc(company)}/meetings/${enc(meeting)}/guest-links/${enc(link)}/revoke`,
   guests: (company: string, meeting: string, occurrence: string, historyCursor?: string) =>
@@ -320,6 +323,19 @@ export function parseIssuedGuestLink(raw: unknown): IssuedGuestLink | null {
   return { link, token: v.token, url: v.url };
 }
 
+export function parseGuestLinkPage(raw: unknown) {
+  const value = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return {
+    links: parseGuestLinks(value),
+    nextLinkCursor: typeof value.nextHistoryCursor === "string" && value.nextHistoryCursor.length <= 80 ? value.nextHistoryCursor : "",
+  };
+}
+
+export function mergeGuestLinkPages(first: GuestLink[], older: GuestLink[]) {
+  const current = new Set(first.map((link) => link.id));
+  return first.concat(older.filter((link) => !current.has(link.id)));
+}
+
 export function parseGuestLinks(raw: unknown): GuestLink[] {
   const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   return (Array.isArray(v.links) ? v.links : []).map(parseGuestLink).filter((l): l is GuestLink => l !== null);
@@ -379,8 +395,10 @@ export function parseGuestPreview(raw: unknown): GuestPreview | null {
       endAt: m.endAt,
     },
     state: v.state as GuestPreview["state"],
+    ...(v.seatsFull === true ? { seatsFull: true } : {}),
     opensAt: str(v.opensAt, 40) ? v.opensAt : "",
     pollAfterMs: Math.max(10_000, int(v.pollAfterMs) || 60_000),
+    ...(v.retrySupported === true ? { retrySupported: true } : {}),
   };
 }
 
@@ -432,6 +450,7 @@ export class GuestRequestError extends Error {
     public code: string,
     /** Why the session ended, when the server says so. */
     public ended: GuestEnded | null = null,
+    public retryAfterMs: number | null = null,
   ) {
     super(message);
     this.name = "GuestRequestError";
@@ -442,13 +461,14 @@ export async function guestRequest<T>(
   fetchImpl: typeof fetch,
   apiBase: string,
   path: string,
-  options: { method?: string; body?: unknown } = {},
+  options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
   let response: Response;
   try {
     response = await fetchImpl(`${apiBase.replace(/\/$/, "")}/api${path}`, {
       method: options.method ?? "GET",
       credentials: "include",
+      signal: options.signal,
       headers: options.body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
@@ -467,7 +487,10 @@ export async function guestRequest<T>(
     } catch {
       /* non-JSON proxy error */
     }
-    throw new GuestRequestError(guestErrorText(code, message), response.status, code, ended);
+    const retry = response.headers.get("Retry-After");
+    const delay = retry === null ? NaN : /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
+    throw new GuestRequestError(guestErrorText(code, message), response.status, code, ended,
+      Number.isFinite(delay) ? Math.max(0, delay) : null);
   }
   return (await response.json()) as T;
 }

@@ -138,3 +138,15 @@ it('stops after three refusals in a row', async () => {
   await waitFor(() => expect(screen.queryByTestId('room')).toBeNull());
   expect(asked()).toBe(4);
 });
+
+it('gives LiveKit one error handler for the whole call', async () => {
+  // LiveKitRoom connects again for a new handler, and that stops a repair of the link that is under way.
+  tokens = [token('steady')];
+  await join();
+  const { onError } = last();
+  const drawn = rooms.length;
+  act(() => onError(new Error('Something broke')));
+  expect(await screen.findByText('Something broke')).toBeTruthy();
+  expect(rooms.length).toBeGreaterThan(drawn);
+  expect(new Set(rooms.map((room) => room.onError))).toEqual(new Set([onError]));
+});

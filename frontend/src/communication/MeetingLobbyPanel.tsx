@@ -2,7 +2,7 @@
 // one list, the server's one admission state machine). Everyone who can read
 // the meeting sees who waits and who is in; the host admits, turns away or
 // removes people, locks the meeting, and sets the seats and who waits.
-import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,7 @@ import {
   type MeetingLobby,
 } from '../../../shared/communication/meetingLobby';
 import './MeetingAccess.css';
+import { useMeetingDecisions } from './useMeetingDecisions';
 
 function errorText(e: unknown, fallback: string) {
   return e instanceof ApiError ? lobbyErrorText(e.code, e.message || fallback) : fallback;
@@ -47,21 +48,47 @@ export function MeetingLobbyPanel({
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const id = useId();
+  const reads = useRef(0);
+  const reading = useRef(false);
+  const active = useRef(false);
+  const decisions = useMeetingDecisions(company, meetingId, occurrenceId);
+  const [stale, setStale] = useState(false);
+  const rowErrors = decisions.errors;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
+    if (!active.current || (reading.current && !force)) return;
+    const read = ++reads.current;
+    reading.current = true;
     try {
       const next = parseMeetingLobby(
-        await request<unknown>(lobbyPaths.view(company, meetingId, occurrenceId)),
+        await request<unknown>(lobbyPaths.view(company, meetingId, occurrenceId), { signal: AbortSignal.timeout(15_000) }),
       );
-      if (next) setLobby(next);
+      if (read !== reads.current) return;
+      if (next && next.lobby.occurrenceId === occurrenceId) {
+        setLobby(next);
+        setStale(false);
+      } else {
+        setLobby(null);
+      }
     } catch (e) {
+      if (read !== reads.current) return;
+      setStale(true);
+      if (e instanceof ApiError && [401, 403, 404].includes(e.status)) setLobby(null);
       setNotice(errorText(e, 'The lobby could not be loaded. Retry.'));
+    } finally {
+      if (read === reads.current) reading.current = false;
     }
   }, [company, meetingId, occurrenceId]);
   useEffect(() => {
+    active.current = true;
     void load();
     const timer = window.setInterval(() => void load(), pollMs);
-    return () => window.clearInterval(timer);
+    return () => {
+      active.current = false;
+      reads.current++;
+      reading.current = false;
+      window.clearInterval(timer);
+    };
   }, [load, pollMs]);
 
   async function act(key: string, run: () => Promise<unknown>) {
@@ -73,19 +100,28 @@ export function MeetingLobbyPanel({
       setNotice(errorText(e, 'The change could not be saved. Retry.'));
     } finally {
       setBusy('');
-      void load();
+      void load(true);
     }
   }
 
-  const decide = (e: LobbyEntry, action: 'admit' | 'reject' | 'remove') =>
-    act(action + e.id, () =>
-      request(lobbyPaths.decide(company, meetingId, e.id, action), {
-        method: 'POST',
-        body: { expectedVersion: e.version },
-      }),
-    );
+  const decide = (entry: LobbyEntry, action: 'admit' | 'reject' | 'remove') =>
+    decisions.run(entry.id, async () => {
+      try {
+        await request(lobbyPaths.decide(company, meetingId, entry.id, action), {
+          method: 'POST',
+          body: { expectedVersion: entry.version },
+          signal: AbortSignal.timeout(15_000),
+        });
+        reads.current++;
+        setLobby((before) => before && { ...before, entries: before.entries.filter((item) => item.id !== entry.id || item.version !== entry.version) });
+      } catch (error) {
+        throw new Error(errorText(error, 'The decision could not be confirmed. Try again.'));
+      } finally {
+        await load(true);
+      }
+    });
 
-  if (!lobby) {
+  if (!lobby || lobby.lobby.occurrenceId !== occurrenceId) {
     return notice ? (
       <Alert variant="destructive">
         <AlertDescription>{notice}</AlertDescription>
@@ -94,7 +130,7 @@ export function MeetingLobbyPanel({
       <p role="status">Loading the lobby…</p>
     );
   }
-  const host = lobby.lobby.canManage;
+  const host = lobby.lobby.canManage && !stale;
   const maxCapacity = lobby.lobby.maxCapacity ?? MEETING_CAPACITY_MAX;
   const { waiting, inMeeting } = lobbyQueue(lobby.entries);
   const row = (e: LobbyEntry, actions: ReactNode) => (
@@ -106,6 +142,9 @@ export function MeetingLobbyPanel({
       <div className="meeting-access-name">
         <strong>{e.guest ? e.displayName || 'Guest' : lobbyEntryName(e, names)}</strong>
         {e.guest && <Badge variant="secondary">Guest</Badge>}
+        {e.company && <small>{e.company}</small>}
+        {e.requestedAt && <small>{new Date(e.requestedAt).toLocaleTimeString()}</small>}
+        {rowErrors[e.id] && <small role="alert">{rowErrors[e.id]}</small>}
       </div>
       {host && <div className="meeting-guests-actions">{actions}</div>}
     </li>
@@ -141,14 +180,14 @@ export function MeetingLobbyPanel({
                   <>
                     <Button
                       variant="default"
-                      disabled={!!busy}
+                      disabled={decisions.pending.has(e.id)}
                       onClick={() => void decide(e, 'admit')}
                     >
                       Approve
                     </Button>
                     <Button
                       variant="outline"
-                      disabled={!!busy}
+                      disabled={decisions.pending.has(e.id)}
                       onClick={() => void decide(e, 'reject')}
                     >
                       Reject
@@ -160,17 +199,17 @@ export function MeetingLobbyPanel({
           )}
         </section>
         <section className="meeting-access-section" aria-labelledby="meeting-lobby-in">
-          <h3 id="meeting-lobby-in">In the meeting ({inMeeting.length})</h3>
+          <h3 id="meeting-lobby-in">Approved to join ({inMeeting.length})</h3>
           {inMeeting.length === 0 ? (
-            <p className="meeting-access-empty">Nobody is in the meeting yet.</p>
+            <p className="meeting-access-empty">Nobody has been approved yet.</p>
           ) : (
-            <ul aria-label="In the meeting">
+            <ul aria-label="Approved to join">
               {inMeeting.map((e) =>
                 row(
                   e,
                   <Button
                     variant="outline"
-                    disabled={!!busy}
+                    disabled={decisions.pending.has(e.id)}
                     onClick={() => void decide(e, 'remove')}
                   >
                     Remove

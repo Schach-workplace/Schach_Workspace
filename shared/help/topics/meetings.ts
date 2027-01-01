@@ -48,7 +48,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
         "Choose the colleagues in **People**. You see everybody in the company and can choose several. Leave it empty when only guests come.",
         "Tick **People outside the company can join** when guests come.",
         "Leave **Once** chosen. Choose the **Date**, the **Start** and the **Length**.",
-        "Press **Schedule meeting**. With guests you now see the link to send to them.",
+        "Press **Schedule meeting**. With guests, the link panel opens so you can create a link to send.",
       ],
     },
     app: {
@@ -333,7 +333,8 @@ export const meetingsHelp: readonly HelpArticle[] = [
       open: "meetings",
       steps: [
         "Open **Meetings** in the menu on the left and press **Guest link** at the meeting.",
-        "Press **WhatsApp** or **Email**, or press **Copy link** and paste it anywhere.",
+        "Press **Create guest link**.",
+        "Press **WhatsApp** or **Email**, or press **Copy link** and paste it into a message.",
         "For more choices, press **Details**, **More** and **Guests and their links**.",
         "Under **More options** choose how many people can use the link and until when. Then press **Create guest link**.",
       ],
@@ -352,7 +353,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
     tips: [
       "Copy or send the link at once. It is shown only one time. You can always make another one.",
       "A link works for one date. Make a new link for each date of a repeating meeting.",
-      "One link can be used by up to 500 people. A guest still waits until you let them in.",
+      "The form shows how many people can use the link. A full room can hold up to 500 people, with one place reserved for the host. Guests wait for approval.",
       "Guests see only this meeting and its chat, no other messages, files or people.",
     ],
     problems: [
@@ -374,7 +375,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
       steps: [
         "Open **Meetings** in the menu on the left and press **Details** at the meeting.",
         "Press **More** and then **Guests and their links**.",
-        "Find the link in the list and press **Revoke**.",
+        "Find the link and press **Revoke**. Use **Load earlier links** if you do not see it.",
       ],
     },
     app: {
@@ -383,7 +384,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
       steps: [
         "Open **More**, then **Meetings**, and tap the meeting.",
         "Tap **Share link**, then **Links**.",
-        "Tap **Stop** at the link.",
+        "Tap **Stop** at the link. Tap **Load earlier links** if you do not see it.",
         "Tap **Stop this link** to confirm.",
       ],
     },
@@ -423,10 +424,11 @@ export const meetingsHelp: readonly HelpArticle[] = [
     tips: [
       "Invited colleagues come in at once, unless you choose that everyone waits.",
       "A guest whom you refuse can ask one more time.",
+      "You can decide on other guests while one decision is sending. Reopen the waiting list to check a decision if the connection dropped.",
       "Live captions must be off before a guest can come in. The app can turn them off when you approve.",
     ],
     problems: [
-      { problem: "There is no seat left.", answer: "Raise the number of seats: Seats in People in the meeting on the website, or Who has to wait in the app." },
+      { problem: "There is no seat left.", answer: "Check Seats in People in the meeting on the website, or Who has to wait in the app. If the room is at its limit, wait for a place to free up." },
     ],
     related: ["share-a-guest-link", "lead-a-meeting"],
   },
@@ -450,6 +452,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
     },
     tips: [
       "No account and no app is needed.",
+      "If your request was interrupted, keep this tab open and use the same name and company when you try again.",
       "The link opens the meeting from 15 minutes before the start.",
       "The guest is told when the meeting is recorded, and can leave.",
     ],

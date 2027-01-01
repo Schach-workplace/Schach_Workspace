@@ -118,7 +118,7 @@ it('lets the host admit (with the version), lock, and explains a full meeting', 
   const admits = await screen.findAllByRole('button', { name: 'Approve' });
   fireEvent.click(admits[0]);
   await waitFor(() =>
-    expect(request).toHaveBeenCalledWith('/companies/c1/meetings/m1/lobby/mlbe_2/admit', { method: 'POST', body: { expectedVersion: 1 } }),
+    expect(request).toHaveBeenCalledWith('/companies/c1/meetings/m1/lobby/mlbe_2/admit', expect.objectContaining({ method: 'POST', body: { expectedVersion: 1 } })),
   );
   fireEvent.click((await screen.findAllByRole('button', { name: 'Approve' }))[1]);
   expect((await screen.findByRole('alert')).textContent).toMatch(/meeting is full/);
@@ -130,6 +130,6 @@ it('lets the host admit (with the version), lock, and explains a full meeting', 
   expect(screen.getByText('New participants can enter once the meeting is unlocked.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
   await waitFor(() =>
-    expect(request).toHaveBeenCalledWith('/companies/c1/meetings/m1/lobby/mlbe_1/remove', { method: 'POST', body: { expectedVersion: 2 } }),
+    expect(request).toHaveBeenCalledWith('/companies/c1/meetings/m1/lobby/mlbe_1/remove', expect.objectContaining({ method: 'POST', body: { expectedVersion: 2 } })),
   );
 });

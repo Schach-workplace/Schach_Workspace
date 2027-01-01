@@ -326,7 +326,7 @@ export const problemsHelp: readonly HelpArticle[] = [
       steps: [
         "Ask the guest what the page says, and look at the list below.",
         "To make a new link, open **Meetings** and find the meeting.",
-        "Press **Guest link**.",
+        "Press **Guest link**, then **Create guest link**.",
         "Press **Copy link**, **WhatsApp** or **Email** and send it to the guest.",
       ],
     },
@@ -354,7 +354,8 @@ export const problemsHelp: readonly HelpArticle[] = [
       { problem: "The meeting has not started.", answer: "Guests can ask to join from 15 minutes before the start. The page then changes by itself." },
       { problem: "Nobody has answered yet.", answer: "The guest waits for you. Join the meeting and let the guest in." },
       { problem: "The meeting is locked.", answer: "You stopped new people from joining. Unlock the meeting, then the guest can try again." },
-      { problem: "Too many tries.", answer: "The guest must wait 15 minutes and then open the link again." },
+      { problem: "Too many tries.", answer: "Ask the guest to wait as instructed on the page, then try again." },
+      { problem: "Many people are trying to enter.", answer: "Ask the guest to keep the page open and try again in a moment with the same name and company." },
       { problem: "The microphone or camera is blocked in the browser of the guest.", answer: "The guest allows it in the settings of the browser. The guest can also join without it." },
     ],
     related: ["plan-a-meeting"],

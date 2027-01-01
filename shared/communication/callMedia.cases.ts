@@ -12,6 +12,7 @@ export function registerCallMediaCases(
     evaluatePrejoin,
     selectVideoCodec,
     callRoomOptions,
+    CALL_LINK_REPAIR_MS,
     shouldPublishCamera,
     nextRemoteVideoCap,
     remoteVideoNotice,
@@ -128,6 +129,13 @@ export function registerCallMediaCases(
 
   it("enables adaptive stream and audio priority; keeps LiveKit's simulcast and codec defaults", () => {
     const web = callRoomOptions("video", "web");
+    // LiveKit repairs a short break by itself; after that the call renews its own grant.
+    // LiveKit alone would go on for minutes while the screen says "Connecting again".
+    const { nextRetryDelayInMs: next } = web.reconnectPolicy;
+    expect(next({ retryCount: 0, elapsedMs: 0 })).toBeLessThanOrEqual(500);
+    expect([1, 2, 3, 9].map((retryCount) => next({ retryCount, elapsedMs: CALL_LINK_REPAIR_MS - 1 }))).toEqual([300, 1200, 2700, 4000]);
+    expect(next({ retryCount: 0, elapsedMs: CALL_LINK_REPAIR_MS })).toBeNull();
+    expect(CALL_LINK_REPAIR_MS).toBe(10_000);
     expect(web.adaptiveStream).toBe(true);
     expect(web.publishDefaults.red).toBe(true);
     expect(web.publishDefaults.dtx).toBe(true);

@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 const require = createRequire(import.meta.url);
 const mobile = fileURLToPath(new URL("../../", import.meta.url));
 const controller = readFileSync(join(mobile, "modules/schach-callkit/ios/SchachCallKitController.swift"), "utf8");
+const moduleSource = readFileSync(join(mobile, "modules/schach-callkit/ios/SchachCallKitModule.swift"), "utf8");
 const plugin = require("../../plugins/withCallKit.js") as {
   CALL_ICON: string;
   writeCallIcon(projectRoot: string, appFolder: string): Promise<void>;
@@ -56,5 +57,11 @@ describe("withCallKit config plugin (T031)", () => {
   it("is registered in the app config", () => {
     const config = readFileSync(new URL("../../app.config.ts", import.meta.url), "utf8");
     expect(config).toContain('"./plugins/withCallKit"');
+  });
+
+  it("attaches the live emitter only when JavaScript drains the cold launch events", () => {
+    expect(moduleSource).not.toContain("OnStartObserving");
+    expect(moduleSource).toMatch(/Function\("takePendingEvents"\)[\s\S]+?\.takePendingEvents \{/);
+    expect(controller).toMatch(/func takePendingEvents\([\s\S]+?onMainSync \{\s*out = self\.pending\s+self\.pending\.removeAll\(\)\s+self\.emitter = emit/);
   });
 });

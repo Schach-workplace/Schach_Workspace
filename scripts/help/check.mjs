@@ -106,7 +106,7 @@ export function pages() {
 }
 
 const appPage = (page) => ["", "/index"].some((end) => existsSync(full(`mobile/src/app${page}${end}.tsx`)));
-const mark = (files) => createHash("sha256").update(JSON.stringify(files.map((file) => screenWords(file)))).digest("hex").slice(0, 16);
+const mark = (wordsByFile) => createHash("sha256").update(JSON.stringify(wordsByFile)).digest("hex").slice(0, 16);
 
 export async function checkHelp({ topics, articles, sources }, seen = json(LOCK, {})) {
   const wrong = [];
@@ -143,7 +143,7 @@ export async function checkHelp({ topics, articles, sources }, seen = json(LOCK,
         if (side === "web" ? !menu.web.has(way.open) : !appPage(way.open)) say(`the page ${way.open} does not exist`);
         covered[side].add(way.open);
       }
-      (now[article.id] ??= {})[side] = mark(files);
+      (now[article.id] ??= {})[side] = mark(files.map(wordsOf));
       if (seen[article.id]?.[side] !== now[article.id][side])
         say(`the words of its ${side === "web" ? "website" : "app"} screens changed. Read the article again, correct it, then run: node scripts/help/check.mjs seen ${article.id}`);
     }

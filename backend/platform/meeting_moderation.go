@@ -207,6 +207,10 @@ func meetingOccurrenceHostAvailable(tx *gorm.DB, m ConnectMeeting, occurrenceID 
 	if e := tx.Where("company_id=? AND occurrence_id=?", m.CompanyID, occurrenceID).Limit(1).Find(&c).Error; e != nil {
 		return false, e
 	}
+	return meetingHostAvailableForControl(tx, m, occurrenceID, c)
+}
+
+func meetingHostAvailableForControl(tx *gorm.DB, m ConnectMeeting, occurrenceID string, c ConnectMeetingControl) (bool, error) {
 	if c.HostID != "" && c.HostID != m.OrganizerID {
 		if ok, e := meetingHostPresent(tx, m, occurrenceID, c.HostID); e != nil || ok {
 			return ok, e
@@ -770,14 +774,6 @@ func loadModerationView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o C
 		return moderationView{}, e
 	}
 	v := moderationView{MeetingID: m.ID, OccurrenceID: o.ID, CallID: call.ID, HostID: host, HostAvailable: hostOK, Locked: l.Locked, AudioLocked: c.AudioLocked, AllowUnmute: !c.AudioLocked, Ended: c.EndedAt != nil, Version: c.Version, Participants: []moderationParticipantView{}}
-	var rows []ConnectMeetingParticipant
-	if e := tx.Where("company_id=? AND occurrence_id=?", m.CompanyID, o.ID).Order("principal_id").Limit(500).Find(&rows).Error; e != nil {
-		return v, e
-	}
-	byID := map[string]ConnectMeetingParticipant{}
-	for _, p := range rows {
-		byID[p.PrincipalID] = p
-	}
 	memberIdentities, guestIdentities := map[string][]string{}, map[string][]string{}
 	if call.ID != "" {
 		var grants []CommunicationCallGrant
@@ -811,8 +807,30 @@ func loadModerationView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o C
 	if e := tx.Where("company_id=? AND occurrence_id=? AND state=?", m.CompanyID, o.ID, guestAdmitted).Order("created_at,id").Limit(maxGuestsPerOccurrence).Find(&guests).Error; e != nil {
 		return v, e
 	}
+	// Read the live principals and the viewer regardless of how much attendee
+	// history precedes them. Keep a bounded set of historical member rows for
+	// existing moderation actions such as letting someone back in.
+	required := []string{host, a.UserID}
+	for id := range memberIdentities {
+		required = append(required, id)
+	}
+	for _, guest := range guests {
+		required = append(required, guest.ID)
+	}
+	scope := func() *gorm.DB { return tx.Where("company_id=? AND occurrence_id=?", m.CompanyID, o.ID) }
+	var rows, history []ConnectMeetingParticipant
+	if e := scope().Where("principal_id IN ? OR in_call_at > ? OR role = ?", required, now.Add(-callPresenceFresh), meetingRoleCohost).Find(&rows).Error; e != nil {
+		return v, e
+	}
+	if e := scope().Where("principal_kind=?", principalMember).Order("updated_at DESC, principal_id").Limit(callCapacityMax).Find(&history).Error; e != nil {
+		return v, e
+	}
+	byID := map[string]ConnectMeetingParticipant{}
+	for _, p := range append(history, rows...) {
+		byID[p.PrincipalID] = p
+	}
 	members := map[string]bool{host: true}
-	for _, p := range rows {
+	for _, p := range byID {
 		if p.PrincipalKind == principalMember {
 			members[p.PrincipalID] = true
 		}
@@ -2116,6 +2134,10 @@ type guestModerationView struct {
 }
 
 func loadGuestModerationView(tx *gorm.DB, gc *guestContext) (guestModerationView, error) {
+	return loadGuestModerationViewWithLobby(tx, gc, nil)
+}
+
+func loadGuestModerationViewWithLobby(tx *gorm.DB, gc *guestContext, lobby *ConnectMeetingLobby) (guestModerationView, error) {
 	c, e := readMeetingControl(tx, gc.Meeting, gc.Occurrence)
 	if e != nil {
 		return guestModerationView{}, e
@@ -2124,12 +2146,15 @@ func loadGuestModerationView(tx *gorm.DB, gc *guestContext) (guestModerationView
 	if e != nil {
 		return guestModerationView{}, e
 	}
-	l, e := loadMeetingLobby(tx, gc.Meeting, gc.Occurrence)
-	if e != nil {
-		return guestModerationView{}, e
+	if lobby == nil {
+		current, e := loadMeetingLobby(tx, gc.Meeting, gc.Occurrence)
+		if e != nil {
+			return guestModerationView{}, e
+		}
+		lobby = &current
 	}
 	return guestModerationView{AudioMuted: p.AudioMuted, CanUnmute: canSelfUnmute(meetingRoleParticipant, c, p), VideoStopped: p.VideoStopped, Listener: p.Listener, ShareStopped: p.ShareStopped, UnmuteRequested: p.AudioMuted && p.UnmuteRequestedAt != nil,
-		Locked: l.Locked, Ended: c.EndedAt != nil}, nil
+		Locked: lobby.Locked, Ended: c.EndedAt != nil}, nil
 }
 
 // guestMedia: POST /api/meeting-guest/media {action: unmute|start_video}.

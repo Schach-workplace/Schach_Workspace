@@ -9,6 +9,11 @@ export function useMeetingPoll<T>(read: () => Promise<T>, interval: number, desc
   const generation = useRef({ id: 0 });
   const pending = useRef(false);
   const active = useRef(false);
+  const apply = useCallback((update: (before: T) => T) => {
+    generation.current.id++;
+    pending.current = false;
+    setData((before) => before === null ? null : update(before));
+  }, []);
   const refresh = useCallback(
     async (force = true) => {
       if (!active.current || (pending.current && !force)) return;
@@ -49,5 +54,5 @@ export function useMeetingPoll<T>(read: () => Promise<T>, interval: number, desc
       clearInterval(timer);
     };
   }, [refresh, interval]);
-  return { data, error, denied, refresh };
+  return { data, error, denied, refresh, apply };
 }

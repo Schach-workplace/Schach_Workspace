@@ -1190,7 +1190,9 @@ func TestCaptionLeaseAndReconcile(t *testing.T) {
 		t.Fatal("lease lost")
 	}
 	// The lease was taken over: this process stops and stores nothing more.
-	stream := f.audio.stream(f.identity(f.owner))
+	identity := f.identity(f.owner)
+	eventually(t, "capture subscribed", func() bool { return f.audio.stream(identity) != nil })
+	stream := f.audio.stream(identity)
 	f.s.db.Model(&ConnectCaptionSession{}).Where("id=?", id).Updates(map[string]any{"lease_token": "other", "lease_until": time.Now().UTC().Add(time.Minute)})
 	f.tick()
 	eventually(t, "capture ended", func() bool {

@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -227,6 +228,24 @@ func meetingGuestHash(prefix, raw string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// The retry secret is a separate, private browser credential. The invite alone
+// cannot derive it. Only the ordinary session hash is persisted.
+const guestRedemptionRecoveryWindow = 30 * time.Minute
+
+func recoverableGuestToken(invite, retrySecret string) (token, hash string, ok bool) {
+	if len(retrySecret) != 64 {
+		return "", "", false
+	}
+	key, err := hex.DecodeString(retrySecret)
+	if err != nil {
+		return "", "", false
+	}
+	mac := hmac.New(sha256.New, key)
+	_, _ = mac.Write([]byte("schach-meeting-guest-redemption:v1:" + strings.TrimSpace(invite)))
+	raw := hex.EncodeToString(mac.Sum(nil))
+	return guestSessionPrefix + raw, meetingGuestHash(guestSessionPrefix, raw), true
+}
+
 func newMeetingGuestToken(prefix string) (token, hash string, err error) {
 	raw, _, err := newInvitationToken()
 	if err != nil {
@@ -365,16 +384,15 @@ func occurrenceDenial(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurrence,
 	}
 	// T039: "end for everyone" ends the occurrence for guests too: no new
 	// redemption or lobby request, and live guest sessions end.
-	if e := meetingOccurrenceEndedForAll(tx, m.CompanyID, o.ID); e != nil {
-		var ended *apiError
-		if errors.As(e, &ended) {
-			return "meeting_ended", nil
-		}
+	control, e := readMeetingControl(tx, m, o)
+	if e != nil {
 		return "", e
 	}
-	// T039: the occurrence's current host (after a transfer or takeover),
-	// or else the organizer.
-	ok, e := meetingOccurrenceHostAvailable(tx, m, o.ID)
+	if control.EndedAt != nil {
+		return "meeting_ended", nil
+	}
+	// Check the current host from the same database snapshot.
+	ok, e := meetingHostAvailableForControl(tx, m, o.ID, control)
 	if e != nil {
 		return "", e
 	}
@@ -535,18 +553,31 @@ type guestSessionView struct {
 }
 
 func loadGuestSessionView(tx *gorm.DB, gc *guestContext) (guestSessionView, error) {
+	return guestSessionViewWithState(tx, gc, nil, nil)
+}
+
+type guestMeetingNames struct {
+	CompanyName   string
+	OrganizerName string
+}
+
+func readGuestMeetingNames(tx *gorm.DB, m ConnectMeeting) (guestMeetingNames, error) {
+	var names guestMeetingNames
+	e := tx.Table("companies AS c").Select("c.name AS company_name, COALESCE(u.name, '') AS organizer_name").
+		Joins("LEFT JOIN users AS u ON u.id = ?", m.OrganizerID).Where("c.id = ?", m.CompanyID).
+		Limit(1).Scan(&names).Error
+	return names, e
+}
+
+func guestSessionViewWithState(tx *gorm.DB, gc *guestContext, known *ConnectMeetingGuestRequest, lobby *ConnectMeetingLobby) (guestSessionView, error) {
 	var v guestSessionView
 	v.Guest.ID, v.Guest.DisplayName, v.Guest.State, v.Guest.Version = gc.Guest.ID, guestDisplayName(gc.Guest.DisplayName), gc.Guest.State, gc.Guest.Version
-	var organizer User
-	if e := tx.Where("id=?", gc.Meeting.OrganizerID).Limit(1).Find(&organizer).Error; e != nil {
-		return v, e
-	}
-	var company Company
-	if e := tx.Where("id=?", gc.Meeting.CompanyID).Limit(1).Find(&company).Error; e != nil {
+	names, e := readGuestMeetingNames(tx, gc.Meeting)
+	if e != nil {
 		return v, e
 	}
 	m := &v.Meeting
-	m.Title, m.OrganizerName, m.CompanyName = gc.Meeting.Title, organizer.Name, company.Name
+	m.Title, m.OrganizerName, m.CompanyName = gc.Meeting.Title, names.OrganizerName, names.CompanyName
 	m.TimeZone, m.LocalStart, m.StartAt, m.EndAt = gc.Occurrence.TimeZone, gc.Occurrence.LocalStart, gc.Occurrence.StartAt, gc.Occurrence.EndAt
 	if call, e := meetingCallForGuest(tx, gc.Occurrence); e == nil {
 		m.CallActive, m.CallKind = true, call.Kind
@@ -564,8 +595,10 @@ func loadGuestSessionView(tx *gorm.DB, gc *guestContext) (guestSessionView, erro
 		}
 	}
 	v.PollAfterMs = guestLobbyPollMs
-	q, e := loadGuestRequest(tx, gc.Guest)
-	if e != nil {
+	var q ConnectMeetingGuestRequest
+	if known != nil {
+		q = *known
+	} else if q, e = loadGuestRequest(tx, gc.Guest); e != nil {
 		return v, e
 	}
 	v.Guest.Company = guestCompanyName(gc.Guest, q)
@@ -573,7 +606,7 @@ func loadGuestSessionView(tx *gorm.DB, gc *guestContext) (guestSessionView, erro
 		reminder := guestReminder(q)
 		v.Reminder = &reminder
 	}
-	if v.Moderation, e = loadGuestModerationView(tx, gc); e != nil {
+	if v.Moderation, e = loadGuestModerationViewWithLobby(tx, gc, lobby); e != nil {
 		return v, e
 	}
 	v.Breakout, e = loadGuestBreakoutView(tx, gc, time.Now().UTC())
@@ -686,7 +719,7 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 		return invalid(fmt.Sprintf("Choose an occurrence, 1 to %d uses and an expiry of up to 30 days.", maxGuestLinkUses))
 	}
 	if label != "" {
-		if cleaned, ok := cleanGuestName(label); !ok || utf8.RuneCountInString(label) > maxGuestLinkLabel {
+		if cleaned, ok := cleanGuestText(label, maxGuestLinkLabel); !ok {
 			return invalid("Keep the label under 80 characters.")
 		} else {
 			label = cleaned
@@ -746,7 +779,7 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		var live int64
-		if e := tx.Model(&ConnectMeetingGuestLink{}).Where("company_id=? AND occurrence_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?) AND use_count<max_uses", a.CompanyID, o.ID, now).Count(&live).Error; e != nil {
+		if e := activeGuestLinks(tx, a.CompanyID, current.ID, o.ID, policy, now).Count(&live).Error; e != nil {
 			return e
 		}
 		if live >= maxGuestLinksPerOccurrence {
@@ -758,6 +791,9 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if input.ExpiresInMinutes != nil {
 			until := now.Add(time.Duration(*input.ExpiresInMinutes) * time.Minute)
 			expires = &until
+		}
+		if deadline := linkExpiry(policy, ConnectMeetingGuestLink{CreatedAt: now, ExpiresAt: expires}, o); !deadline.After(o.StartAt.Add(-meetingJoinLead)) {
+			return &apiError{422, "guest_link_expires_before_open", "The link would expire before guests can join. Choose a longer lifetime or create the link closer to the meeting.", nil}
 		}
 		occurrence = o
 		var hash string
@@ -779,12 +815,26 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 }
 
 // listGuestLinks: GET /meetings/{mid}/guest-links[?occurrenceId=]. Organizer only.
+func activeGuestLinks(tx *gorm.DB, company, meeting, occurrence string, policy ConnectCompanyPolicy, now time.Time) *gorm.DB {
+	q := tx.Model(&ConnectMeetingGuestLink{}).
+		Where("company_id=? AND meeting_id=? AND occurrence_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?) AND use_count<max_uses", company, meeting, occurrence, now)
+	if policy.GuestLinkMaxMinutes != nil {
+		q = q.Where("created_at>?", now.Add(-time.Duration(*policy.GuestLinkMaxMinutes)*time.Minute))
+	}
+	return q
+}
+
 func (s *Server) listGuestLinks(w http.ResponseWriter, r *http.Request) error {
 	m, e := s.meetingScope(r)
 	if e != nil {
 		return e
 	}
 	out := []guestLinkView{}
+	nextHistoryCursor := ""
+	cursor := r.URL.Query().Get("historyCursor")
+	if cursor != "" && !clean(cursor, 80) {
+		return invalid("The guest link history cursor is invalid.")
+	}
 	e = s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		var current ConnectMeeting
 		if tx.First(&current, "company_id=? AND id=? AND conversation_id=?", a.CompanyID, m.ID, a.Conversation.ID).Error != nil {
@@ -805,14 +855,75 @@ func (s *Server) listGuestLinks(w http.ResponseWriter, r *http.Request) error {
 		if e := requireGuestLinkReader(tx, a, current, named); e != nil {
 			return e
 		}
-		q := tx.Where("company_id=? AND meeting_id=?", a.CompanyID, current.ID)
-		if o := r.URL.Query().Get("occurrenceId"); o != "" {
-			q = q.Where("occurrence_id=?", o)
+		scoped := func() *gorm.DB {
+			q := tx.Where("company_id=? AND meeting_id=?", a.CompanyID, current.ID)
+			if o := r.URL.Query().Get("occurrenceId"); o != "" {
+				q = q.Where("occurrence_id=?", o)
+			}
+			return q
 		}
-		var rows []ConnectMeetingGuestLink
-		if e := q.Order("created_at DESC, id").Limit(200).Find(&rows).Error; e != nil {
+		q := scoped()
+		if cursor != "" {
+			var bound ConnectMeetingGuestLink
+			if e := scoped().Where("id=?", cursor).Limit(1).Find(&bound).Error; e != nil {
+				return e
+			}
+			if bound.ID == "" {
+				return invalid("The guest link history cursor is invalid.")
+			}
+			q = q.Where("(created_at < ?) OR (created_at = ? AND id > ?)", bound.CreatedAt, bound.CreatedAt, bound.ID)
+		}
+		policy, e := companyPolicy(tx, a.CompanyID)
+		if e != nil {
 			return e
 		}
+		now := time.Now().UTC()
+		var rows []ConnectMeetingGuestLink
+		if named != nil && named.ID != "" && policy.GuestsAllowed && now.Before(named.EndAt) {
+			if e := activeGuestLinks(tx, a.CompanyID, current.ID, named.ID, policy, now).Order("created_at DESC, id").Find(&rows).Error; e != nil {
+				return e
+			}
+		}
+		if named != nil && named.ID != "" {
+			// Even exhausted links with live guests must remain revocable from
+			// the first page. Exclude the same priority set from history pages.
+			currentGuests := tx.Model(&ConnectMeetingGuest{}).Select("link_id").
+				Where("company_id=? AND meeting_id=? AND occurrence_id=? AND state IN ?", a.CompanyID, current.ID, named.ID, []string{guestWaiting, guestAdmitted})
+			var used []ConnectMeetingGuestLink
+			if e := scoped().Where("id IN (?)", currentGuests).Order("created_at DESC, id").Find(&used).Error; e != nil {
+				return e
+			}
+			seen := map[string]bool{}
+			for _, link := range rows {
+				seen[link.ID] = true
+			}
+			for _, link := range used {
+				if !seen[link.ID] {
+					rows = append(rows, link)
+					seen[link.ID] = true
+				}
+			}
+			if len(rows) > 0 {
+				ids := make([]string, 0, len(rows))
+				for _, link := range rows {
+					ids = append(ids, link.ID)
+				}
+				q = q.Where("id NOT IN ?", ids)
+			}
+		}
+		const pageSize = 200
+		var latest []ConnectMeetingGuestLink
+		if e := q.Order("created_at DESC, id").Limit(pageSize + 1).Find(&latest).Error; e != nil {
+			return e
+		}
+		if len(latest) > pageSize {
+			latest = latest[:pageSize]
+			nextHistoryCursor = latest[pageSize-1].ID
+		}
+		if cursor != "" {
+			rows = nil
+		}
+		rows = append(rows, latest...)
 		if len(rows) == 0 {
 			return nil
 		}
@@ -828,11 +939,6 @@ func (s *Server) listGuestLinks(w http.ResponseWriter, r *http.Request) error {
 		for _, o := range occurrences {
 			occurrenceByID[o.ID] = o
 		}
-		policy, e := companyPolicy(tx, a.CompanyID)
-		if e != nil {
-			return e
-		}
-		now := time.Now().UTC()
 		for _, l := range rows {
 			out = append(out, viewGuestLink(policy, l, occurrenceByID[l.OccurrenceID], now))
 		}
@@ -841,7 +947,7 @@ func (s *Server) listGuestLinks(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"links": out})
+	return respond(w, 200, map[string]any{"links": out, "nextHistoryCursor": nextHistoryCursor})
 }
 
 // endGuestGrantsLocked ends the active call grants of these guests in the
@@ -1197,24 +1303,39 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 		Token       string `json:"token"`
 		DisplayName string `json:"displayName"`
 		Company     string `json:"company"`
+		RetrySecret string `json:"retrySecret"`
+		RecoverOnly bool   `json:"recoverOnly"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
 	address := s.clientAddress(r)
-	if !s.guestRedeems.take(address) {
-		return tooManyAttempts()
+	hash, tokenValid := parseMeetingGuestToken(guestInvitePrefix, input.Token)
+	release, err := s.enterGuestRedemption(w, r, address, hash)
+	if err != nil {
+		return err
 	}
-	name, ok := cleanGuestName(input.DisplayName)
+	defer release()
+	refundLocal, ok := s.guestRedeems.reserve(address)
 	if !ok {
+		return guestAttemptLimited(w, s.guestRedeems, address)
+	}
+	refundShared, closeShared, err := s.sharedGuestAttempts(w, r, address, false)
+	if err != nil {
+		refundLocal()
+		return err
+	}
+	defer closeShared()
+	refund := func() { refundLocal(); refundShared() }
+	name, ok := cleanGuestName(input.DisplayName)
+	if !ok && !input.RecoverOnly {
 		return invalid("Enter the name others will see (up to 60 characters).")
 	}
 	company, ok := cleanGuestCompany(input.Company)
 	if !ok {
 		return invalid("Enter a company name of up to 80 characters, or leave it empty.")
 	}
-	hash, ok := parseMeetingGuestToken(guestInvitePrefix, input.Token)
-	if !ok {
+	if !tokenValid {
 		return guestLinkUnavailable()
 	}
 	// A browser that already holds a guest session gives it up: the cookie is
@@ -1223,11 +1344,18 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 	previousHash, _ := guestSessionHash(r)
 	now := time.Now().UTC()
 	var gc *guestContext
-	token := ""
+	var view guestSessionView
+	var token, sessionHash string
+	if input.RetrySecret != "" || input.RecoverOnly {
+		token, sessionHash, ok = recoverableGuestToken(input.Token, input.RetrySecret)
+		if !ok {
+			return invalid("This join attempt could not be recovered. Reopen your meeting link.")
+		}
+	}
 	// A replaced session's raised hand is lowered in this commit; its hands
 	// frame goes out after it (T040).
 	ctx, frames := withMeetingHandFrames(r.Context())
-	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	e := s.guestTransaction(ctx, func(tx *gorm.DB) error {
 		// Lock order, the same as every meeting write (T038, and the hooks
 		// that end an occurrence's guests, endOccurrenceGuests): the
 		// company reference (for the audit row), the meeting's room (it
@@ -1256,6 +1384,7 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		sort.Strings(companies)
+		lockStart := time.Now()
 		for _, cid := range companies {
 			if e := lockCompanyReference(tx, cid); e != nil {
 				return e
@@ -1275,6 +1404,53 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 		}
 		if e := lockCommunicationRow(tx, "UPDATE").First(&link, "id=? AND token_hash=?", link.ID, hash).Error; e != nil {
 			return e
+		}
+		noteGuestLockAcquisition(r.Context(), time.Since(lockStart))
+		now = time.Now().UTC()
+		// The occurrence lock serializes the first write and concurrent retries
+		// on every backend replica. Recover before checking quota, so a guest
+		// can recover even when their own request used the last invitation.
+		if sessionHash != "" {
+			var existing ConnectMeetingGuest
+			if e := tx.Where("company_id=? AND meeting_id=? AND occurrence_id=? AND link_id=? AND session_hash=?",
+				link.CompanyID, link.MeetingID, link.OccurrenceID, link.ID, sessionHash).Limit(1).Find(&existing).Error; e != nil {
+				return e
+			}
+			if existing.ID != "" {
+				if now.Sub(existing.CreatedAt) >= guestRedemptionRecoveryWindow {
+					return guestLinkUnavailable()
+				}
+				if previousHash != "" && previousHash != sessionHash {
+					var current ConnectMeetingGuest
+					if e := tx.Select("id,state").Where("session_hash=?", previousHash).Limit(1).Find(&current).Error; e != nil {
+						return e
+					}
+					if isLiveGuest(current) {
+						return guestLinkUnavailable()
+					}
+				}
+				gc = &guestContext{Guest: existing, Link: link, Meeting: m, Occurrence: o}
+				if denial, e := guestDenial(tx, gc, now); e != nil {
+					return e
+				} else if denial != "" {
+					return guestLinkUnavailable()
+				}
+				if !input.RecoverOnly {
+					q, e := loadGuestRequest(tx, existing)
+					if e != nil {
+						return e
+					}
+					if name != existing.DisplayName || company != q.CompanyName {
+						return &apiError{409, "guest_retry_details_changed", "Use the same name and company to retry this join request.", nil}
+					}
+				}
+				var e error
+				view, e = loadGuestSessionView(tx, gc)
+				return e
+			}
+		}
+		if input.RecoverOnly {
+			return guestLinkUnavailable()
 		}
 		reason, e := guestLinkRefusal(tx, link, m, o, now)
 		if e != nil {
@@ -1315,15 +1491,17 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if res.RowsAffected != 1 {
 			return &guestRefusal{link: link, reason: "used_up"}
 		}
-		var sessionHash string
-		if token, sessionHash, e = newMeetingGuestToken(guestSessionPrefix); e != nil {
-			return e
+		if sessionHash == "" {
+			if token, sessionHash, e = newMeetingGuestToken(guestSessionPrefix); e != nil {
+				return e
+			}
 		}
 		g := ConnectMeetingGuest{ID: newID("mgst"), CompanyID: link.CompanyID, MeetingID: m.ID, OccurrenceID: o.ID, ConversationID: m.ConversationID, LinkID: link.ID, DisplayName: name, SessionHash: sessionHash, State: guestWaiting, Version: 1, CreatedAt: now, CheckedAt: now}
 		if e := tx.Create(&g).Error; e != nil {
 			return e
 		}
-		if e := tx.Create(&ConnectMeetingGuestRequest{GuestID: g.ID, CompanyID: g.CompanyID, CompanyName: company, Requests: refusedBefore + 1, RequestedAt: now}).Error; e != nil {
+		joinRequest := ConnectMeetingGuestRequest{GuestID: g.ID, CompanyID: g.CompanyID, CompanyName: company, Requests: refusedBefore + 1, RequestedAt: now}
+		if e := tx.Create(&joinRequest).Error; e != nil {
 			return e
 		}
 		link.UseCount++
@@ -1332,7 +1510,11 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		// T038: the host is told someone waits (a system event: no actor).
-		return appendLobbyNotice(tx, &conversationScope{CompanyID: link.CompanyID, Conversation: room}, m, o, lobbyGuest, g.ID, g.Version, now)
+		if e := appendLobbyNotice(tx, &conversationScope{CompanyID: link.CompanyID, Conversation: room}, m, o, lobbyGuest, g.ID, g.Version, now); e != nil {
+			return e
+		}
+		view, e = guestSessionViewWithState(tx, gc, &joinRequest, &lobby)
+		return e
 	})
 	var refused *guestRefusal
 	if errors.As(e, &refused) {
@@ -1344,18 +1526,14 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 		return guestLinkUnavailable()
 	}
 	if e != nil {
+		var api *apiError
+		if !errors.As(e, &api) || api.Status >= http.StatusInternalServerError {
+			refund()
+		}
 		return e
 	}
-	s.guestRedeems.refund(address)
+	refund()
 	s.sendMeetingHandFrames(frames)
-	var view guestSessionView
-	if e := s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
-		var e error
-		view, e = loadGuestSessionView(tx, gc)
-		return e
-	}); e != nil {
-		return e
-	}
 	s.setGuestCookie(w, token, gc.Occurrence.EndAt.Add(meetingGuestOverrun))
 	return respond(w, 200, view)
 }
@@ -1372,7 +1550,7 @@ func (s *Server) withMeetingGuestRead(r *http.Request, fn func(*gorm.DB, *guestC
 		options = append(options, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	}
 	ended := ""
-	e = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+	e = s.guestTransaction(r.Context(), func(tx *gorm.DB) error {
 		var g ConnectMeetingGuest
 		if e := tx.First(&g, "session_hash=?", hash).Error; e != nil {
 			if e == gorm.ErrRecordNotFound {

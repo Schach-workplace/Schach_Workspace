@@ -166,6 +166,24 @@ export function registerCallLifecycleCases(
     unbind();
   });
 
+  it("tells the server that the media is back after LiveKit repaired the link by itself", async () => {
+    // The server saw the device leave and waits for its media. Without a report
+    // it ends a call that is running again.
+    for (const [back, published] of [["reconnected", false], ["connected", true]] as const) {
+      const { reporter, events } = recorder();
+      const room = fakeRoom();
+      const unbind = bindCallLifecycleRoom(room, reporter, 5);
+      room.emit("localTrackPublished");
+      room.emit("signalReconnecting");
+      room.emit(back);
+      if (published) room.emit("localTrackPublished");
+      await wait(30);
+      expect(events()).toEqual(["1:media_active:", "2:reconnecting:network_lost", "3:media_active:"]);
+      unbind();
+      expect(room.count()).toBe(0);
+    }
+  });
+
   it("reports media_active after connecting when nothing is published or received", async () => {
     const { reporter, events } = recorder();
     const room = fakeRoom("connected");

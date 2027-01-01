@@ -10,8 +10,12 @@ import { Input } from '@/components/ui/input';
 import { ApiError, request } from '../data/api';
 import {
   DEFAULT_GUEST_LINK_USES,
+  MAX_GUEST_LINK_USES,
   guestErrorText,
   guestLinkPaths,
+  guestLinkProblem,
+  guestLinkShareable,
+  parseGuestLinks,
   guestLinkRequest,
   parseIssuedGuestLink,
   type GuestLink,
@@ -93,29 +97,66 @@ export function NewGuestLink({ company, meetingId, occurrenceId, title }: {
 }) {
   const [issued, setIssued] = useState<IssuedGuestLink | null>(null);
   const [problem, setProblem] = useState('');
+  const [uses, setUses] = useState(DEFAULT_GUEST_LINK_USES);
+  const [making, setMaking] = useState(false);
+  const [current, setCurrent] = useState<GuestLink | null>(null);
   const asked = useRef(false);
   const copyButton = useRef<HTMLButtonElement>(null);
   const make = useCallback(async () => {
     if (asked.current) return;
+    const problem = guestLinkProblem(uses, '');
+    if (problem) return setProblem(problem);
     asked.current = true;
+    setMaking(true);
     setProblem('');
     try {
       const out = parseIssuedGuestLink(
         await request(guestLinkPaths.links(company, meetingId), {
           method: 'POST',
-          body: guestLinkRequest({ occurrenceId, maxUses: DEFAULT_GUEST_LINK_USES, expiresInMinutes: null, label: '' }),
+          body: guestLinkRequest({ occurrenceId, maxUses: uses, expiresInMinutes: null, label: '' }),
         }),
       );
       if (!out) throw new Error('The link could not be read.');
       setIssued(out);
+      setCurrent(out.link);
     } catch (e) {
       asked.current = false;
       setProblem(e instanceof ApiError ? guestErrorText(e.code, e.message) : 'The guest link could not be made. Try again.');
+    } finally {
+      setMaking(false);
     }
-  }, [company, meetingId, occurrenceId]);
+  }, [company, meetingId, occurrenceId, uses]);
   useEffect(() => {
-    void make();
-  }, [make]);
+    if (!issued) return;
+    let checking = false;
+    const controller = new AbortController();
+    async function check() {
+      if (checking) return;
+      checking = true;
+      try {
+        const raw = await request(guestLinkPaths.links(company, meetingId, occurrenceId), { signal: controller.signal });
+        if (!controller.signal.aborted) {
+          const link = parseGuestLinks(raw).find((item) => item.id === issued?.link.id);
+          setCurrent(link && guestLinkShareable(link) ? link : null);
+        }
+      } catch {
+        if (!controller.signal.aborted) setCurrent(null);
+      } finally {
+        checking = false;
+      }
+    }
+    const timer = window.setInterval(() => void check(), 3000);
+    const expiry = Date.parse(issued.link.expiresAt) - Date.now();
+    const expire = expiry <= 2_147_483_647 ? window.setTimeout(() => {
+      setCurrent(null);
+      void check();
+    }, Math.max(0, expiry)) : undefined;
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.clearTimeout(expire);
+    };
+  }, [issued, company, meetingId, occurrenceId]);
   useEffect(() => {
     if (issued) copyButton.current?.focus();
   }, [issued]);
@@ -124,15 +165,23 @@ export function NewGuestLink({ company, meetingId, occurrenceId, title }: {
       <p className="meeting-meta">
         Send this link to people outside the company. They need no account, and you let each of them in.
       </p>
-      {problem ? (
-        <Alert variant="destructive">
-          <AlertDescription>{problem}</AlertDescription>
-          <Button type="button" variant="outline" onClick={() => void make()}>Try again</Button>
-        </Alert>
+      {problem && <Alert variant="destructive"><AlertDescription>{problem}</AlertDescription></Alert>}
+      {issued && current && guestLinkShareable(current) ? (
+        <GuestLinkBox issued={issued} details={current} title={title} copyRef={copyButton} />
       ) : issued ? (
-        <GuestLinkBox issued={issued} title={title} copyRef={copyButton} />
+        <>
+          <p role="status">This link is unavailable. Check guest links before sharing.</p>
+          <Button variant="outline" onClick={() => { setIssued(null); asked.current = false; }}>Create another link</Button>
+        </>
       ) : (
-        <p role="status">Making the guest link…</p>
+        <form onSubmit={(event) => { event.preventDefault(); void make(); }} noValidate>
+          <label>
+            Uses
+            <Input type="number" min={1} max={MAX_GUEST_LINK_USES} value={uses} onChange={(event) => setUses(Number(event.target.value))} />
+          </label>
+          <p>Each guest uses the link when they ask to join. Meeting seats are counted separately.</p>
+          <Button type="submit" disabled={making}>{making ? 'Creating…' : problem ? 'Try again' : 'Create guest link'}</Button>
+        </form>
       )}
     </div>
   );

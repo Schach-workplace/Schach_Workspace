@@ -15,6 +15,30 @@ import (
 	"gorm.io/gorm"
 )
 
+// A final audience check alone misses the cost of inserting every member and
+// then deleting non-hosts while the admission transaction holds the room lock.
+func TestMeetingLobbyCapturesOnlyHostRows(t *testing.T) {
+	f := newGuestFixture(t)
+	token, _ := f.issue(nil)
+	const hook = "test_lobby_recipients"
+	create := f.s.db.Callback().Create()
+	var recipients []string
+	if err := create.Before("gorm:create").Register(hook, func(tx *gorm.DB) {
+		if rows, ok := tx.Statement.ReflectValue.Interface().([]CommunicationAudience); ok {
+			for _, row := range rows {
+				recipients = append(recipients, row.UserID)
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer create.Remove(hook)
+	f.redeem(token, "Waiting visitor")
+	if len(recipients) != 1 || recipients[0] != f.owner {
+		t.Fatalf("expected only the organizer at insert time, got %v", recipients)
+	}
+}
+
 // Batch 3 integration: behaviour that only exists once the meeting tasks
 // (T036 final, T028 final, T037, T040, T038) run together.
 

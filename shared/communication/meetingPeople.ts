@@ -22,6 +22,22 @@ export const GUEST_MEETINGS_CHAT = "Meetings with guests";
 
 const conversations = (company: string) => `/companies/${encodeURIComponent(company)}/conversations`;
 
+export async function readMeetingChats(api: Pick<MeetingApi, "request">, company: string): Promise<MeetingRoom[]> {
+  const rooms = new Map<string, MeetingRoom>();
+  const cursors = new Set<string>();
+  let cursor = "";
+  while (true) {
+    const path = conversations(company) + (cursor ? `?cursor=${encodeURIComponent(cursor)}` : "");
+    const page = await api.request<{ conversations?: MeetingRoom[]; cursor?: string; hasMore?: boolean }>(path);
+    if (!Array.isArray(page.conversations)) throw new Error("The meeting chats could not be read.");
+    for (const room of page.conversations) if (room && typeof room.id === "string" && room.id) rooms.set(room.id, room);
+    if (!page.hasMore) return [...rooms.values()];
+    if (!page.cursor || cursors.has(page.cursor)) throw new Error("The meeting chat list is incomplete.");
+    cursor = page.cursor;
+    cursors.add(cursor);
+  }
+}
+
 /** The private chat with a person, or "". */
 export const directChat = (rooms: readonly MeetingRoom[], person: string): string =>
   rooms.find(({ kind, peerId }) => kind === "dm" && peerId === person)?.id ?? "";
@@ -89,7 +105,7 @@ export async function chatForPeople(
   const make = async (body: object) => (await api.request<{ id: string }>(conversations(company), "POST", body)).id;
   // The server gives the private chat that is there when these two people already have one
   if (ids.length === 1) return make({ kind: "dm", public: false, participantIds: ids });
-  const { conversations: now = [] } = await api.request<{ conversations?: MeetingRoom[] }>(conversations(company));
+  const now = await readMeetingChats(api, company);
   const known = new Map<string, readonly string[]>();
   // Without people the name counts too: another chat in which I am alone can have messages of people who left
   const title = ids.length ? groupTitle(people.map(({ name }) => name)) : GUEST_MEETINGS_CHAT;

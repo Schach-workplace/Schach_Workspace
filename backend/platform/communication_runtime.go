@@ -98,6 +98,13 @@ func ConfigureCommunication(options *Options) error {
 	if e := configureRealtime(options); e != nil {
 		return e
 	}
+	if raw := strings.TrimSpace(os.Getenv("WORKSPACE_MEETING_SHARED_LIMITS")); raw != "" {
+		enabled, e := strconv.ParseBool(raw)
+		if e != nil {
+			return invalid("WORKSPACE_MEETING_SHARED_LIMITS must be true or false")
+		}
+		options.MeetingSharedLimits = enabled
+	}
 	if e := configureRelease(options); e != nil {
 		return e
 	}

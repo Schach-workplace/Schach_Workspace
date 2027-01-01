@@ -95,20 +95,41 @@ it("has a word for every guest, and buttons only where something can be done", a
   });
   await show();
   expect(all("Kiran, guest, Waiting to join, Glass Works, Today, 3:33 pm")).toHaveLength(1);
-  for (const words of ["Sam, guest, In the meeting", "Ann, guest, Not let in", "Raj, guest, Link stopped", "Mia, guest, Left", "Leo, guest, Access ended", "Tom, guest, Removed"])
+  for (const words of ["Sam, guest, Approved", "Ann, guest, Not let in", "Raj, guest, Link stopped", "Mia, guest, Left", "Leo, guest, Access ended", "Tom, guest, Removed"])
     expect(all(words)).toHaveLength(1);
   for (const words of ["Approve Kiran", "Reject Kiran", "Remove Sam"]) expect(all(words)).toHaveLength(1);
   for (const words of ["Approve Sam", "Remove Ann", "Remove Mia"]) expect(all(words)).toHaveLength(0);
 
   await press("Approve Kiran");
-  expect(env.request).toHaveBeenCalledWith("/companies/co/meetings/m/guests/1/admit", "POST", { expectedVersion: 1 });
+  expect(env.request).toHaveBeenCalledWith("/companies/co/meetings/m/guests/1/admit", "POST", { expectedVersion: 1 }, expect.anything());
   // Putting somebody out asks first
   await press("Remove Sam");
   expect(host.textContent).toContain("Remove Sam?");
-  expect(env.request).not.toHaveBeenCalledWith("/companies/co/meetings/m/guests/2/remove", "POST", expect.anything());
+  expect(env.request).not.toHaveBeenCalledWith("/companies/co/meetings/m/guests/2/remove", "POST", expect.anything(), expect.anything());
   await press("Remove");
-  expect(env.request).toHaveBeenCalledWith("/companies/co/meetings/m/guests/2/remove", "POST", { expectedVersion: 1 });
+  expect(env.request).toHaveBeenCalledWith("/companies/co/meetings/m/guests/2/remove", "POST", { expectedVersion: 1 }, expect.anything());
 });
+
+it.each([10, 15, 25, 50, 100])("accepts rapid decisions with %d requests waiting", async (count) => {
+  let release!: (value: unknown) => void;
+  const blocked = new Promise((resolve) => { release = resolve; });
+  const waiting = Array.from({ length: count }, (_, i) => guest(String(i), 'Visitor ' + String(i).padStart(3, '0'), { state: 'waiting' }));
+  env.request.mockImplementation((path, method) => {
+    if (method !== "POST") return Promise.resolve({ guests: waiting });
+    return path.includes("/0/") ? blocked : Promise.resolve({});
+  });
+  await show();
+  expect(all("Approve Visitor ")).toHaveLength(count);
+  await press("Approve Visitor 000");
+  await press("Approve Visitor 001");
+  await press("Reject Visitor 002");
+  await press("Reject");
+  const posts = () => env.request.mock.calls.filter(([, method]) => method === "POST");
+  expect(posts()).toHaveLength(3);
+  expect(posts().map(([path]) => path.split("/").slice(-2).join("/"))).toEqual(["0/admit", "1/admit", "2/remove"]);
+  await act(async () => { release({}); });
+  expect(posts()).toHaveLength(3);
+}, 15_000);
 
 it("keeps the rows when the server is down, without buttons on old rows", async () => {
   env.request.mockResolvedValue({ guests: [guest("1", "Kiran", { state: "waiting" })] });

@@ -21,12 +21,13 @@ import {
 import { guestLivePaths, meetingLiveErrorText, parseMeetingLiveView, type MeetingLiveTransport } from '../../../shared/communication/meetingLive';
 import { moderationPaths } from '../../../shared/communication/meetingModeration';
 import { createRejoinBudget, disconnectMayRejoin, type RestoreAction } from '../../../shared/communication/callPermissions';
+import { clearGuestRedemption, createGuestRedemption, guestRedemptionStorage, loadGuestRedemption } from './guestRedemption';
 import { guestAnswerFor, guestErrorWords as errorText, guestWaitFor, type GuestAnswerKey, type GuestWait } from './GuestAnswers';
 
 export type GuestPhase = 'loading' | 'join' | 'lobby' | 'call' | 'answer';
 export type GuestMediaChoice = { audio: boolean; video: boolean };
 type GuestRetry = () => void;
-type GuestCall = <T>(path: string, body?: unknown) => Promise<T>;
+type GuestCall = <T>(path: string, body?: unknown, signal?: AbortSignal) => Promise<T>;
 
 export interface GuestAnswerState {
   key: GuestAnswerKey;
@@ -34,11 +35,15 @@ export interface GuestAnswerState {
   retry?: GuestRetry;
   /** The page also tries by itself, this often. */
   pollMs?: number;
+  retryAt?: number;
 }
 
 /** After this long without an answer of the host the page says so. */
 export const GUEST_NO_ANSWER_MS = 5 * 60_000;
 const OFFLINE_POLL_MS = 10_000;
+const jitter = (ms: number) => ms + Math.random() * Math.min(1500, ms * 0.25);
+const retryDelay = (error: unknown) =>
+  error instanceof GuestRequestError ? error.retryAfterMs : null;
 const PREVIEW_ANSWER = { too_early: 'early', locked: 'locked', full: 'full' } as const;
 
 /** Answers that keep the page the guest is on, with a message on it. */
@@ -72,13 +77,27 @@ export function useGuestSession({ fetchImpl, apiBase }: { fetchImpl: typeof fetc
   const [letIn, setLetIn] = useState(false);
 
   const call = useCallback<GuestCall>(
-    <T,>(path: string, body?: unknown) =>
-      guestRequest<T>(fetchImpl, apiBase, path, body === undefined ? {} : { method: 'POST', body }),
+    <T,>(path: string, body?: unknown, signal?: AbortSignal) =>
+      guestRequest<T>(fetchImpl, apiBase, path, body === undefined ? { signal } : { method: 'POST', body, signal }),
     [fetchImpl, apiBase],
   );
 
   // A page that is an answer is final for everything that was still under way.
   const epoch = useRef(0);
+  const pendingRead = useRef<{ epoch: number; promise: Promise<GuestSession | null> } | null>(null);
+  const checking = useRef(false);
+  const redeeming = useRef(false);
+  const retrySecret = useRef('');
+  const redemptionStorage = useRef<string | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const applySession = useCallback((next: GuestSession) => {
+    setSession((prior) => prior?.guest.id === next.guest.id && prior.guest.version > next.guest.version ? prior : next);
+  }, []);
   const show = useCallback((key: GuestAnswerKey, more: Omit<GuestAnswerState, 'key'> = {}) => {
     epoch.current++;
     setConnection(null);
@@ -88,7 +107,9 @@ export function useGuestSession({ fetchImpl, apiBase }: { fetchImpl: typeof fetc
     setPhase('answer');
   }, []);
 
+  const waitingSince = useRef(0);
   const begin = useCallback((next: GuestSession) => {
+    epoch.current++;
     setSession(next);
     setAnswer(null);
     setError('');
@@ -96,6 +117,7 @@ export function useGuestSession({ fetchImpl, apiBase }: { fetchImpl: typeof fetc
     setReminded(false);
     setSilent(false);
     setAsks((n) => n + 1);
+    waitingSince.current = Date.now();
     setPhase('lobby');
   }, []);
 
@@ -121,50 +143,85 @@ export function useGuestSession({ fetchImpl, apiBase }: { fetchImpl: typeof fetc
     show(guestAnswerFor(e), e.ended?.canAskAgain ? { retry: () => void askAgain() } : {});
   }, [show, askAgain]);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(() => {
     const at = epoch.current;
-    try {
-      const next = parseGuestSession(await call<unknown>(guestPaths.session));
-      if (at !== epoch.current) return null;
-      if (!next) throw new GuestRequestError('The meeting could not be loaded.', 0, 'invalid');
-      setSession(next);
-      setOffline(false);
-      return next;
-    } catch (e) {
-      if (at !== epoch.current) return null;
-      if (e instanceof GuestRequestError && e.status === 401) {
-        accessEnded(e);
-        return null;
+    if (pendingRead.current?.epoch === at) return pendingRead.current.promise;
+    const promise = (async () => {
+      try {
+        const next = parseGuestSession(await call<unknown>(guestPaths.session, undefined, AbortSignal.timeout(15_000)));
+        if (at !== epoch.current) return null;
+        if (!next) throw new GuestRequestError('The meeting could not be loaded.', 0, 'invalid');
+        applySession(next);
+        setOffline(false);
+        return next;
+      } catch (e) {
+        if (at !== epoch.current) return null;
+        if (e instanceof GuestRequestError && e.status === 401) {
+          accessEnded(e);
+          return null;
+        }
+        setOffline(guestAnswerFor(e) === 'offline');
+        throw e;
       }
-      setOffline(guestAnswerFor(e) === 'offline');
-      throw e;
-    }
-  }, [call, accessEnded]);
+    })();
+    pendingRead.current = { epoch: at, promise };
+    const clear = () => {
+      if (pendingRead.current?.promise === promise) pendingRead.current = null;
+    };
+    void promise.then(clear, clear);
+    return promise;
+  }, [call, accessEnded, applySession]);
 
   // Looks at the link: what meeting it is and whether it is open. An older
   // server does not know this question; then the form asks without it.
   const check = useCallback(async function run(): Promise<void> {
+    if (checking.current) return;
+    checking.current = true;
     setBusy(true);
     let next: GuestPreview | null = null;
     try {
-      next = parseGuestPreview(await call<unknown>(guestPaths.preview, { token: invite }));
+      if (retrySecret.current) {
+        try {
+          const recovered = parseGuestSession(await call<unknown>(guestPaths.redeem, {
+            token: invite, retrySecret: retrySecret.current, recoverOnly: true,
+          }, AbortSignal.timeout(35_000)));
+          if (recovered) {
+            clearGuestRedemption(redemptionStorage.current);
+            retrySecret.current = '';
+            return begin(recovered);
+          }
+        } catch (e) {
+          if (!(e instanceof GuestRequestError) || e.status !== 404) throw e;
+        }
+      }
+      next = parseGuestPreview(await call<unknown>(guestPaths.preview, { token: invite }, AbortSignal.timeout(35_000)));
     } catch (e) {
       const key = guestAnswerFor(e);
       if (key === 'expired') return show(key);
-      if (key === 'offline') return show(key, { retry: () => void run(), pollMs: OFFLINE_POLL_MS });
+      if (key === 'tooManyTries') {
+        const delay = jitter(retryDelay(e) ?? 900_000);
+        return show(key, { retry: () => void run(), pollMs: delay, retryAt: Date.now() + delay });
+      }
+      if (key === 'offline' || key === 'serviceDown') return show(key, { retry: () => void run(), pollMs: OFFLINE_POLL_MS });
     } finally {
+      checking.current = false;
       setBusy(false);
     }
     setPreview(next);
     if (next && next.state !== 'open') return show(PREVIEW_ANSWER[next.state], { retry: () => void run(), pollMs: next.pollAfterMs });
     setAnswer(null);
     setPhase('join');
-  }, [call, invite, show]);
+  }, [call, invite, show, begin]);
 
   // First load: an invite is looked at; without one, an existing guest
   // session (a reload while waiting) continues, otherwise nothing.
   const start = useCallback(async function run(): Promise<void> {
-    if (invite) return check();
+    if (invite) {
+      redemptionStorage.current = await guestRedemptionStorage(invite);
+      retrySecret.current = loadGuestRedemption(redemptionStorage.current);
+      if (mounted.current) return check();
+      return;
+    }
     try {
       const next = await refresh();
       if (next) begin(next);
@@ -180,50 +237,111 @@ export function useGuestSession({ fetchImpl, apiBase }: { fetchImpl: typeof fetc
     void start();
   }, [start]);
 
-  // The lobby (and the call) re-check the guest's access on every poll: a
-  // removal, revocation or cancellation ends the page within one interval.
   const poll = session?.pollAfterMs ?? 3000;
   const live = phase === 'lobby' || phase === 'call';
+  const waiting = phase === 'lobby' && session?.guest.state === 'waiting';
+  // Waiting stays responsive. Connected participants and background pages
+  // reconcile less often, and reconnecting clients request a fresh snapshot.
   useEffect(() => {
     if (!live) return;
-    const again = () => void refresh().catch(() => undefined);
-    const timer = window.setInterval(again, poll);
-    window.addEventListener('online', again);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('online', again);
+    let stopped = false;
+    let running = false;
+    let failures = 0;
+    let retryAt = 0;
+    let timer: number;
+    const interval = () => {
+      if (document.hidden) return Math.max(15_000, poll);
+      if (connected) return Math.max(8000, poll);
+      if (waiting && Date.now() - waitingSince.current >= 60_000) return Math.max(6000, poll * 2);
+      return poll;
     };
-  }, [live, poll, refresh]);
+    const schedule = (ms: number) => {
+      if (!stopped) timer = window.setTimeout(() => void again(), jitter(ms));
+    };
+    async function again() {
+      if (running || stopped) return;
+      window.clearTimeout(timer);
+      if (Date.now() < retryAt) {
+        schedule(retryAt - Date.now());
+        return;
+      }
+      running = true;
+      try {
+        await refresh();
+        failures = 0;
+      } catch (error) {
+        failures++;
+        retryAt = Date.now() + Math.max(retryDelay(error) ?? 0, Math.min(60_000, poll * 2 ** Math.min(failures, 6)));
+      } finally {
+        running = false;
+        schedule(Math.max(interval(), retryAt - Date.now()));
+      }
+    }
+    const foreground = () => { if (!document.hidden) void again(); };
+    schedule(interval());
+    window.addEventListener('online', foreground);
+    document.addEventListener('visibilitychange', foreground);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      window.removeEventListener('online', foreground);
+      document.removeEventListener('visibilitychange', foreground);
+    };
+  }, [live, poll, connected, waiting, refresh]);
 
-  // Too early, locked, full or no internet: the page changes by itself.
   useEffect(() => {
     if (phase !== 'answer' || !answer?.pollMs || !answer.retry) return;
-    const again = answer.retry;
-    const timer = window.setInterval(again, answer.pollMs);
-    window.addEventListener('online', again);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('online', again);
-    };
+    const timer = window.setTimeout(answer.retry, Math.max(0,
+      answer.retryAt === undefined ? jitter(answer.pollMs) : answer.retryAt - Date.now()));
+    return () => window.clearTimeout(timer);
   }, [phase, answer]);
 
   async function redeem() {
+    if (redeeming.current) return;
     const found = { name: guestNameProblem(name), company: preview ? guestCompanyProblem(company) : '' };
     setProblems(found);
     if (found.name || found.company) return;
+    redeeming.current = true;
     setBusy(true);
     setError('');
     try {
-      // An older server refuses a request with a company in it.
-      const body = { token: invite, displayName: name.trim(), ...(preview && company.trim() ? { company: company.trim() } : {}) };
-      const next = parseGuestSession(await call<unknown>(guestPaths.redeem, body));
+      // Older servers reject unrecognized request fields.
+      if (preview?.retrySupported) retrySecret.current ||= createGuestRedemption(redemptionStorage.current);
+      const body = {
+        token: invite, displayName: name.trim(),
+        ...(retrySecret.current ? { retrySecret: retrySecret.current } : {}),
+        ...(preview && company.trim() ? { company: company.trim() } : {}),
+      };
+      const submit = () => call<unknown>(guestPaths.redeem, body, AbortSignal.timeout(45_000));
+      let response: unknown;
+      try {
+        response = await submit();
+      } catch (e) {
+        // This response is sent before reserving an attempt or starting a write.
+        // Transport timeouts and generic 503s have an unknown outcome.
+        if (!(e instanceof GuestRequestError) || e.code !== 'guest_entry_busy') throw e;
+        const delay = jitter(e.retryAfterMs ?? 1000);
+        if (delay > 5000) throw e;
+        await new Promise((resolve) => window.setTimeout(resolve, delay));
+        if (!mounted.current) return;
+        response = await submit();
+      }
+      if (!mounted.current) return;
+      const next = parseGuestSession(response);
       if (!next) throw new GuestRequestError('The meeting could not be loaded.', 0, 'invalid');
+      clearGuestRedemption(redemptionStorage.current);
+      retrySecret.current = '';
       begin(next);
     } catch (e) {
       const key = guestAnswerFor(e);
-      if (staysOnPage(key)) setError(errorText(e, 'The meeting link could not be used. Try again.'));
+      if (key === 'tooManyTries') {
+        const delay = jitter(retryDelay(e) ?? 900_000);
+        // A rejected queue or rate-limit request has not changed a guest.
+        show(key, { retry: () => void check(), pollMs: delay, retryAt: Date.now() + delay });
+      } else if (staysOnPage(key)) setError(errorText(e, 'The meeting link could not be used. Try again.'));
       else show(key, preview ? { retry: () => void check(), pollMs: preview.pollAfterMs } : { retry: () => void redeem() });
     } finally {
+      redeeming.current = false;
       setBusy(false);
     }
   }
@@ -248,8 +366,9 @@ export function useGuestSession({ fetchImpl, apiBase }: { fetchImpl: typeof fetc
     setError('');
     try {
       const next = parseGuestSession(await call<unknown>(guestPaths.remind, {}));
-      if (next) setSession(next);
+      if (next) applySession(next);
       setReminded(true);
+      waitingSince.current = Date.now();
       setSilent(false);
       setAsks((n) => n + 1);
     } catch (e) {
@@ -368,14 +487,16 @@ export function useGuestSession({ fetchImpl, apiBase }: { fetchImpl: typeof fetc
     setPhase('lobby');
   }
 
-  function failed(e: Error) {
+  // One function for the whole meeting: LiveKitRoom connects again for a new
+  // one, and that stops a repair of the link that is under way.
+  const failed = useCallback((e: Error) => {
     if (joining.current) return; // A refused token is replaced by itself.
     setError(
       /^(Not|Overconstrained)/.test(e.name)
         ? 'The microphone or camera did not start. Check the settings of this site in your browser.'
         : 'The connection to the meeting did not work.',
     );
-  }
+  }, []);
 
   // T039: the guest lifts a host's restriction on itself (consent); the
   // server answers whether the audio lock allows it.

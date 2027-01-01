@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Linking, Platform, Share } from "react-native";
 import {
+  DEFAULT_GUEST_LINK_USES,
   guestErrorText,
   guestLinkPaths,
   guestLinkProblem,
@@ -11,13 +12,17 @@ import {
   guestLinkShareable,
   mergeMeetingGuestPages,
   parseGuestHistoryPage,
-  parseGuestLinks,
+  mergeGuestLinkPages,
+  parseGuestLinkPage,
   parseIssuedGuestLink,
+  parseMeetingGuest,
   type GuestLink,
   type MeetingGuest,
 } from "../../../../shared/communication/meetingGuests";
 import { clearDraft, readDraft, writeDraft, type DraftScope } from "../../../../shared/communication/drafts";
 import { client, NativeApiError } from "../../client";
+import { withinMeetingDecisionDeadline } from "../../../../shared/communication/meetingDecisions";
+import { useMeetingDecisions } from "../../useMeetingDecisions";
 import { useMeetingPoll } from "../../useMeetingPoll";
 import { isRefused, notAvailableText } from "../shell/accessRule";
 import { useUnsavedForm } from "../shell/unsavedForm";
@@ -25,7 +30,7 @@ import { useUnsavedForm } from "../shell/unsavedForm";
 const REFRESH_MS = 5000;
 const LONGEST_TIMER_MS = 2_147_483_647;
 
-export const GUEST_COUNTS = [1, 5, 10, 25, 50] as const;
+export const GUEST_COUNTS = [1, 5, 10, 15, 25, 50, 100, 500] as const;
 /** "Works for", in minutes. null: until the meeting ends. */
 export type LinkEnd = null | 60 | 1440;
 export type ShareWay = "message" | "email" | "other";
@@ -72,6 +77,8 @@ export function keptGuestLink(place: Place): Issued | null {
 export function useGuestLinks({ company, meetingId, occurrenceId, withLinks, reconnecting = false }: GuestLinksOptions) {
   const [older, setOlder] = useState<MeetingGuest[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
+  const [olderLinks, setOlderLinks] = useState<GuestLink[]>([]);
+  const [olderLinkCursor, setOlderLinkCursor] = useState<string | null>(null);
   const read = useCallback(async () => {
     const [raw, list] = await Promise.all([
       client.request<{ guests?: unknown }>(guestLinkPaths.guests(company, meetingId, occurrenceId)),
@@ -79,19 +86,22 @@ export function useGuestLinks({ company, meetingId, occurrenceId, withLinks, rec
     ]);
     if (!Array.isArray(raw?.guests) || (withLinks && !Array.isArray(list?.links)))
       throw new Error("The guests did not load. Try again.");
-    return { ...parseGuestHistoryPage(raw), links: parseGuestLinks(list) };
+    return { ...parseGuestHistoryPage(raw), ...parseGuestLinkPage(list) };
   }, [company, meetingId, occurrenceId, withLinks]);
-  const { data, error: readProblem, denied, refresh } = useMeetingPoll(read, REFRESH_MS, readWords);
+  const { data, error: readProblem, denied, refresh, apply } = useMeetingPoll(read, REFRESH_MS, readWords);
   const links = data?.links;
   const next = cursor ?? data?.nextHistoryCursor;
+  const nextLink = olderLinkCursor ?? data?.nextLinkCursor;
   const ready = !!data && !readProblem && !reconnecting;
 
-  const [uses, setUses] = useState<number>(1);
+  const [uses, setUses] = useState<number>(DEFAULT_GUEST_LINK_USES);
   const [end, setEnd] = useState<LinkEnd>(null);
   const [label, setLabel] = useState("");
   const typed = !!label;
   const sent = useUnsavedForm(typed);
   const [busy, setBusy] = useState("");
+  const decisions = useMeetingDecisions(company, meetingId, occurrenceId);
+  const { pending, errors: rowErrors } = decisions;
   const [problem, setProblem] = useState("");
   const [issued, setIssued] = useState<Issued | null>(() =>
     withLinks ? keptGuestLink({ company, meetingId, occurrenceId }) : null,
@@ -106,6 +116,10 @@ export function useGuestLinks({ company, meetingId, occurrenceId, withLinks, rec
   if (denied && (older.length || cursor !== null)) {
     setOlder([]);
     setCursor(null);
+  }
+  if (denied && (olderLinks.length || olderLinkCursor !== null)) {
+    setOlderLinks([]);
+    setOlderLinkCursor(null);
   }
   if (denied && typed) setLabel("");
   if (issued && (denied || !guestLinkShareable(issued.link, links))) setIssued(null);
@@ -146,6 +160,24 @@ export function useGuestLinks({ company, meetingId, occurrenceId, withLinks, rec
   }
   const post = (path: string, body: object) => client.request<unknown>(path, "POST", body);
 
+  async function decide(guest: MeetingGuest, action: "admit" | "remove") {
+    if (!ready) return false;
+    return decisions.run(guest.id, async () => {
+      try {
+        const path = action === "admit" ? guestLinkPaths.admit : guestLinkPaths.remove;
+        const response = await withinMeetingDecisionDeadline((signal) => client.request<{ guest?: unknown }>(
+          path(company, meetingId, guest.id), "POST", { expectedVersion: guest.version }, signal,
+        ));
+        const row = parseMeetingGuest(response?.guest);
+        if (row) apply((before) => ({ ...before, guests: before.guests.map((item) => item.id === row.id && item.version < row.version ? row : item) }));
+      } catch (error) {
+        throw new Error(words(error, "The decision could not be confirmed. Try again."));
+      } finally {
+        await refresh();
+      }
+    });
+  }
+
   // Not in `act`: the list asks for earlier guests by itself, and a tap on Approve must work meanwhile
   const reading = useRef(false);
   const [earlierBusy, setEarlierBusy] = useState(false);
@@ -172,8 +204,14 @@ export function useGuestLinks({ company, meetingId, occurrenceId, withLinks, rec
 
   return {
     guests: data ? mergeMeetingGuestPages(data.guests, older) : [],
-    /** All links of this date, the newest first. */
-    links: links ?? [],
+    /** Current links followed by the loaded pages of older links. */
+    links: data ? mergeGuestLinkPages(data.links, olderLinks) : [],
+    hasEarlierLinks: !!nextLink,
+    loadEarlierLinks: () => nextLink && act("link-history", async () => {
+      const page = parseGuestLinkPage(await client.request<unknown>(guestLinkPaths.links(company, meetingId, occurrenceId, nextLink)));
+      setOlderLinks((before) => mergeGuestLinkPages(before, page.links));
+      setOlderLinkCursor(page.nextLinkCursor);
+    }),
     loading: !data && !readProblem,
     /** false: what is here may be old, so nothing can be changed. */
     ready,
@@ -182,6 +220,8 @@ export function useGuestLinks({ company, meetingId, occurrenceId, withLinks, rec
     readProblem,
     problem,
     busy,
+    pending,
+    rowErrors,
     retry: () => void refresh(),
 
     uses,
@@ -217,17 +257,11 @@ export function useGuestLinks({ company, meetingId, occurrenceId, withLinks, rec
     stop: (link: string) =>
       act("stop" + link, async () => {
         await post(guestLinkPaths.revoke(company, meetingId, link), {});
+        setOlderLinks((previous) => previous.map((row) => row.id === link ? { ...row, state: "revoked" } : row));
         setIssued((now) => (now?.link.id === link ? null : now));
       }),
-    admit: (guest: MeetingGuest) =>
-      act("admit" + guest.id, () =>
-        post(guestLinkPaths.admit(company, meetingId, guest.id), { expectedVersion: guest.version }),
-      ),
-    /** Turns a waiting guest away, or puts an admitted one out. */
-    remove: (guest: MeetingGuest) =>
-      act("remove" + guest.id, () =>
-        post(guestLinkPaths.remove(company, meetingId, guest.id), { expectedVersion: guest.version }),
-      ),
+    admit: (guest: MeetingGuest) => decide(guest, "admit"),
+    remove: (guest: MeetingGuest) => decide(guest, "remove"),
     /** null: there are no earlier guests. */
     loadEarlier: next ? () => readEarlier(next) : null,
     earlierBusy,

@@ -271,6 +271,11 @@ function Links({
             );
           })
         : null}
+      {ready && showLinks && guest.hasEarlierLinks ? (
+        <View style={styles.body}>
+          <TextButton label={guest.busy === "link-history" ? "Loading links…" : "Load earlier links"} onPress={() => void guest.loadEarlierLinks()} />
+        </View>
+      ) : null}
       {ready ? (
         <MenuRow
           icon={icons.people}

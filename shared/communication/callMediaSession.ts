@@ -56,9 +56,15 @@ export interface MediaPublicationLike {
 interface ParticipantLike {
   trackPublications?: Map<string, MediaPublicationLike>;
 }
+interface LinkLike {
+  /** RTCPeerConnectionState. */
+  getConnectionState(): string;
+}
 export interface MediaRoomLike {
   /** livekit-client ConnectionState ("connected", "reconnecting", ...). */
   state?: string;
+  /** The peer connections; gone while LiveKit builds new ones. */
+  engine?: { pcManager?: { publisher?: LinkLike; subscriber?: LinkLike } };
   on(event: string, listener: (...args: any[]) => void): unknown;
   off(event: string, listener: (...args: any[]) => void): unknown;
   localParticipant?: ParticipantLike & { setCameraEnabled?: (enabled: boolean) => Promise<unknown> };
@@ -101,6 +107,12 @@ export interface CallMediaSession {
 }
 
 const TICK_MS = 1_000;
+/**
+ * How long a peer connection may be down before the call says "reconnecting".
+ * WebRTC itself waits some seconds before it calls a link disconnected, so
+ * this only leaves out a gap that heals at once (Wi-Fi to mobile data).
+ */
+export const CALL_LINK_LOST_MS = 1_000;
 const DECODE_WATCH_MS = 120_000;
 const JOIN_SAMPLE_AFTER_MS = 20_000;
 /** A camera that could not start is tried once more after this wait. */
@@ -151,6 +163,8 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
   let lastSample = 0;
   let counters: StatsCounters | undefined;
   let sampling = false;
+  let roomReconnecting = false;
+  let linkLostAt: number | undefined;
 
   const emit = () => {
     if (!stopped) options.onState({ ...state, videoCap: cap, notice: state.failure ? "" : remoteVideoNotice(cap) || cameraNotice });
@@ -164,6 +178,27 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
     }
     publication.setEnabled?.(true);
     publication.setVideoQuality?.(CALL_VIDEO_QUALITY[cap]);
+  };
+
+  const updateReconnecting = () => {
+    const next = roomReconnecting || (linkLostAt !== undefined && now() - linkLostAt >= CALL_LINK_LOST_MS);
+    if (next === state.reconnecting) return;
+    state.reconnecting = next;
+    emit();
+  };
+  /**
+   * LiveKit reports "reconnecting" only when its first quiet attempt has
+   * failed, up to half a minute after the network went. The peer connections
+   * know it much earlier, so they decide what the person is told.
+   */
+  const watchLink = () => {
+    if (!state.connected) return;
+    const { publisher, subscriber } = room.engine?.pcManager ?? {};
+    const links = [publisher, subscriber].filter((link) => !!link).map((link) => link.getConnectionState());
+    if (links.some((link) => link === "disconnected" || link === "failed")) linkLostAt ??= now();
+    // "new" is a side that is not in use. A new attempt ("connecting") is not a connection yet.
+    else if (links.includes("connected") && links.every((link) => link === "connected" || link === "new")) linkLostAt = undefined;
+    updateReconnecting();
   };
 
   const signaled = () => {
@@ -183,7 +218,8 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
       () => {
         if (state.failure) return;
         // Also after LiveKit gave up and the call joined again: then no "reconnected" comes
-        state.reconnecting = false;
+        roomReconnecting = state.reconnecting = false;
+        linkLostAt = undefined;
         markConnected();
         emit();
       },
@@ -222,15 +258,16 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
     [
       CALL_ROOM_EVENTS.Reconnecting,
       () => {
-        state.reconnecting = true;
-        emit();
+        roomReconnecting = true;
+        updateReconnecting();
       },
     ],
     [
       CALL_ROOM_EVENTS.Reconnected,
       () => {
-        state.reconnecting = false;
-        emit();
+        roomReconnecting = false;
+        linkLostAt = undefined;
+        updateReconnecting();
       },
     ],
   ];
@@ -241,7 +278,7 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
   // already happened and then reporting a false connectivity failure.
   if (room.state === "connected" || room.state === "reconnecting") {
     markConnected();
-    state.reconnecting = room.state === "reconnecting";
+    roomReconnecting = state.reconnecting = room.state === "reconnecting";
     const local = each(room.localParticipant?.trackPublications);
     micPublished = local.some((p) => p.source === "microphone");
     cameraRequested = local.some((p) => p.source === "camera");
@@ -282,6 +319,7 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
 
   async function tick() {
     if (stopped) return;
+    watchLink();
     const elapsed = now() - start;
     if (
       shouldPublishCamera({

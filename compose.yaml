@@ -89,6 +89,7 @@ services:
       CONNECT_REALTIME_BROKER: ${CONNECT_REALTIME_BROKER:-}
       CONNECT_REDIS_URL: ${CONNECT_REDIS_URL:-}
       CONNECT_REDIS_STREAM: ${CONNECT_REDIS_STREAM:-}
+      WORKSPACE_MEETING_SHARED_LIMITS: ${WORKSPACE_MEETING_SHARED_LIMITS:-false}
       # T056: Connect 2.0 release cohort gate (docs/connect-2.0/runbooks/CANARY_ROLLOUT.md).
       # Empty: enforced when ENVIRONMENT=production, off otherwise.
       CONNECT_RELEASE_GATE: ${CONNECT_RELEASE_GATE:-}

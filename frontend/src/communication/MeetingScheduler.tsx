@@ -37,7 +37,7 @@ import type { PrejoinDevices } from '../../../shared/communication/meetingLobby'
 import { MeetingBreakouts } from './BreakoutManager';
 import { MeetingModerationPanel } from './MeetingModerationPanel';
 import { OccurrenceCallRecordings } from './CallRecordings';
-import { chatForPeople, type MeetingApi } from '../../../shared/communication/meetingPeople';
+import { chatForPeople, readMeetingChats, type MeetingApi } from '../../../shared/communication/meetingPeople';
 import { moderationPaths } from '../../../shared/communication/meetingModeration';
 import type { RecapPerson } from './MeetingRecap';
 import './MeetingDialogs.css';
@@ -1301,9 +1301,7 @@ export function ScheduleMeetingDialog({
   const waiting = !!chosenRoom && (!memberResult || memberResult.failed);
   useEffect(() => {
     const controller = new AbortController();
-    void request<{ conversations?: MeetingRoom[] }>(`/companies/${encodeURIComponent(company)}/conversations`, {
-      signal: controller.signal,
-    }).then(({ conversations }) => {
+    void readMeetingChats({ request: (path) => request(path, { signal: controller.signal }) }, company).then((conversations) => {
       if (controller.signal.aborted) return;
       setRoomList({
         rooms: (conversations ?? []).filter((room) => room && typeof room.id === 'string'),

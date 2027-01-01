@@ -85,9 +85,9 @@ it("decides with the version of the person and changes the rules of the waiting 
   await act(async () => state.setMode("everyone"));
   const lobby = "/companies/co/meetings/m/lobby";
   expect(posts()).toEqual([
-    [`${lobby}/waits/admit`, "POST", { expectedVersion: 5 }],
-    [`${lobby}/waits/reject`, "POST", { expectedVersion: 5 }],
-    [`${lobby}/in/remove`, "POST", { expectedVersion: 2 }],
+    [`${lobby}/waits/admit`, "POST", { expectedVersion: 5 }, expect.anything()],
+    [`${lobby}/waits/reject`, "POST", { expectedVersion: 5 }, expect.anything()],
+    [`${lobby}/in/remove`, "POST", { expectedVersion: 2 }, expect.anything()],
     [`${lobby}/lock`, "POST", { occurrenceId: "o", locked: true }],
     [`${lobby}/settings`, "POST", { occurrenceId: "o", lobbyMode: "everyone" }],
   ]);

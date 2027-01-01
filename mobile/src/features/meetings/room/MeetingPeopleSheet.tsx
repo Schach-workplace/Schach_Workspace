@@ -68,7 +68,7 @@ export function MeetingPeopleSheet({
   const removed = host ? (moderation?.participants.filter((one) => one.removed) ?? []) : [];
   const settings = lobby.lobby?.lobby;
   return (
-    <Sheet open={open} title="People" onClose={onClose} error={error || lobby.notice || undefined}>
+    <Sheet open={open} title="People" onClose={onClose} error={error || lobby.notice || lobby.decisionNotice || undefined}>
       {moderation && !moderation.hostAvailable ? (
         <View style={styles.notice}>
           <Notice
@@ -98,7 +98,7 @@ export function MeetingPeopleSheet({
                   <Button
                     label={lobbyWords.refuse}
                     spokenLabel={`${lobbyWords.refuse} ${name}`}
-                    busy={lobby.busy === `reject${entry.id}`}
+                    busy={lobby.pending?.has(entry.id)}
                     onPress={() => void lobby.refuse(entry)}
                     testID="meeting-reject"
                   />
@@ -106,11 +106,12 @@ export function MeetingPeopleSheet({
                     kind="dark"
                     label={lobbyWords.letIn}
                     spokenLabel={`${lobbyWords.letIn} ${name}`}
-                    busy={lobby.busy === `admit${entry.id}`}
+                    busy={lobby.pending?.has(entry.id)}
                     onPress={() => void lobby.letIn(entry)}
                     testID="meeting-approve"
                   />
                 </View>
+                {lobby.rowErrors?.[entry.id] ? <Text style={styles.second}>{lobby.rowErrors[entry.id]}</Text> : null}
               </View>
             );
           })}

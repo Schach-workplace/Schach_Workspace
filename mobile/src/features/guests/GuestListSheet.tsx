@@ -33,9 +33,11 @@ function Guests({ company, meetingId, occurrenceId, reconnecting = false, onClos
   const list = useGuestLinks({ company, meetingId, occurrenceId, withLinks: false, reconnecting });
   const [now] = useState(() => Date.now());
   const [asked, setAsked] = useState<MeetingGuest | null>(null);
-  const { guests, ready, busy } = list;
+  const { guests, ready, pending, rowErrors } = list;
   const zone = deviceTimeZone("UTC");
   const wait = asked?.state === "waiting";
+  const visibleGuestIds = new Set(guests.map((guest) => guest.id));
+  const hiddenFailure = Object.keys(rowErrors).some((id) => !visibleGuestIds.has(id));
 
   function lineOf(guest: MeetingGuest) {
     const at = Date.parse(guest.requestedAt || guest.createdAt);
@@ -48,7 +50,6 @@ function Guests({ company, meetingId, occurrenceId, reconnecting = false, onClos
     <Sheet
       open
       title="Guests"
-      busy={!!busy}
       error={asked ? undefined : list.problem || list.earlierProblem || undefined}
       onClose={onClose}
     >
@@ -57,6 +58,9 @@ function Guests({ company, meetingId, occurrenceId, reconnecting = false, onClos
         {reconnecting ? <Notice text="Checking your access. One moment." /> : null}
         {list.readProblem ? (
           <Notice kind="red" text={list.readProblem} action={{ label: "Try again", onPress: list.retry }} />
+        ) : null}
+        {ready && hiddenFailure ? (
+          <Notice kind="red" text="A decision could not be confirmed." action={{ label: "Refresh", onPress: list.retry }} />
         ) : null}
         {ready && !guests.length ? (
           <Text style={styles.note}>No guests yet. A guest is here after opening a link of this meeting.</Text>
@@ -71,12 +75,14 @@ function Guests({ company, meetingId, occurrenceId, reconnecting = false, onClos
             second={lineOf(guest)}
             spokenLabel={`${guest.displayName}, guest, ${lineOf(guest)}`}
           />
+          {rowErrors[guest.id] ? <Notice kind="red" text={rowErrors[guest.id]} /> : null}
           {ready && (guest.state === "waiting" || guest.state === "admitted") ? (
             <View style={styles.actions}>
               <Button
                 label={guest.state === "waiting" ? "Reject" : "Remove"}
                 spokenLabel={`${guest.state === "waiting" ? "Reject" : "Remove"} ${guest.displayName}`}
                 icon={guest.state === "waiting" ? icons.rejectPerson : icons.removedPerson}
+                busy={pending.has(guest.id)}
                 onPress={() => setAsked(guest)}
               />
               {guest.state === "waiting" ? (
@@ -85,7 +91,7 @@ function Guests({ company, meetingId, occurrenceId, reconnecting = false, onClos
                   label="Approve"
                   spokenLabel={`Approve ${guest.displayName}`}
                   icon={icons.reviewer}
-                  busy={busy === "admit" + guest.id}
+                  busy={pending.has(guest.id)}
                   busyLabel="Approving…"
                   onPress={() => void list.admit(guest)}
                 />
@@ -110,8 +116,8 @@ function Guests({ company, meetingId, occurrenceId, reconnecting = false, onClos
         confirmLabel={wait ? "Reject" : "Remove"}
         confirmIcon={wait ? icons.rejectPerson : icons.removedPerson}
         danger
-        busy={busy.startsWith("remove")}
-        error={list.problem || undefined}
+        busy={!!asked && pending.has(asked.id)}
+        error={asked ? rowErrors[asked.id] || undefined : undefined}
         onClose={() => setAsked(null)}
         onConfirm={() => {
           if (!asked) return;

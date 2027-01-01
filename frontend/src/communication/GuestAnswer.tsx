@@ -85,7 +85,7 @@ export function GuestAnswer({ answer, startAt, error, busy }: { answer: GuestAns
       text={text}
       error={error}
       actions={[
-        ...(page.action && answer.retry ? [{ label: page.action, icon: RefreshCw, main: true, busy, onClick: answer.retry }] : []),
+        ...(page.action && answer.retry && answer.retryAt === undefined ? [{ label: page.action, icon: RefreshCw, main: true, busy, onClick: answer.retry }] : []),
         { label: 'Close this page', onClick: close },
       ]}
     >

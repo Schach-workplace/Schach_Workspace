@@ -83,6 +83,7 @@ const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeA
 
 beforeEach(() => {
   calls = [];
+  sessionStorage.clear();
   room.permissions.canPublishSources = [1, 2];
   room.connection = 'connected';
   room.microphone.mockClear();
@@ -95,6 +96,48 @@ afterEach(() => {
 });
 
 describe('joining', () => {
+  it('reduces long waiting-room polling and still checks immediately after reconnecting', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    answer = (url) => url.endsWith('/preview') ? json(previewBody())
+      : json({ ...sessionBody('waiting'), pollAfterMs: 3000 });
+    try {
+      render(page());
+      await askToJoin();
+      await screen.findByRole('heading', { name: 'Waiting for Founder to let you in' });
+      await pass(60_000);
+      const firstWindow = callsTo('/session').length;
+      expect(firstWindow).toBe(20);
+      await pass(30_000);
+      expect(callsTo('/session')).toHaveLength(firstWindow + 5);
+      await act(async () => { window.dispatchEvent(new Event('online')); });
+      expect(callsTo('/session')).toHaveLength(firstWindow + 6);
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  it('recovers the committed guest after the reply is lost and the invitation is reopened', async () => {
+    answer = (url) => {
+      if (url.endsWith('/preview')) return json({ ...previewBody(), retrySupported: true });
+      if (url.endsWith('/redeem')) throw new TypeError('Network request failed');
+      return json({}, 404);
+    };
+    render(page());
+    await askToJoin();
+    await waitFor(() => expect(callsTo('/redeem')).toHaveLength(1));
+    const request = callsTo('/redeem')[0].body as { retrySecret: string };
+    expect(request.retrySecret).toMatch(/^[a-f0-9]{64}$/);
+    cleanup();
+    window.history.replaceState(null, '', `/#/meet?invite=${INVITE}`);
+    answer = (url) => url.endsWith('/redeem') ? json(sessionBody('waiting')) : refusal('invite_unavailable', 404);
+    render(page());
+    await screen.findByRole('heading', { name: 'Waiting for Founder to let you in' });
+    expect(callsTo('/redeem')).toHaveLength(2);
+    expect(callsTo('/redeem')[1].body).toEqual({ token: INVITE, retrySecret: request.retrySecret, recoverOnly: true });
+    expect(callsTo('/preview')).toHaveLength(1);
+    expect(sessionStorage.length).toBe(0);
+  });
   it('shows the meeting before the name and sends the company', async () => {
     answer = (url) => {
       if (url.endsWith('/preview')) return json(previewBody());
@@ -238,8 +281,32 @@ describe('joining', () => {
     expect(await screen.findByRole('heading', { name: 'The meeting has not started' })).toBeTruthy();
     expect(screen.getByText(/This page will change by itself\./)).toBeTruthy();
     state = 'open';
-    await pass(60_100);
+    await pass(61_600);
     expect(await screen.findByRole('button', { name: 'Ask to join' })).toBeTruthy();
+  });
+
+  it('honours Retry-After and retries only an entry rejected before its write', async () => {
+    let writes = 0;
+    answer = (url) => {
+      if (url.endsWith('/preview')) return json(previewBody());
+      if (url.endsWith('/session')) return json(sessionBody('waiting'));
+      if (url.endsWith('/redeem')) {
+        writes++;
+        if (writes === 1) return new Response(JSON.stringify({ error: { code: 'guest_entry_busy' } }), {
+          status: 503, headers: { 'Retry-After': '2' },
+        });
+        return json(sessionBody('waiting'));
+      }
+      return json({}, 404);
+    };
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(page());
+    await askToJoin();
+    await pass(1500);
+    expect(writes).toBe(1);
+    await pass(1250);
+    expect(writes).toBe(2);
+    expect(await screen.findByRole('heading', { name: 'Waiting for Founder to let you in' })).toBeTruthy();
   });
 
   it('keeps what was typed when the internet is gone', async () => {
@@ -424,6 +491,19 @@ describe('in the meeting', () => {
     expect(screen.getByTestId('livekit')).toBeTruthy();
   });
 
+  it('gives LiveKit one error handler for the whole meeting', async () => {
+    // LiveKitRoom connects again for a new handler, and that stops a repair of the link that is under way.
+    window.history.replaceState(null, '', '/#/meet');
+    answer = (url) => (url.endsWith('/session') ? json(sessionBody('admitted', true)) : url.endsWith('/call/token') ? grant() : json({}, 404));
+    render(page());
+    await screen.findByTestId('livekit');
+    act(() => room.props.onConnected());
+    const { onError } = room.props;
+    act(() => onError(new Error('no route')));
+    expect(await screen.findByText('The connection to the meeting did not work.')).toBeTruthy();
+    expect(room.props.onError).toBe(onError);
+  });
+
   it('joins again when LiveKit itself said goodbye while it reconnected', async () => {
     window.history.replaceState(null, '', '/#/meet');
     const tokens = ['first', 'second'];
@@ -519,7 +599,8 @@ describe('in the meeting', () => {
     expect(screen.getByTestId('livekit').getAttribute('data-audio')).toBe('false');
     act(() => room.props.onConnected()); // Reports the muted microphone.
     breakout = { ...MAIN, open: true, place: 'room', roomId: 'r1', roomName: 'Suppliers', generation: 3, announcements: [{ id: 'n', text: 'Two minutes left', authorName: 'Hana' }] };
-    for (let i = 0; i < 4; i++) await pass(1050);
+    // A connected guest reconciles on the next staggered eight-second poll.
+    for (let i = 0; i < 10; i++) await pass(1050);
     await waitFor(() => expect(screen.getByTestId('livekit').getAttribute('data-token')).toBe('room-jwt'));
     expect(callsTo('/breakouts/token').map((c) => c.body)).toEqual([
       { roomId: 'r1', generation: 3 },

@@ -36,7 +36,7 @@ export function WhoWaitsSheet({ lobby, onClose }: WhoWaitsSheetProps) {
       open
       title={lobbyWords.whoWaits}
       onClose={close}
-      error={lobby.notice || undefined}
+      error={lobby.notice || lobby.decisionNotice || undefined}
       busy={saving}
       actions={
         lobby.seatsTyped ? (
