@@ -177,7 +177,7 @@ it("asks nothing while the access is not checked, and reads after it", async () 
   expect(host.querySelector("header")?.textContent).toBe("My account|Test Person");
   env.w = { ...env.w, foreground: true };
   await show();
-  expect(env.request).toHaveBeenCalledTimes(2);
+  expect(env.request.mock.calls.map(([path]) => path)).toEqual(["/auth/mfa", "/auth/email", "/companies/c/storage"]);
 });
 
 it("does not show an answer that belongs to the rights of before", async () => {

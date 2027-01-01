@@ -16,7 +16,9 @@ import { communicationRequest } from './api';
 import ChatRecording from './ChatRecording';
 import {
   attachmentTransferLabel,
+  attachmentDeleted,
   attachmentUnavailable,
+  deletedAttachmentText,
   chatMediaBody,
   chatMediaPath,
   unavailableAttachmentLabel,
@@ -1025,6 +1027,12 @@ function ConnectView({
   const attachments = (message: Message) =>
     !message.removed &&
     message.mediaIds?.map((id) => {
+      if (attachmentDeleted(message, id))
+        return (
+          <span className="connect-file connect-file-unavailable" key={id}>
+            <FileX size={17} aria-hidden="true" /> {deletedAttachmentText}
+          </span>
+        );
       if (attachmentUnavailable(message, id))
         return (
           <span

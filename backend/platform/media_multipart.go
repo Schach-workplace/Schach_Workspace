@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -460,23 +461,16 @@ func mediaPartsMissing() error {
 	return &apiError{Status: 409, Code: "media_parts_missing", Message: "Some parts of this file have not arrived yet. Resume the upload."}
 }
 
-// mediaQuotaHolds checks the user and company quotas with extra additional
-// bytes (0 re-checks reserved usage, which already includes this file).
+// mediaQuotaHolds checks the storage of the person with extra additional bytes
+// (0 re-checks reserved usage, which already includes this file). The company
+// has no limit of its own (owner, 1 January 2027).
 func mediaQuotaHolds(tx *gorm.DB, s *Server, companyID, userID string, extra int64) error {
-	var used int64
-	if e := tx.Model(&CommunicationMedia{}).Where("company_id=? AND user_id=? AND state<>?", companyID, userID, "purged").Select("COALESCE(sum(size),0)").Scan(&used).Error; e != nil {
-		return e
-	}
-	if used+extra > s.opts.MediaUserQuotaBytes {
-		return invalid("Your media quota is full.")
-	}
-	// T044: stored call recordings count against the company quota too.
-	companyUsed, e := companyMediaBytes(tx, companyID)
+	used, e := storageUsed(tx, companyID, userID, time.Now())
 	if e != nil {
 		return e
 	}
-	if companyUsed+extra > s.opts.MediaCompanyQuotaBytes {
-		return invalid("Company media quota is full.")
+	if used+extra > s.opts.MediaUserQuotaBytes {
+		return storageFull()
 	}
 	return nil
 }

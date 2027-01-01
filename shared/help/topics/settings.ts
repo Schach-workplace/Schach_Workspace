@@ -496,6 +496,45 @@ export const settingsHelp: readonly HelpArticle[] = [
     related: ["change-my-password", "sign-out"],
   },
   {
+    id: "see-my-storage",
+    topic: "settings",
+    title: "See and free your storage",
+    summary: "You have 5 GB for your files, recordings and meeting notes. See what uses the space, save copies and delete what you do not need.",
+    words: ["storage", "space", "5 gb", "full", "delete file", "download", "quota", "limit", "mom", "minutes", "free space"],
+    web: {
+      where: ["Settings", "My account", "My storage"],
+      open: "settings",
+      steps: [
+        "Open **Settings** and press **My account**. **My storage** shows how much you use.",
+        "Press a kind, for example **Recordings**, or choose **Largest first** to find big files.",
+        "Press **Download** to save a copy on your computer.",
+        "Press **Delete**, or tick several and press **Delete** above the list. Read the question, then confirm.",
+      ],
+    },
+    app: {
+      where: ["More", "My account", "My storage"],
+      open: "/account/storage",
+      steps: [
+        "Open **More**, then **My account** and **My storage**.",
+        "Tap a kind, for example **Recordings**, or **Largest** to find big files.",
+        "Tap a file, then **Save on this phone** or **Delete for everybody**.",
+        "To delete several, tap **Choose**, tap the files, then **Delete**.",
+      ],
+    },
+    tips: [
+      "These count: files that you send in chats, recordings that you start, and the transcripts and recaps that you make. Files of tasks do not count.",
+      "A file that you forward counts for you, too.",
+      "A deleted file is gone for everybody in the chat. The message stays and says that the file was deleted. You cannot undo this.",
+      "The app and the website show the same storage.",
+    ],
+    problems: [
+      { problem: "It says that my storage is full.", answer: "Delete what you do not need. Until then you cannot send files or start a recording." },
+      { problem: "A file cannot be deleted.", answer: "Your company can keep files for a legal reason. Ask an admin." },
+      { problem: "A file has no Save or Download.", answer: "You left that chat. You can only delete the file." },
+    ],
+    related: ["delete-my-account"],
+  },
+  {
     id: "delete-my-account",
     topic: "settings",
     title: "Delete your account",

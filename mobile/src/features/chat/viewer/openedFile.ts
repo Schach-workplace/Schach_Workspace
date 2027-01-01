@@ -1,12 +1,12 @@
 // M7-T09: what the app knows about one file of a message, and nothing more.
-import { attachmentUnavailable } from "../../../../../shared/communication/media";
+import { attachmentDeleted, attachmentUnavailable } from "../../../../../shared/communication/media";
 import type { Message } from "../../shell/workspaceTypes";
 import { clockWords, dayWords } from "../logic/chatTime";
 
 export type OpenedFile = { id: string; name: string; bytes?: number; kind: "photo" | "video" | "file"; gone: boolean };
 
 export function openedFile(message: Message, id: string): OpenedFile {
-  const gone = message.removed || attachmentUnavailable(message, id);
+  const gone = message.removed || attachmentUnavailable(message, id) || attachmentDeleted(message, id);
   const image = message.images?.find((one) => one.id === id);
   if (image) return { id, name: image.fileName, kind: "photo", gone };
   const recording = message.recordings?.find((one) => one.id === id);

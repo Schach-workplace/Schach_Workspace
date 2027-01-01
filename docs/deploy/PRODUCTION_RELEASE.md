@@ -50,7 +50,6 @@ This matters because an update with database steps has no simple way back: if a 
 | `COMMUNICATION_MESSAGE_RETENTION_DAYS` | `forever` | with `365`, older messages are deleted |
 | `COMMUNICATION_MEDIA_RETENTION_DAYS` | `forever` | with `90`, older photos and files are deleted |
 | `COMMUNICATION_USER_QUOTA_BYTES` | `5368709120` (5 GB) | people run out of space early |
-| `COMMUNICATION_COMPANY_QUOTA_BYTES` | `26843545600` (25 GB) | limit for the whole company |
 | `CALL_MAX_PARTICIPANTS` | empty (500) | smaller meetings |
 | `RECORDING_RETENTION_DAYS` | empty | recordings go after 10 days, with a notice 3 days before |
 

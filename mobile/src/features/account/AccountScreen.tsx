@@ -2,6 +2,7 @@
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { storageUsedText } from "../../../../shared/communication/storage";
 import { workspaceRoleLabels } from "../../../../shared/workspaceNavigation";
 import { client } from "../../client";
 import { Avatar } from "../../ui/Avatar";
@@ -24,11 +25,12 @@ type Setting<T> = T | "loading" | "failed";
 export type AccountSettings = {
   twoStep: Setting<{ enabled: boolean; configured: boolean }>;
   email: Setting<Pick<EmailStatus, "enabled">>;
+  storage?: Setting<{ usedBytes: number; limitBytes: number }>;
 };
-const unread: AccountSettings = { twoStep: "loading", email: "loading" };
+const unread: AccountSettings = { twoStep: "loading", email: "loading", storage: "loading" };
 
 /** Which rows show, and what they say. */
-export function accountRows({ twoStep, email }: AccountSettings) {
+export function accountRows({ twoStep, email, storage = "loading" }: AccountSettings) {
   return {
     /** The second line of Two-step sign-in. null: the server is not set up for it, so there is no row. */
     twoStep:
@@ -37,6 +39,7 @@ export function accountRows({ twoStep, email }: AccountSettings) {
       : twoStep.enabled ? "On"
       : twoStep.configured ? "Off"
       : null,
+    storage: storage === "loading" ? "Checking…" : storage === "failed" ? "Files, recordings and meeting notes" : storageUsedText(storage),
     changeEmail: typeof email === "object" && email.enabled,
     /** Decision of the owner: always visible, so the row promises no choice. */
     lastSeen: "Always on in your company",
@@ -45,7 +48,7 @@ export function accountRows({ twoStep, email }: AccountSettings) {
 }
 
 /** Read again each time the page comes to the front: the pages behind the rows change these settings. */
-function useAccountSettings(foreground: boolean) {
+function useAccountSettings(foreground: boolean, company: string) {
   const [settings, setSettings] = useState(unread);
   const round = useRef(0);
   const read = useCallback(() => {
@@ -53,13 +56,14 @@ function useAccountSettings(foreground: boolean) {
     const mine = round.current;
     const load = async <K extends keyof AccountSettings>(name: K, path: string) => {
       const value = await client
-        .request<Exclude<AccountSettings[K], string>>(path)
+        .request<Exclude<AccountSettings[K], string | undefined>>(path)
         .catch(() => "failed" as const);
       if (round.current === mine) setSettings((old) => ({ ...old, [name]: value }));
     };
     void load("twoStep", "/auth/mfa");
     void load("email", "/auth/email");
-  }, []);
+    if (company) void load("storage", `/companies/${encodeURIComponent(company)}/storage`);
+  }, [company]);
   useFocusEffect(
     useCallback(() => {
       if (!foreground) return;
@@ -85,12 +89,12 @@ export function AccountScreen() {
 }
 
 type RowPage =
-  | "/account/delete" | "/account/password" | "/account/email" | "/account/two-step" | "/account/devices"
+  | "/account/delete" | "/account/storage" | "/account/password" | "/account/email" | "/account/two-step" | "/account/devices"
   | "/call-setup" | "/last-seen" | "/notification-settings";
 
 function AccountPage() {
   const w = useWorkspace();
-  const { settings, readAgain } = useAccountSettings(w.foreground);
+  const { settings, readAgain } = useAccountSettings(w.foreground, w.company);
   const [signingOut, setSigningOut] = useState(false);
   const rows = accountRows(settings);
   const say = useMessage();
@@ -130,6 +134,16 @@ function AccountPage() {
             ) : null}
           </View>
         </View>
+
+        <SectionTitle title="Storage" />
+        <ListRow
+          first
+          title="My storage"
+          second={rows.storage}
+          lead={<IconBox icon={icons.document} />}
+          onPress={open("/account/storage")}
+          testID="account-storage"
+        />
 
         <SectionTitle title="Security" />
         {rows.failed ? (

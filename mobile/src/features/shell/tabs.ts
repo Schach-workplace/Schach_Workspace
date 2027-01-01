@@ -76,6 +76,7 @@ export const PAGES: Readonly<Record<string, PageRow>> = {
 
   // Chat and calls
   "/chat/new": form("chats", "New conversation", "/chats"),
+  "/chat/new-group": form("chats", "New group", "/chat/new"),
   "/chat/spaces": page("chats", "Spaces and channels", "/chats"),
   "/chat/space": form("chats", "Space", "/chat/spaces"),
   "/chat/channel": form("chats", "New channel", "/chat/spaces"),
@@ -99,6 +100,7 @@ export const PAGES: Readonly<Record<string, PageRow>> = {
   "/account/two-step": alone("more", "Two-step sign-in", "/account"),
   "/account/email": alone("more", "Change email", "/account", "Back to Account"),
   "/account/password": alone("more", "Change password", "/account", "Back to Account"),
+  "/account/storage": alone("more", "My storage", "/account", "Back to Account"),
   "/account/delete": alone("more", "Delete my account", "/account", "Back to Account"),
   "/help": page("more", "Help", "/more"),
   "/help/topic": page("more", "topic", "/help"),

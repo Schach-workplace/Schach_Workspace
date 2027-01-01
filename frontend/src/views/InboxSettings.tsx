@@ -11,6 +11,7 @@ import ChatMentions from '../components/ChatMentions';
 import AuthenticatorSettings from '../components/AuthenticatorSettings';
 import AutomationAdmin from '../components/AutomationAdmin';
 import DeleteAccount from '../components/DeleteAccount';
+import MyStorage from '../components/MyStorage';
 import ReportedContent from '../components/ReportedContent';
 import { hasCalendarReturn } from '../calendarReturn';
 import ExternalChannelsAdmin from '../components/ExternalChannelsAdmin';
@@ -551,6 +552,7 @@ export function SettingsPage() {
               </div>
             </FieldGroup>
           </Card>
+          {store.mode === 'api' && <MyStorage />}
           {store.mode === 'api' && <AuthenticatorSettings />}
           {store.mode === 'api' && <DeleteAccount />}
         </>

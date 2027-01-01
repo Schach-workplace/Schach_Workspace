@@ -25,6 +25,9 @@ type Message struct {
 	Tasks     []MessageTask                  `json:"tasks,omitempty" gorm:"-"`
 	// Attachments whose stored bytes are missing; clients show them as unavailable.
 	UnavailableMediaIDs []string `json:"unavailableMediaIds,omitempty" gorm:"-"`
+	// DeletedMediaIDs: the person who sent these files deleted them to free
+	// storage (personal_storage.go).
+	DeletedMediaIDs []string `json:"deletedMediaIds,omitempty" gorm:"-"`
 	ID                  string   `json:"id" gorm:"primaryKey;size:80"`
 	CompanyID           string   `json:"-" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
 	ConversationID      string   `json:"conversationId" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
@@ -172,7 +175,7 @@ func projectMessages(tx *gorm.DB, a *conversationScope, rows []Message) []Messag
 	media := map[string][]CommunicationMedia{}
 	if len(mediaOwners) > 0 {
 		var attachments []CommunicationMedia
-		if e := tx.Select("id", "message_id", "file_name", "mime_type", "size", "duration_ms", "expires_at", "state").Where("company_id=? AND conversation_id=? AND message_id IN ? AND state IN ?", a.CompanyID, a.Conversation.ID, mediaOwners, shownMediaStates).Find(&attachments).Error; e == nil {
+		if e := tx.Select("id", "message_id", "file_name", "mime_type", "size", "duration_ms", "expires_at", "state", "deleted_by").Where("company_id=? AND conversation_id=? AND message_id IN ? AND (state IN ? OR deleted_by<>?)", a.CompanyID, a.Conversation.ID, mediaOwners, shownMediaStates, "").Find(&attachments).Error; e == nil {
 			for _, attachment := range attachments {
 				media[attachment.MessageID] = append(media[attachment.MessageID], attachment)
 			}
@@ -191,6 +194,10 @@ func projectMessages(tx *gorm.DB, a *conversationScope, rows []Message) []Messag
 		}
 		for _, attachment := range media[m.ID] {
 			if !in(attachment.ID, m.MediaIDs...) {
+				continue
+			}
+			if attachment.DeletedBy != "" {
+				m.DeletedMediaIDs = append(m.DeletedMediaIDs, attachment.ID)
 				continue
 			}
 			if expiry, e := time.Parse(time.RFC3339Nano, attachment.ExpiresAt); e == nil && now.Before(expiry) {
@@ -466,6 +473,14 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 			m.Format = ""
 			m.Removed = true
 			kind = "message_removed"
+			// Nobody can open the files of a removed message, so they stop using
+			// the storage of their sender. A hold still keeps the bytes
+			// (RunMediaCleanup).
+			if len(m.MediaIDs) > 0 {
+				if e := tx.Model(&CommunicationMedia{}).Where("company_id=? AND message_id=? AND state<>?", m.CompanyID, m.ID, "purged").Update("expires_at", nowString()).Error; e != nil {
+					return e
+				}
+			}
 		} else {
 			if input.Body == nil {
 				return invalid("Supply a message body.")

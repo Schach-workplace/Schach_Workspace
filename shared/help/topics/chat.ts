@@ -14,7 +14,7 @@ export const chatHelp: readonly HelpArticle[] = [
       steps: [
         "Open **Connect** in the menu on the left.",
         "Press the plus sign **New conversation** above the list of chats.",
-        "Leave **Direct message** chosen and press the name of the person. The chat opens.",
+        "You see everybody in your company. Press the name of the person. The chat opens.",
         "Write your message below and press Enter.",
       ],
     },
@@ -23,7 +23,7 @@ export const chatHelp: readonly HelpArticle[] = [
       open: "/(tabs)/chats",
       steps: [
         "Open **Chat** and press **New chat**.",
-        "Leave **One person** chosen. Use **Find a person** when the list is long.",
+        "You see everybody in your company. Use **Find a person** when the list is long.",
         "Press the name. The chat opens.",
         "Write your message and press **Send**.",
       ],
@@ -51,7 +51,7 @@ export const chatHelp: readonly HelpArticle[] = [
       open: "connect",
       steps: [
         "Open **Connect** and press the plus sign **New conversation**.",
-        "Choose **Private group** or **Channel**.",
+        "Press **New group** or **New channel**.",
         "Write the **Conversation name**.",
         "For a channel, choose the **Channel type**: **Standard channel**, **Private channel** or **Announcement channel**.",
         "Choose the people in **Members**.",
@@ -62,7 +62,7 @@ export const chatHelp: readonly HelpArticle[] = [
       where: ["Chat", "New chat"],
       open: "/(tabs)/chats",
       steps: [
-        "For a group: open **Chat**, press **New chat** and choose **Group**.",
+        "For a group: open **Chat**, press **New chat** and then **New group**.",
         "Write the **Group name**, press the names of the people, then press **Create**.",
         "For a channel: open **Chat**, press **More for chats**, then **Spaces and channels**, then **New channel**.",
         "Write the **Name** and choose the **Kind**: **Standard**, **Private** or **Announcement**.",
@@ -221,7 +221,7 @@ export const chatHelp: readonly HelpArticle[] = [
       ],
     },
     tips: [
-      "One file can have up to 25 MB.",
+      "One file can have up to 25 MB. All your files together can have 5 GB, see **My storage** in My account.",
       "The app sends up to 10 files together. The website sends one file at a time.",
       "You can send photos, videos, sounds, PDF, text and CSV files.",
       "To keep a photo, open it. Then press Save in the app, or Download original on the website.",

@@ -24,9 +24,9 @@ function routeAddresses(directory: string, base = ""): string[] {
   });
 }
 const old = routeAddresses(join(import.meta.dirname, "../../app"));
-// The 54 new addresses: those of M2-T13 and those that came with the pages of chat, tasks and meetings.
+// The 55 new addresses: those of M2-T13 and those that came with the pages of chat, tasks and meetings.
 const added = [
-  "/chat/new", "/chat/spaces", "/chat/space", "/chat/channel", "/chat/settings", "/chat/access", "/chat/guests",
+  "/chat/new", "/chat/new-group", "/chat/spaces", "/chat/space", "/chat/channel", "/chat/settings", "/chat/access", "/chat/guests",
   "/chat/automations", "/chat/automation", "/chat/export", "/task/import", "/task/templates", "/meeting/join",
   "/meeting/webinar",
   "/account/delete", "/account/devices", "/account/email", "/account/password", "/account/two-step", "/call-setup",
@@ -40,7 +40,7 @@ const added = [
 
 describe("every address", () => {
   it("has a row in the list", () => {
-    expect(added).toHaveLength(54);
+    expect(added).toHaveLength(55);
     expect(old.length).toBeGreaterThan(40);
     for (const address of [...old, ...added]) expect([address, Object.hasOwn(PAGES, address)]).toEqual([address, true]);
   });

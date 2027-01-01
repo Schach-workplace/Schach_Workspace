@@ -65,6 +65,8 @@ export interface Message {
   recordings?: MessageRecording[];
   documents?: MessageDocument[];
   unavailableMediaIds?: string[];
+  /** Deleted by the person who sent them. They stay in mediaIds. */
+  deletedMediaIds?: string[];
   replyToId: string;
   createdAt: string;
 }

@@ -146,7 +146,7 @@ export function MessageList({
                   follows={follows}
                   onCall={call.onCall && (() => call.onCall?.(item))}
                   onOpen={() => call.onOpen(item)}
-                  onRecap={() => call.onRecap(item)}
+                  onRecap={item.hasTranscript ? () => call.onRecap(item) : undefined}
                   testID="chat-call"
                 />
               ) : (

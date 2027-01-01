@@ -710,6 +710,8 @@ func (s *Server) listCalls(w http.ResponseWriter, r *http.Request) error {
 		Answered bool `json:"answered"`
 		Declined bool `json:"declined"`
 		Meeting  bool `json:"meeting,omitempty"`
+		// HasTranscript: words were written down, so a recap is possible.
+		HasTranscript bool `json:"hasTranscript,omitempty"`
 	}
 	rows := []historyEntry{}
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
@@ -719,7 +721,8 @@ func (s *Server) listCalls(w http.ResponseWriter, r *http.Request) error {
 			(EXISTS (SELECT 1 FROM connect_meeting_lobbies l WHERE l.company_id=c.company_id AND l.call_id=c.id AND l.call_id<>'')
 			OR EXISTS (SELECT 1 FROM connect_meeting_occurrence_calls h WHERE h.company_id=c.company_id AND h.conversation_id=c.conversation_id AND h.call_id=c.id)
 			OR (c.retry_key LIKE 'meeting:%' AND NOT EXISTS (SELECT 1 FROM communication_events e
-				WHERE e.company_id=c.company_id AND e.call_id=c.id AND e.call_id<>'' AND e.kind='call_started'))) AS meeting`, a.UserID, a.Conversation.Kind).
+				WHERE e.company_id=c.company_id AND e.call_id=c.id AND e.call_id<>'' AND e.kind='call_started'))) AS meeting,
+			EXISTS (SELECT 1 FROM connect_caption_sessions t WHERE t.company_id=c.company_id AND t.call_id=c.id AND t.state=? AND t.last_sequence>0) AS has_transcript`, a.UserID, a.Conversation.Kind, captionEnded).
 			Where("c.company_id=? AND c.conversation_id=?", a.CompanyID, a.Conversation.ID)
 		if !a.Conversation.fullPublic() {
 			// T020: a from_join channel shows calls from the join on, like

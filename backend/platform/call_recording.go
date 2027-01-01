@@ -899,6 +899,9 @@ func (s *Server) startRecording(w http.ResponseWriter, r *http.Request) error {
 		if e := strayEgressRefusal(tx, a.CompanyID, call.ID); e != nil {
 			return e
 		}
+		if e := mediaQuotaHolds(tx, s, a.CompanyID, a.UserID, 1); e != nil {
+			return e
+		}
 		_, meeting, e := meetingCallBinding(tx, a.CompanyID, call.ID)
 		if e != nil {
 			return e

@@ -33,6 +33,12 @@ export function attachmentUnavailable(message: { unavailableMediaIds?: readonly 
   return message.unavailableMediaIds?.includes(id) ?? false;
 }
 
+/** The person who sent it deleted it from their storage: it is gone for everybody. */
+export const deletedAttachmentText = "This file was deleted";
+export function attachmentDeleted(message: { deletedMediaIds?: readonly string[] }, id: string) {
+  return message.deletedMediaIds?.includes(id) ?? false;
+}
+
 export type AttachmentTransfer = {
   fileName: string;
   kind: "audio" | "video" | "image" | "file";

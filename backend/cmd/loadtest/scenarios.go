@@ -351,7 +351,7 @@ func runUpload(ctx context.Context, e *Env) ScenarioResult {
 		if ctx.Err() != nil {
 			return
 		}
-		if se, ok := err.(*apiStatusError); ok && strings.Contains(se.Message, "quota is full") {
+		if se, ok := err.(*apiStatusError); ok && strings.Contains(se.Message, "storage is full") {
 			// A server limit working as designed, not a fault: record and back off.
 			cnt.Add("reserve_blocked_media_quota", 1)
 			time.Sleep(time.Second)

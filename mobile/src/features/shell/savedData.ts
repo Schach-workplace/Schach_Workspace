@@ -250,7 +250,7 @@ function chosenRows(page: SavedPage, input: unknown): unknown {
         ...row,
         // The text of a removed message is never kept.
         ...(row.removed === true ? { body: "" } : {}),
-        ...(["mediaIds", "images", "recordings", "unavailableMediaIds"].some((name) => notEmpty(row[name]))
+        ...(["mediaIds", "images", "recordings", "unavailableMediaIds", "deletedMediaIds"].some((name) => notEmpty(row[name]))
           ? { filesLeftOut: true }
           : {}),
       })),

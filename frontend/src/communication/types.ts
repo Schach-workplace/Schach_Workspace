@@ -44,6 +44,8 @@ export interface Message {
   images?: MessageImage[];
   recordings?: MessageRecording[];
   unavailableMediaIds?: string[];
+  /** Deleted by the person who sent them. They stay in mediaIds. */
+  deletedMediaIds?: string[];
   mentionIds?: string[];
   mentionAll?: boolean;
   id: string;

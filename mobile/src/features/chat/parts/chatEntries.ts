@@ -17,6 +17,8 @@ export interface ChatCall {
   /** T034: "huddle" or "voice_room" for a session that rang nobody. */
   mode?: string;
   meeting?: boolean;
+  /** The words of the call were written down (live captions), so there can be a recap. */
+  hasTranscript?: boolean;
   meetingId?: string;
   occurrenceId?: string;
 }

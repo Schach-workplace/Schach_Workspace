@@ -113,11 +113,11 @@
   },
   "change-my-email": {
     "web": "4d25c73fbf8f8423",
-    "app": "0babcc746ca5a7c0"
+    "app": "c443e90db914f05f"
   },
   "change-my-password": {
     "web": "9db90efbbb6c7bc8",
-    "app": "2fec33a47020b500"
+    "app": "86da8fffb92c5b4c"
   },
   "change-or-cancel-a-meeting": {
     "web": "8dab71b6b3b2967e",
@@ -197,7 +197,7 @@
   },
   "delete-my-account": {
     "web": "247412ef42b5ebc8",
-    "app": "e585f606dcee521a"
+    "app": "98344bc0d23076d1"
   },
   "export-a-chat": {
     "web": "cb3b602635f959e5",
@@ -365,8 +365,8 @@
     "app": "97a44a73b1339798"
   },
   "make-a-group-or-channel": {
-    "web": "483779d9bb0baece",
-    "app": "fd42afeacea4a185"
+    "web": "f432bdb6e58977b3",
+    "app": "55246c48c4893011"
   },
   "make-a-request-from-a-message": {
     "web": "d7d144e962b1f81d",
@@ -425,7 +425,7 @@
   },
   "open-a-page-without-access": {
     "web": "5d71531fa3c60ccd",
-    "app": "c13ade102e54ddd4"
+    "app": "6055b17cd92838c9"
   },
   "open-a-task-again": {
     "web": "2ea95e5f65cbd788",
@@ -484,7 +484,7 @@
   },
   "read-the-privacy-policy-and-the-terms": {
     "web": "247412ef42b5ebc8",
-    "app": "ff9b7443c7d7e306"
+    "app": "0f9ceefc46d322e7"
   },
   "read-the-reports": {
     "web": "5dba54a55d16d0e9",
@@ -560,6 +560,10 @@
   "see-my-day": {
     "app": "bca2a5f6437b91f0"
   },
+  "see-my-storage": {
+    "web": "bc108758ae158458",
+    "app": "ef2b40a85518cb62"
+  },
   "see-the-company-overview": {
     "web": "879c7bb290db14e2",
     "app": "0e1dc3159bb7e535"
@@ -584,7 +588,7 @@
   },
   "see-who-sees-my-last-seen": {
     "web": "efad9e898545b836",
-    "app": "58e56ac2dedab069"
+    "app": "99c3af1b0cf1ee1b"
   },
   "send-a-chat-message": {
     "web": "c083ffc107c49f56",
@@ -648,7 +652,7 @@
   },
   "sign-out-a-lost-device": {
     "web": "5931f3f4c1337973",
-    "app": "0a12dfcace42f06c"
+    "app": "c0082bb6175e7ebc"
   },
   "split-into-small-groups": {
     "web": "970e0c0df4be4804",
@@ -659,8 +663,8 @@
     "app": "be551f46177369f0"
   },
   "start-a-private-chat": {
-    "web": "403813a4bed29ca3",
-    "app": "96cc43be99792309"
+    "web": "f91bc60331abb7b3",
+    "app": "f9cc78058e8468bc"
   },
   "stop-a-guest-link": {
     "web": "e1e22cc7f0527491",
@@ -696,7 +700,7 @@
   },
   "turn-on-two-step": {
     "web": "6b6dc13d5a2c65cb",
-    "app": "d1e43418065076e9"
+    "app": "ae5b0e37db8996dc"
   },
   "understand-the-roles": {
     "web": "9db90efbbb6c7bc8",

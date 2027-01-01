@@ -28,7 +28,7 @@ Pictures: `NewTask*.jpg`. Three fields must be filled.
 - **Owner and department**: Choose an eligible owner from the same company. Their department fills in. Choosing a department first filters the owners and clears a selection from another department. Choose All departments to see the full list again.
 - **Search**: Accountable owner and Department show a search field even when there are only a few choices.
 - **Repeat this task**: does not repeat, daily, weekly, monthly.
-- **Approval**: Require independent approval is off by default for new tasks. A project or template can specify its own approval setting.
+- **Approval**: Require independent approval is off by default for new tasks. A project does not switch it on, as on the website (owner, 1 January 2027). A template can.
 
 A closed group shows what is set inside it. "4 of 8 filled" counts the folded fields. Rules: past dates cannot be chosen; the start date is not after the deadline; independent approval needs a reviewer, and the reviewer is not the owner. The strip names the first missing thing. Pressing Create with something missing scrolls to it, marks it red and says how many things are missing. A template fills title, department, tags, effort and checklist; everything can be changed after. If the backend uses other names for these fields, map them; do not drop any.
 
@@ -71,6 +71,21 @@ Voice, video, one to one, group. States: calling, ringing, talking, weak network
 - Record: it starts at once and everyone is told (owner's decision, 24 December 2026). The sheet of RecordingConsent is a notice: "This call is being recorded", who can watch, when it is deleted, OK and Leave. Everyone sees it, also guests and people who join later. The red Recording sign stays while it records. Live captions are different: they still ask for consent, and Decline and Consent look equal.
 - Leaving with unsaved notes asks first. A group host can leave or end it for everyone.
 - After the call: Call again, Send a message.
+
+**New conversation** (owner, 1 January 2027; the picture `NewChat` still shows a switch): one page as in WhatsApp. Search, the row "New group", then everybody of the company. A tap on a person opens the chat. New group is its own page with the back arrow: name, people, Create.
+
+**Recap under a call** (owner, 1 January 2027): the button "Recap" stands only under a call whose words were written down with live captions. Without them there is nothing to open, so there is no button.
+
+## My storage
+
+Owner, 1 January 2027. No drawing: it follows My account and Files. The same on the website (Settings, My account).
+
+- Every person has 5 GB in a company. There is no limit for the company. Files in chats, recordings that the person started, and transcripts and recaps (the minutes, "MoM") count. Files of tasks do not.
+- My account has the row "My storage" with "1.2 GB of 5 GB used". The page shows the bar, the use of each kind, and the list: one kind, newest or largest first.
+- A tap on a thing opens a sheet: Save on this phone, Open the chat, Delete for everybody. "Choose" selects several, with Delete in the strip.
+- Deleting always asks first, in the red question sheet: gone for everybody, the message stays and says "This file was deleted", how much space comes back, save a copy first, cannot be undone.
+- From 90% the bar is red and a notice says what to do. With a full storage no file can be sent and no recording starts. A recording that runs is never stopped for this.
+- Somebody who left a chat can only delete their file there.
 
 ## Meetings
 List: tap the row for details (or the chat for one to one), small Join, link icon to share. Invitations ask "Will you go?" Yes, Maybe, No. Before joining: camera preview, microphone, camera, sound, test. New meeting: one form for one person or many, without the question "one to one or group" (owner, 26 December 2026): people, title, when (one time, repeats, now), day, start, length, reminder, video or audio. With one person it uses the private chat, with more people the chat with exactly these people; from two people on another chat can be chosen. Under the people is the switch "Guests can join" (owner, 26 December 2026): with it on, nobody of the company is needed, so a meeting can have only colleagues, colleagues and guests, or only guests. A meeting with only guests belongs to the organizer's own chat "Meetings with guests", which guests never see. After sending, the meeting opens with the sheet Share meeting link. After: what was agreed, next steps with Make task, recording, transcript.

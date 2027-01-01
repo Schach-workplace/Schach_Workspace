@@ -1,6 +1,6 @@
 import type { ReactNode, Ref } from "react";
 import { View } from "react-native";
-import { attachmentUnavailable, chatMediaBody } from "../../../../shared/communication/media";
+import { attachmentDeleted, attachmentUnavailable, chatMediaBody } from "../../../../shared/communication/media";
 import { messageReceipt, type ReceiptsView } from "../../../../shared/communication/receipts";
 import { messageMentionTargets, messagePreview } from "../../../../shared/communication/richText";
 import { forwardSourceText, omittedAttachmentsText } from "../../../../shared/communication/scheduling";
@@ -188,7 +188,7 @@ function Bubbles({ message: m, follows, tools: t }: MessageRowProps) {
     );
 
   // One photo keeps its words under it
-  const single = media.length === 1 && m.images?.some(({ id }) => id === media[0]) && !attachmentUnavailable(m, media[0]);
+  const single = media.length === 1 && m.images?.some(({ id }) => id === media[0]) && !attachmentUnavailable(m, media[0]) && !attachmentDeleted(m, media[0]);
   const rows: ReactNode[] = [];
   if (body && !single)
     rows.push(
@@ -206,7 +206,9 @@ function Bubbles({ message: m, follows, tools: t }: MessageRowProps) {
     const image = m.images?.find((file) => file.id === id);
     const recording = m.recordings?.find((file) => file.id === id);
     const document = m.documents?.find((file) => file.id === id);
-    if (attachmentUnavailable(m, id))
+    // The server does not send the name of a deleted file any more. Alone in a message, the words are its name
+    if (attachmentDeleted(m, id)) rows.push(<FileBubble key={id} {...part} fileName={fileName || "File"} file="deleted" />);
+    else if (attachmentUnavailable(m, id))
       rows.push(<FileBubble key={id} {...part} fileName={(image ?? recording ?? document)?.fileName ?? (fileName || "File")} file="gone" />);
     else if (image)
       rows.push(

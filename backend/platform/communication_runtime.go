@@ -13,7 +13,7 @@ import (
 )
 
 func ConfigureCommunication(options *Options) error {
-	for name, target := range map[string]*int64{"COMMUNICATION_MEDIA_LIMIT_BYTES": &options.MediaLimitBytes, "COMMUNICATION_USER_QUOTA_BYTES": &options.MediaUserQuotaBytes, "COMMUNICATION_COMPANY_QUOTA_BYTES": &options.MediaCompanyQuotaBytes} {
+	for name, target := range map[string]*int64{"COMMUNICATION_MEDIA_LIMIT_BYTES": &options.MediaLimitBytes, "COMMUNICATION_USER_QUOTA_BYTES": &options.MediaUserQuotaBytes} {
 		if raw := os.Getenv(name); raw != "" {
 			n, e := strconv.ParseInt(raw, 10, 64)
 			if e != nil || n < 1 {
