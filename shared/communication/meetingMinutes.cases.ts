@@ -15,13 +15,14 @@ export const minutesAnswer = (extra: Record<string, unknown> = {}) => ({
   gaps: 0,
   startedAt: "2027-01-01T09:00:00Z",
   endedAt: "2027-01-01T09:40:00Z",
+  retentionDays: 10,
   canControl: false,
   ...extra,
 });
 
 const STATES = ["off", "unavailable", "listening", "writing", "ready", "failed", "none"];
 const REASONS = ["meeting_switch", "company_switch", "nobody_spoke", "speech", "summary", "too_long", ""];
-const SAFE = { state: "unavailable", reason: "", transcriptId: "", recapId: "", summary: false, checked: false, pending: 0, gaps: 0, startedAt: "", endedAt: "", canControl: false };
+const SAFE = { state: "unavailable", reason: "", transcriptId: "", recapId: "", summary: false, checked: false, pending: 0, gaps: 0, startedAt: "", endedAt: "", retentionDays: 0, canControl: false };
 
 export function registerMeetingMinutesCases(it: any, expect: any, m: MinutesModule) {
   const of = (state: string, extra: Record<string, unknown> = {}) => m.parseMinutes(minutesAnswer({ state, ...extra }));
@@ -145,5 +146,38 @@ export function registerMeetingMinutesCases(it: any, expect: any, m: MinutesModu
     expect(m.minutesPaths.start("a&b=c")).toBe("/calls/a%26b%3Dc/minutes/start");
     expect(m.minutesPaths.retry("मीटिंग")).toBe("/calls/%E0%A4%AE%E0%A5%80%E0%A4%9F%E0%A4%BF%E0%A4%82%E0%A4%97/minutes/retry");
     expect(Object.keys(m.minutesPaths)).toEqual(["get", "stop", "start", "retry"]);
+  });
+
+  it("tells everybody what is written, who gets it and when it is deleted", () => {
+    expect(m.MINUTES_NOTICE_TITLE).toBe("This meeting is being written down");
+    expect(m.minutesNotice({ retentionDays: 10 })).toEqual([
+      "What people of the company say is turned into text on the company's own servers. No sound is kept.",
+      "Everybody who takes part gets the minutes after the meeting.",
+      "The text is deleted after 10 days.",
+    ]);
+    expect(m.minutesNotice({ retentionDays: 1 }, true)).toEqual([
+      "What people of the company say is turned into text on the company's own servers. No sound is kept.",
+      "What you say as a guest is not written down.",
+      "The text is deleted after 1 day.",
+    ]);
+    expect(m.minutesNotice({ retentionDays: 0 })).toHaveLength(2);
+  });
+
+  it("asks the server under the company and reads every answer as minutes", async () => {
+    const calls: unknown[][] = [];
+    const api = m.minutesApi("co/1", async (...args: unknown[]) => {
+      calls.push(args);
+      return calls.length === 1 ? minutesAnswer({ state: "listening", canControl: true }) : { state: "surprise" };
+    });
+    expect((await api.get("call_1")).state).toBe("listening");
+    expect((await api.stop("call_1")).state).toBe("unavailable");
+    await api.start("call_1");
+    await api.retry("c 1");
+    expect(calls).toEqual([
+      ["/companies/co%2F1/calls/call_1/minutes"],
+      ["/companies/co%2F1/calls/call_1/minutes/stop", "POST"],
+      ["/companies/co%2F1/calls/call_1/minutes/start", "POST"],
+      ["/companies/co%2F1/calls/c%201/minutes/retry", "POST"],
+    ]);
   });
 }

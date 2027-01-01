@@ -87,7 +87,7 @@ Read model:
   "transcriptId": "", "recapId": "",
   "summary": true, "checked": false,
   "pending": 0, "gaps": 0,
-  "startedAt": "", "endedAt": "",
+  "startedAt": "", "endedAt": "", "retentionDays": 10,
   "canControl": false
 }
 ```
@@ -118,6 +118,12 @@ More words, the same in the app and on the website (`shared/communication/meetin
 | Lost parts | "1 part could not be written down." / "3 parts could not be written down." |
 
 The answer of `GET …/minutes` is the bare object, not wrapped.
+
+The notice in the meeting (heading "This meeting is being written down"), once for each person and for everybody who joins later, with OK and Leave, like the notice of a recording:
+
+1. "What people of the company say is turned into text on the company's own servers. No sound is kept."
+2. "Everybody who takes part gets the minutes after the meeting." For a guest: "What you say as a guest is not written down."
+3. "The text is deleted after 10 days." (`retentionDays` of the read model, the same time as recordings)
 
 ## Storage
 

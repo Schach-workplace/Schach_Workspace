@@ -30,6 +30,8 @@ export interface MeetingMinutes {
   gaps: number;
   startedAt: string;
   endedAt: string;
+  /** After how many days the text is deleted; 0 when the server did not say. */
+  retentionDays: number;
   /** The viewer is the host: may stop, start again and try again. */
   canControl: boolean;
 }
@@ -67,9 +69,29 @@ export function parseMinutes(value: unknown): MeetingMinutes {
     gaps: count(r.gaps),
     startedAt: text(r.startedAt),
     endedAt: text(r.endedAt),
+    retentionDays: count(r.retentionDays),
     canControl: r.canControl === true,
   };
 }
+
+/** The client's authenticated JSON request; paths have no /api prefix. */
+export type MinutesRequest = (path: string, method?: string, body?: unknown) => Promise<unknown>;
+
+/** The minutes routes of one company. Every answer is the new state of the minutes. */
+export function minutesApi(company: string, request: MinutesRequest) {
+  const base = `/companies/${enc(company)}`;
+  const post = async (path: string) => parseMinutes(await request(base + path, "POST"));
+  return {
+    get: async (callId: string) => parseMinutes(await request(base + minutesPaths.get(callId))),
+    /** Host only (403). */
+    stop: (callId: string) => post(minutesPaths.stop(callId)),
+    /** Host only (403). */
+    start: (callId: string) => post(minutesPaths.start(callId)),
+    /** Host only (403). */
+    retry: (callId: string) => post(minutesPaths.retry(callId)),
+  };
+}
+export type MinutesApi = ReturnType<typeof minutesApi>;
 
 const TITLES: Record<MinutesState, string> = {
   off: "Minutes off",
@@ -117,6 +139,18 @@ export function minutesNote(m: Pick<MeetingMinutes, "state" | "summary" | "check
     .join(" ");
 }
 
+/** The heading of the notice that everybody sees once in a meeting that is written down. */
+export const MINUTES_NOTICE_TITLE = "This meeting is being written down";
+/**
+ * The lines of that notice. Nobody is asked (owner, 1 January 2027), so the
+ * notice tells: what is written, who gets it and when it is deleted. A guest
+ * reads that their own words are not written down.
+ */
+export const minutesNotice = (m: Pick<MeetingMinutes, "retentionDays">, guest = false): string[] => [
+  "What people of the company say is turned into text on the company's own servers. No sound is kept.",
+  guest ? "What you say as a guest is not written down." : "Everybody who takes part gets the minutes after the meeting.",
+  ...(m.retentionDays > 0 ? [`The text is deleted after ${m.retentionDays} ${m.retentionDays === 1 ? "day" : "days"}.`] : []),
+];
 export const minutesCanRetry = (m: Pick<MeetingMinutes, "state" | "canControl">): boolean => m.state === "failed" && m.canControl;
 
 export const minutesIsBusy = (m: Pick<MeetingMinutes, "state">): boolean => m.state === "listening" || m.state === "writing";
