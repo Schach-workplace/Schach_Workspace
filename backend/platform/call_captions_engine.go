@@ -15,10 +15,13 @@ import (
 	"time"
 )
 
-// T045.01: the speech engine. The only production engine is the self-hosted
-// Whisper integration already used for voice notes (LocalWhisper): a pinned,
-// offline, multilingual faster-whisper model run as a local process. There is
-// no cloud engine, no setting to name one, and no network call in this path.
+// T045.01: the speech engine. There are two production engines, both
+// self-hosted. The first is the Whisper integration already used for voice
+// notes (LocalWhisper): a pinned, offline, multilingual faster-whisper model
+// run as a local process for every sentence. The second (SPEECH_URL,
+// call_captions_speech.go) sends the sentence to the company's own speech
+// service on the private network, which keeps its model loaded. There is no
+// cloud engine and no setting to name one.
 
 // CaptionAudio is one utterance: 16 kHz mono PCM. Language "" lets the engine
 // detect it.
@@ -183,15 +186,31 @@ func captionSetting(name string, fallback, low, high int) (int, error) {
 // (the private ws:// or wss:// address under which the LiveKit egress service
 // reaches this server process), CAPTIONS_AUDIO_RATE and
 // CAPTIONS_AUDIO_CHANNELS (the PCM format of track egress), and the bounds
-// CAPTIONS_CONCURRENCY and CAPTIONS_MAX_SESSIONS. The engine is the voice
-// note Whisper (INTELLIGENCE_PYTHON, INTELLIGENCE_WHISPER_SCRIPT,
-// INTELLIGENCE_WHISPER_MODEL, INTELLIGENCE_SCRATCH_ROOT).
+// CAPTIONS_CONCURRENCY and CAPTIONS_MAX_SESSIONS.
 //
-// Inconsistent settings refuse to start. An engine that is missing or does
-// not verify leaves captions unavailable (fail closed) without keeping the
-// application from starting, like the other local providers.
+// With SPEECH_URL the engine is the speech service at that private http://
+// or https:// address (SPEECH_TOKEN: the secret shared with it). Without it
+// the engine is the voice note Whisper (INTELLIGENCE_PYTHON,
+// INTELLIGENCE_WHISPER_SCRIPT, INTELLIGENCE_WHISPER_MODEL,
+// INTELLIGENCE_SCRATCH_ROOT), started once for every sentence.
+//
+// MINUTES_ENABLED ("true") switches on the minutes of meetings and needs
+// CAPTIONS_ENABLED. MINUTES_COMPANY_IDS are the companies that may use them
+// (comma separated; empty or *: every company approved for captions); each
+// of them must be approved for captions too.
+//
+// Inconsistent settings refuse to start, and so does a SPEECH_URL that is
+// not a private address without a path. A local engine that is missing or
+// does not verify leaves captions unavailable (fail closed) without keeping
+// the application from starting, like the other local providers. A speech
+// service that does not answer yet leaves captions unavailable until it
+// does: the engine keeps asking.
 func configureCaptions(options *Options) error {
+	minutes := os.Getenv("MINUTES_ENABLED") == "true"
 	if os.Getenv("CAPTIONS_ENABLED") != "true" {
+		if minutes {
+			return invalid("MINUTES_ENABLED needs CAPTIONS_ENABLED: minutes are written from what the captions hear.")
+		}
 		return nil
 	}
 	if options.LiveKitURL == "" || options.LiveKitAPIKey == "" || len(options.LiveKitAPISecret) < 32 {
@@ -229,8 +248,32 @@ func configureCaptions(options *Options) error {
 	if e != nil {
 		return e
 	}
-	engine := newLocalCaptionEngine()
-	if engine == nil {
+	minutesCompanies := []string{}
+	if minutes {
+		for _, id := range strings.Split(os.Getenv("MINUTES_COMPANY_IDS"), ",") {
+			if id = strings.TrimSpace(id); id == "" {
+				continue
+			}
+			if id != "*" && !in("*", companies...) && !in(id, companies...) {
+				return invalid("MINUTES_COMPANY_IDS names a company that CAPTIONS_COMPANY_IDS does not approve for captions.")
+			}
+			minutesCompanies = append(minutesCompanies, id)
+		}
+	}
+	speech, token := strings.TrimSpace(os.Getenv("SPEECH_URL")), strings.TrimSpace(os.Getenv("SPEECH_TOKEN"))
+	if speech != "" {
+		// Every setting is checked before the engine starts its background work.
+		if _, e := speechAddress(speech, token); e != nil {
+			return e
+		}
+	}
+	options.MinutesEnabled, options.MinutesCompanies = minutes, minutesCompanies
+	var engine CaptionEngine
+	if speech != "" {
+		if engine, e = newSpeechCaptionEngine(speech, token); e != nil {
+			return e
+		}
+	} else if engine = newLocalCaptionEngine(); engine == nil {
 		slog.Warn("live captions unavailable: the local speech engine is not configured or did not verify")
 		return nil
 	}

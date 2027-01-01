@@ -95,8 +95,24 @@ func captionsEnabled(tx *gorm.DB, companyID string) (bool, error) {
 	return e == nil && (row.CompanyID == "" || row.Enabled), e
 }
 
+// captionEngineReady: the engine can hear right now. Only an engine that
+// reaches its speech service over the network can be away for a while; then
+// captions read as not available, and a start is refused, until it is back.
+func (s *Server) captionEngineReady() bool {
+	state, network := s.opts.CaptionEngine.(interface{ Ready() bool })
+	return !network || state.Ready()
+}
+
+// minutesAllowed: this deployment may write minutes for the company's
+// meetings. It does not ask whether the speech service answers right now:
+// sentences can wait for it.
+func (s *Server) minutesAllowed(companyID string) bool {
+	return s.opts.MinutesEnabled && s.captionsConfigured(companyID) &&
+		(len(s.opts.MinutesCompanies) == 0 || in("*", s.opts.MinutesCompanies...) || in(companyID, s.opts.MinutesCompanies...))
+}
+
 func (s *Server) captionsAvailable(tx *gorm.DB, companyID string) (bool, error) {
-	if !s.captionsConfigured(companyID) {
+	if !s.captionsConfigured(companyID) || !s.captionEngineReady() {
 		return false, nil
 	}
 	return captionsEnabled(tx, companyID)
@@ -715,7 +731,7 @@ func (s *Server) captionSettings(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) captionSettingsView(r *http.Request, enabled bool) map[string]any {
-	return map[string]any{"enabled": enabled, "configured": s.captionsConfigured(r.PathValue("cid")), "languages": s.captionLanguages()}
+	return map[string]any{"enabled": enabled, "configured": s.captionsConfigured(r.PathValue("cid")) && s.captionEngineReady(), "languages": s.captionLanguages()}
 }
 
 func (s *Server) updateCaptionSettings(w http.ResponseWriter, r *http.Request) error {
