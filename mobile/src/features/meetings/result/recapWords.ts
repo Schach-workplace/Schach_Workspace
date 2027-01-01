@@ -2,6 +2,7 @@
 import {
   MAX_RECAP_RECIPIENTS,
   RECAP_STATE_LABEL,
+  citedSegments,
   recapReason,
   type Recap,
   type RecapAction,
@@ -69,6 +70,12 @@ export function stepSecond(step: Pick<RecapAction, "ownerId" | "dueDate">, name:
   if (!/^\d{4}-\d{2}-\d{2}$/.test(step.dueDate)) return name(step.ownerId);
   const day = dayWords(step.dueDate, today).replace(/^T(oday|omorrow)$/, (word) => word.toLowerCase());
   return `${name(step.ownerId)}, by ${day}`;
+}
+
+/** "Said by Aditi Rao": the computer names nobody for a step, but who spoke is certain. */
+export function saidBy(step: Pick<RecapAction, "segmentIds">, sources: Recap["sources"]): string {
+  const people = [...new Set(citedSegments(step.segmentIds, sources).map(({ speakerName }) => speakerName).filter(Boolean))];
+  return people.length ? `Said by ${people.join(" and ")}` : "";
 }
 
 /** "Ended, 32 minutes, group of 4". Nothing while the meeting is not over. */

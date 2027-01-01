@@ -43,7 +43,7 @@ import { deviceTimeZone } from "../useMeetingCalendar";
 import { MeetingTranscriptSheet } from "./MeetingTranscriptSheet";
 import { RecapTaskSheet } from "./RecapTaskSheet";
 import { RecapWordsSheet } from "./RecapWordsSheet";
-import { canWriteRecap, endedWords, noRecapText, recapNotice, recapSecond, recapTitle, stepSecond, todayIn } from "./recapWords";
+import { canWriteRecap, endedWords, noRecapText, recapNotice, recapSecond, recapTitle, saidBy, stepSecond, todayIn } from "./recapWords";
 import { useMeetingFiles } from "./useMeetingFiles";
 import { useRecap, type RecapState } from "./useRecap";
 import { useMeetingNames } from "../useCompanyPeople";
@@ -530,7 +530,7 @@ function Result({ agreed, state, recap, name, today, onStep, onTask }: ResultPro
               first={i === 0}
               title={item.title}
               second={[
-                stepSecond(item, name, today),
+                item.ownerId ? stepSecond(item, name, today) : saidBy(item, recap.sources),
                 item.task.state === "unavailable" ? "A task exists that you cannot open." : "",
               ].filter(Boolean).join(". ")}
               end={buttonOf(item)}

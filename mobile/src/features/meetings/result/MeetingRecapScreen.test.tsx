@@ -330,6 +330,23 @@ it("shows the minutes with the record, and says that the computer wrote them", a
   expect(byId("recap-withdraw")).toBe(null);
 });
 
+it("names who said a next step of the minutes, because the computer chooses nobody for it", async () => {
+  env.minutes.mockResolvedValue(MINUTES);
+  const { recap } = recapApprovedAnswer();
+  const [step] = recap.items as Record<string, unknown>[];
+  const said = (segmentId: string, speakerName: string) => ({ segmentId, revision: 1, textHash: "h", startMs: 0, endMs: 900, speakerName, text: "I will send it." });
+  serve("one", { recap: {
+    ...recap, origin: "auto", mine: false,
+    sources: [said("s_1", "Aditi Rao"), said("s_2", "Aditi Rao"), said("s_3", "Kabir Patel"), said("s_4", "Dev Kulkarni")],
+    items: [{ ...step, ownerId: "", dueDate: "", segmentIds: ["s_1", "s_2"] }, { ...step, id: "rci_2", ownerId: "", dueDate: "", segmentIds: ["s_2", "s_3"] }],
+  } });
+  await show();
+  const steps = [...host.querySelectorAll('[data-testid="recap-step"]')].map((one) => one.textContent);
+  expect(steps[0]).toContain("Said by Aditi Rao");
+  expect(steps[0]).not.toContain(" and ");
+  expect(steps[1]).toContain("Said by Aditi Rao and Kabir Patel");
+});
+
 it("shows the minutes before a recap that a person wrote, and keeps both", async () => {
   const { recap } = recapApprovedAnswer();
   env.minutes.mockResolvedValue({ ...MINUTES, recapId: "rcp_2" });
