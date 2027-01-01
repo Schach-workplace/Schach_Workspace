@@ -21,6 +21,7 @@ The contract (routes, fields, error codes) is in `docs/meeting-minutes/DECISIONS
 | `SPEECH_CPUS` | CPUs the container may use. Not more than the server has, or Docker refuses to start it | `4` |
 | `SPEECH_MEMORY` | Memory limit | `4g` |
 | `SPEECH_WORKERS` | Sentences written at the same time | `2` |
+| `SPEECH_LANGUAGES` | Languages that people speak in meetings. Empty: every language of the model | `en,hi,mr` |
 | `SPEECH_THREADS` | CPU threads for one sentence. Workers times threads should not be more than `SPEECH_CPUS` | `2` |
 | `MINUTES_ENABLED` | Minutes exist on this server | `false` |
 | `MINUTES_COMPANY_IDS` | Companies that may use minutes. Empty means all | empty |

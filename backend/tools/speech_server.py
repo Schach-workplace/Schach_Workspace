@@ -36,6 +36,8 @@ BUSY_WAIT_SECONDS = 20.0
 MAX_WAITING = 32  # requests that may wait for a worker; each holds at most MAX_AUDIO_BYTES
 SOCKET_TIMEOUT_SECONDS = 60
 DRAIN_SECONDS = 2
+# Hindi and Marathi need far more tokens than English; fast speech in them stays under this
+TOKENS_PER_SECOND = 40
 ROUTES = {'/health': 'GET', '/languages': 'GET', '/transcribe': 'POST'}
 _LANGUAGE = re.compile(r'^[a-z]{2,3}$')
 _NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
@@ -155,13 +157,21 @@ def _milliseconds(seconds, fallback, limit):
     return min(max(round(value * 1000), 0), limit)
 
 
+def _token_limit(milliseconds, hints):
+    """Text, start signs and hints share 448 tokens; the library refuses a limit that does not fit in there."""
+    tokens = 40 + milliseconds * TOKENS_PER_SECOND // 1000
+    if hints:  # they take up to 223
+        return tokens if tokens <= 210 else None
+    return min(tokens, 440)
+
+
 def _stderr_log(line):
     print(line, file=sys.stderr, flush=True)
 
 
 class SpeechService:
     def __init__(self, token='', workers=2, busy_wait=BUSY_WAIT_SECONDS, max_waiting=MAX_WAITING,
-                 log=None, to_samples=None):
+                 log=None, to_samples=None, only=()):
         self.token = (token or '').encode('utf-8')
         self.busy_wait = busy_wait
         self.log = log or _stderr_log
@@ -169,6 +179,7 @@ class SpeechService:
         self.on_load_failure = lambda: os._exit(2)
         self.model = None
         self.identity = ''
+        self.only = tuple(only)  # empty: every language of the model
         self.languages = []
         self._ready = threading.Event()
         self._workers = threading.BoundedSemaphore(workers)
@@ -184,6 +195,8 @@ class SpeechService:
             try:
                 model = factory()
                 languages = sorted({str(code) for code in model.supported_languages if _LANGUAGE.match(str(code))})
+                if self.only:
+                    languages = [code for code in languages if code in self.only]
                 if not languages:
                     raise ValueError('languages')
             except Exception as error:  # never the provider's message, a path or prose
@@ -204,13 +217,27 @@ class SpeechService:
     def leave(self):
         self._slots.release()
 
+    def _hear_language(self, samples):
+        """The most likely one of the allowed languages. Marathi is otherwise often taken for Sinhala or Kannada."""
+        if len(self.languages) == 1:
+            return self.languages[0]
+        _, _, chances = self.model.detect_language(audio=samples)
+        chances = {str(code): chance for code, chance in chances}
+        return max(self.languages, key=lambda code: chances.get(code, 0.0))
+
     def transcribe(self, pcm, language, hints):
         if not self._workers.acquire(timeout=self.busy_wait):
             raise Busy()
         try:
             limit = math.ceil(len(pcm) // 2 * 1000 / SAMPLE_RATE)
+            samples = self.to_samples(pcm)
+            if not language and self.only:
+                language = self._hear_language(samples)
+            # Without these two limits one unclear sentence of ten seconds can keep a worker busy for a minute:
+            # the model tries again five times and each time writes until its own limit.
             segments, info = self.model.transcribe(
-                self.to_samples(pcm), beam_size=5, vad_filter=False, condition_on_previous_text=False,
+                samples, beam_size=5, vad_filter=False, condition_on_previous_text=False,
+                temperature=[0.0, 0.4], max_new_tokens=_token_limit(limit, hints),
                 language=language, hotwords=hints)
             parts, start, end = [], 0, 0
             for segment in segments:  # the model runs while this loop reads
@@ -396,6 +423,13 @@ def _listen(value):
     return host, int(port)
 
 
+def _languages(value):
+    codes = [code.strip().lower() for code in value.split(',') if code.strip()]
+    if any(not _LANGUAGE.match(code) for code in codes):
+        raise argparse.ArgumentTypeError('language codes such as en,hi,mr')
+    return tuple(dict.fromkeys(codes))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description='Speech service: faster-whisper, model loaded once.')
     p.add_argument('--model', required=True, help='absolute folder of the model')
@@ -404,6 +438,8 @@ def main(argv=None):
     p.add_argument('--listen', default='0.0.0.0:8090', type=_listen)
     p.add_argument('--workers', default=2, type=_bounded(1, 16), help='transcriptions at the same time')
     p.add_argument('--threads', default=4, type=_bounded(1, 64), help='CPU threads of one transcription')
+    p.add_argument('--languages', default=(), type=_languages,
+                   help='languages that people speak, such as en,hi,mr. Empty: every language of the model')
     args = p.parse_args(argv)
     set_offline()
     log = _stderr_log
@@ -424,7 +460,7 @@ def main(argv=None):
     token = os.environ.get('SPEECH_TOKEN', '').strip()
     if not token:
         log('speech warning: SPEECH_TOKEN is empty, every caller on the network is accepted')
-    service = SpeechService(token=token, workers=args.workers, log=log)
+    service = SpeechService(token=token, workers=args.workers, log=log, only=args.languages)
     try:
         httpd = make_server(service, *args.listen)
     except OSError:

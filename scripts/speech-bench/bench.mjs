@@ -3,6 +3,8 @@
 //
 //   node scripts/speech-bench/bench.mjs http://127.0.0.1:8091 <folder> [sentences per language, default 12] [at the same time, default 1]
 //
+// It takes the languages in turn and starts nothing new after SECONDS_LIMIT (default 60), so a slow model gives a result too.
+//
 // The folder has one folder for each language (en_us, hi_in, mr_in) with test.tsv and the .wav files of the
 // public collection google/fleurs (16 kHz, one channel). SPEECH_TOKEN is read from the environment.
 import fs from "node:fs";
@@ -60,11 +62,16 @@ for (const name of fs.readdirSync(folder).filter((n) => fs.existsSync(`${folder}
 }
 
 if (!jobs.length) { console.error("No sentence was found in this folder."); process.exit(1); }
+// One sentence of each language, then the next one
+const seen = {};
+for (const job of jobs) job.turn = seen[job.language] = (seen[job.language] ?? 0) + 1;
+jobs.sort((a, b) => a.turn - b.turn);
+const limit = Number(process.env.SECONDS_LIMIT ?? 60) * 1000;
 const sums = {};
 const started = Date.now();
 let next = 0;
 async function worker() {
-  while (next < jobs.length) {
+  while (next < jobs.length && Date.now() - started < limit) {
     const job = jobs[next++], t = Date.now();
     const r = await fetch(`${url}/transcribe`, { method: "POST", headers: { ...headers, "content-type": "application/octet-stream" }, body: job.pcm });
     if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
@@ -81,7 +88,7 @@ async function worker() {
 await Promise.all(Array.from({ length: Number(together) }, worker));
 const model = (await (await fetch(`${url}/health`, { headers })).json()).identity;
 const sound = Object.values(sums).reduce((n, s) => n + s.sound, 0);
-console.log(`\n${model}: ${jobs.length} sentences, ${Math.round(sound)} s of speech in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+console.log(`\n${model}: ${Object.values(sums).reduce((n, s) => n + s.sentences, 0)} of ${jobs.length} sentences, ${Math.round(sound)} s of speech in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 for (const [language, s] of Object.entries(sums))
   console.log(`  ${language}: wrong words ${(100 * s.wrong / s.words).toFixed(0)} %, wrong letters ${(100 * s.wrongLetters / s.letters).toFixed(0)} %, ${(s.ms / 1000 / s.sound).toFixed(2)} s of work for 1 s of speech, language found ${JSON.stringify(s.found)}`);
 if (process.env.EXAMPLES) for (const [language, s] of Object.entries(sums)) for (const e of s.examples) console.log(`  ${language}\n    right: ${e.right}\n    heard: ${e.heard}`);

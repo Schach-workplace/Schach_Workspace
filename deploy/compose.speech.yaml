@@ -14,6 +14,8 @@ services:
       # Workers times threads should not be more than SPEECH_CPUS.
       - --workers=${SPEECH_WORKERS:-2}
       - --threads=${SPEECH_THREADS:-2}
+      # The languages that people speak in meetings. Others are never written, which saves time and wrong guesses.
+      - --languages=${SPEECH_LANGUAGES-en,hi,mr}
     environment:
       SPEECH_TOKEN: ${SPEECH_TOKEN:?Set SPEECH_TOKEN, a long random secret shared by the app and the speech service}
     volumes:

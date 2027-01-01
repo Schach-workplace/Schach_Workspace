@@ -50,6 +50,10 @@ class FakeModel:
         self.entered = threading.Event()
         self.gate = None
         self.error = None
+        self.chances = []
+
+    def detect_language(self, audio=None):
+        return self.chances[0][0], self.chances[0][1], self.chances
 
     def transcribe(self, audio, **options):
         self.calls.append((audio, options))
@@ -71,13 +75,14 @@ class ServiceCase(unittest.TestCase):
     busy_wait = 5.0
     max_waiting = 4
     load = True
+    only = ()
 
     def setUp(self):
         self.lines = []
         self.model = FakeModel()
         self.service = speech_server.SpeechService(
             token=self.token, workers=self.workers, busy_wait=self.busy_wait, max_waiting=self.max_waiting,
-            log=self.lines.append, to_samples=None if numpy is not None else (lambda data: data))
+            log=self.lines.append, only=self.only, to_samples=None if numpy is not None else (lambda data: data))
         self.failed = threading.Event()
         self.service.on_load_failure = self.failed.set
         self.httpd = speech_server.make_server(self.service, '127.0.0.1', 0)
@@ -214,7 +219,8 @@ class RoutesTest(ServiceCase):
         self.assertEqual(self.call('POST', '/transcribe', pcm(1))[0], 200)
         audio, options = self.model.calls[0]
         self.assertEqual(options, {'beam_size': 5, 'vad_filter': False, 'condition_on_previous_text': False,
-                                   'language': None, 'hotwords': None})
+                                   'language': None, 'hotwords': None,
+                                   'temperature': [0.0, 0.4], 'max_new_tokens': 80})
         if numpy is None:
             self.skipTest('numpy is not installed')
         self.assertEqual((audio.dtype, audio.shape), (numpy.float32, (16000,)))
@@ -562,6 +568,50 @@ class StartTest(unittest.TestCase):
                       ['--model', '/m', '--listen', '8090'], ['--listen', '0.0.0.0:8090']):
             with mock.patch('sys.stderr'), self.assertRaises(SystemExit, msg=wrong):
                 speech_server.main(wrong)
+
+
+class AllowedLanguages(ServiceCase):
+    only = ('en', 'hi', 'mr')
+
+    def test_takes_the_most_likely_allowed_language(self):
+        self.model.chances = [('si', 0.6), ('mr', 0.2), ('hi', 0.1), ('en', 0.05)]
+        status, answer, _ = self.call('POST', '/transcribe', pcm())
+        self.assertEqual((status, answer['language']), (200, 'mr'))
+        self.assertEqual(self.model.calls[0][1]['language'], 'mr')
+
+    def test_keeps_a_language_that_the_caller_names(self):
+        self.call('POST', '/transcribe?language=hi', pcm())
+        self.assertEqual(self.model.calls[0][1]['language'], 'hi')
+
+    def test_offers_and_accepts_only_these(self):
+        self.assertEqual(self.call('GET', '/languages')[1], {'languages': ['en', 'hi', 'mr']})
+        self.assertEqual(self.call('POST', '/transcribe?language=yue', pcm())[0], 400)
+
+
+class NoAllowedLanguage(ServiceCase):
+    only = ('xx',)
+
+    def test_does_not_start(self):
+        self.assertTrue(self.failed.wait(5))
+        self.assertFalse(self.service.ready)
+
+
+class WorkLimit(ServiceCase):
+    def test_one_sentence_has_a_limit_and_one_second_try(self):
+        self.call('POST', '/transcribe', pcm(5))
+        options = self.model.calls[0][1]
+        self.assertEqual((options['temperature'], options['max_new_tokens']), ([0.0, 0.4], 240))
+
+    def test_the_limit_fits_beside_hints(self):
+        self.assertEqual(speech_server._token_limit(30000, None), 440)
+        self.assertEqual(speech_server._token_limit(3000, 'Kumkang'), 160)
+        self.assertIsNone(speech_server._token_limit(20000, 'Kumkang'))
+
+    def test_reads_the_list_of_languages(self):
+        self.assertEqual(speech_server._languages('en, hi,en'), ('en', 'hi'))
+        self.assertEqual(speech_server._languages(''), ())
+        with self.assertRaises(Exception):
+            speech_server._languages('en,not a code')
 
 
 if __name__ == '__main__':
