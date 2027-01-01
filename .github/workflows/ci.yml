@@ -210,6 +210,13 @@ jobs:
         run: |
           bunx playwright install --with-deps chromium
           bunx playwright test --grep-invert 'E20 a built Vite fallback'
+      # Only made-up demo data. Without it nobody can see why a test fails only now and then.
+      - name: Show the page of each failed test
+        if: failure()
+        run: |
+          find .superpowers/sdd/nextjs-bun/playwright -name error-context.md 2>/dev/null | head -5 | while read -r file; do
+            echo "== $file"; head -c 12000 "$file"; echo
+          done
       - name: Verify canonical bookmark in the built Vite fallback
         working-directory: frontend
         env:
