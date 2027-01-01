@@ -41,7 +41,9 @@ services:
     ports:
       - "127.0.0.1:${WORKSPACE_NEXT_PROXY_PORT:-18120}:80"
     volumes:
-      - ./deploy/Caddyfile.next:/etc/caddy/Caddyfile:ro
+      # z: on a server with SELinux, Docker gives the file the label that a container may read. Without it the gateway
+      # stops with "permission denied" and every page answers 502. Elsewhere it changes nothing.
+      - ./deploy/Caddyfile.next:/etc/caddy/Caddyfile:ro,z
       - next_static_assets:/srv/workspace-assets:ro
     restart: unless-stopped
 volumes:

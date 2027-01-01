@@ -370,6 +370,8 @@ export NEXT_WEB_ORIGIN=https://work.schachengineers.com
 
 After the rollout, open a saved task link from an existing browser session, test a task update and check the installed PWA and native sign-in. Put the same overlay and gateway settings in `/etc/schach-deploy.conf` before resuming scheduled updates.
 
+If every page answers 502 and `docker logs` of `web-gateway` says `open /etc/caddy/Caddyfile: permission denied` while the app is healthy, SELinux blocks the file. Do not turn SELinux off. Run `sudo chcon -t container_file_t -l s0 /opt/schach/deploy/Caddyfile.next` and restart only `web-gateway`. The overlay sets this label itself (`:ro,z`) since January 2027.
+
 ### Automatic updates after passing CI
 
 On the existing systemd server, the deploy timer runs as the `deploy` checkout owner. It polls every five minutes and deploys the exact fetched `main` commit only after its push-triggered CI workflow succeeds. The timer uses GitHub CLI authenticated as the deployment account to read the private repository's Actions results. Keep production settings in `/opt/schach/.env`.
