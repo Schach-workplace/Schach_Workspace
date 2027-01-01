@@ -11,6 +11,24 @@ const (
 	captionDeleted = "deleted"
 )
 
+// Meeting minutes (migration 133). A minutes session is a caption session
+// with purpose minutes. minutes_mode policy: the company's switch decides and
+// nobody is asked; the value "ask" is kept for later and no route accepts it.
+const (
+	captionPurposeCaptions = "captions"
+	captionPurposeMinutes  = "minutes"
+	minutesModePolicy      = "policy"
+)
+
+// Who decided a consent row: the person who started captions, a person who
+// answered, or (migration 133) the company's policy for minutes, where the
+// server writes the row and nobody is asked.
+const (
+	captionSourceRequester   = "requester"
+	captionSourceParticipant = "participant"
+	captionSourcePolicy      = "policy"
+)
+
 // ConnectCaptionSession is one captions run of a call and, once ended, its
 // transcript.
 type ConnectCaptionSession struct {
@@ -38,6 +56,16 @@ type ConnectCaptionSession struct {
 	EndedAt         *time.Time
 	ExpiresAt       *time.Time
 	UpdatedAt       time.Time `gorm:"not null"`
+	// Purpose is captions or minutes. Pending counts the sentences of a
+	// minutes session that still wait on disk (migration 133).
+	Purpose string `gorm:"size:16;not null;default:captions"`
+	Pending int64  `gorm:"not null;default:0"`
+	// The summary of a finished minutes session: empty, writing, done or
+	// failed, how often it was tried, why it failed and when to try again.
+	MinutesState    string `gorm:"size:16;not null;default:''"`
+	MinutesAttempts int    `gorm:"not null;default:0"`
+	MinutesError    string `gorm:"size:64;not null;default:''"`
+	MinutesNextAt   *time.Time
 }
 
 func (ConnectCaptionSession) TableName() string { return "connect_caption_sessions" }
@@ -100,6 +128,10 @@ type ConnectCaptionSettings struct {
 	Version   int64     `gorm:"not null;default:1"`
 	UpdatedBy string    `gorm:"size:80;not null"`
 	UpdatedAt time.Time `gorm:"not null"`
+	// MinutesEnabled is the company's switch for meeting minutes, off until an
+	// administrator turns it on (migration 133).
+	MinutesEnabled bool   `gorm:"not null;default:false"`
+	MinutesMode    string `gorm:"size:16;not null;default:policy"`
 }
 
 func (ConnectCaptionSettings) TableName() string { return "connect_caption_settings" }

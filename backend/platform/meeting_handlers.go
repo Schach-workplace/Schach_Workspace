@@ -131,12 +131,13 @@ func (s *Server) createMeeting(w http.ResponseWriter, r *http.Request) error {
 		}
 		m := ConnectMeeting{ID: newID("mtg"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, OrganizerID: a.UserID, RetryKey: input.RetryKey, RequestHash: requestHash,
 			Title: input.Title, Description: input.Description, Kind: input.Kind, CallKind: kind, TimeZone: input.TimeZone, LocalStart: input.LocalStart, DurationMinutes: input.DurationMinutes,
-			ReminderMinutes: *input.ReminderMinutes, State: meetingScheduled, Version: 1, Sequence: 0, CreatedAt: stamp, UpdatedAt: stamp, ProjectID: input.ProjectID}
+			ReminderMinutes: *input.ReminderMinutes, State: meetingScheduled, Version: 1, Sequence: 0, CreatedAt: stamp, UpdatedAt: stamp, ProjectID: input.ProjectID,
+			TakeMinutes: input.TakeMinutes == nil || *input.TakeMinutes}
 		if input.Recurrence != nil {
 			raw, _ := json.Marshal(input.Recurrence)
 			m.Recurrence = string(raw)
 		}
-		if e := tx.Create(&m).Error; e != nil {
+		if e := createMeetingRow(tx, &m); e != nil {
 			return e
 		}
 		if e := scheduleOccurrences(tx, &m, now); e != nil {
@@ -200,6 +201,7 @@ type meetingPatchInput struct {
 	ReminderMinutes *int               `json:"reminderMinutes"`
 	InviteeIDs      *[]string          `json:"inviteeIds"`
 	ProjectID       *string            `json:"projectId"` // empty: no project
+	TakeMinutes     *bool              `json:"takeMinutes"`
 }
 
 // patchMeeting edits a meeting (organizer only, expectedVersion required).
@@ -262,6 +264,9 @@ func (s *Server) patchMeeting(w http.ResponseWriter, r *http.Request) error {
 			if e := requireMeetingProject(tx, a, next.ProjectID); e != nil {
 				return e
 			}
+		}
+		if input.TakeMinutes != nil {
+			next.TakeMinutes = *input.TakeMinutes
 		}
 		if input.TimeZone != nil {
 			next.TimeZone = *input.TimeZone
@@ -356,7 +361,7 @@ func (s *Server) patchMeeting(w http.ResponseWriter, r *http.Request) error {
 		}
 		if e := tx.Model(&ConnectMeeting{}).Where("id=? AND version=?", current.ID, current.Version).Updates(map[string]any{"title": next.Title, "description": next.Description, "time_zone": next.TimeZone,
 			"local_start": next.LocalStart, "duration_minutes": next.DurationMinutes, "recurrence": next.Recurrence, "rrule": next.RRule, "reminder_minutes": next.ReminderMinutes,
-			"version": next.Version, "sequence": next.Sequence, "updated_at": next.UpdatedAt, "project_id": next.ProjectID}).Error; e != nil {
+			"version": next.Version, "sequence": next.Sequence, "updated_at": next.UpdatedAt, "project_id": next.ProjectID, "take_minutes": next.TakeMinutes}).Error; e != nil {
 			return e
 		}
 		if input.InviteeIDs != nil {

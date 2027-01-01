@@ -160,3 +160,14 @@ Minutes that the server wrote by itself count for the 5 GB of the **host** of th
 6. No local model, or nothing that the model could say: `done` with `summary = false`. The written record alone is the result.
 7. Then one notification for everybody who took part ("Minutes are ready", opens the minutes) and one line in the room. Never the content in the notification.
 8. Deleting the record or the minutes deletes both. The time of keeping is the one of recordings.
+
+## Split between capture and summary (2 Jan 2027)
+
+| | Capture (M2-T02 to T05) | Summary (M3) |
+|---|---|---|
+| New files | `backend/platform/meeting_minutes_capture.go`, `meeting_minutes_spool.go`, `meeting_minutes_routes.go` | `backend/platform/meeting_minutes_summary.go`, `meeting_minutes_share.go` |
+| Changes | `call_captions_runtime.go`, `call_captions_access.go`, `call_captions.go`, `communication_runtime.go`, compose | `meeting_recap*.go`, `intelligence_runtime.go`, `attention_push.go`, notification texts |
+| Routes | `GET .../minutes` with all states, `stop`, `start` | `retry` (handler `retryMinutes` in the summary file) |
+| Session columns | writes `state`, `reason`, `pending` | writes `minutes_state`, `minutes_attempts`, `minutes_error`, `minutes_next_at` |
+
+Meeting point, in `meeting_minutes_summary.go` (the capture part has the same signature in its own branch and drops it when both are merged): `func minutesFinished(tx *gorm.DB, session ConnectCaptionSession) (bool, error)` is true when the session has purpose minutes, is ended, has no lease, `pending = 0`, and its call is over.
