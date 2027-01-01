@@ -25,6 +25,9 @@ export interface CallMediaNativeModule {
   showShareNotice(title: string): void;
   hideShareNotice(): void;
   allowRotation(allowed: boolean): void;
+  /** The tone of the caller, played as a part of the sound of the call. Absent on older builds. */
+  startWaitingTone?(uri: string): void;
+  stopWaitingTone?(): void;
   /** iOS only (T032 fix round 1); absent on Android and older builds. */
   currentAudioOutput?(): string;
   addListener(event: CallMediaEvent, listener: (payload: any) => void): Subscription;

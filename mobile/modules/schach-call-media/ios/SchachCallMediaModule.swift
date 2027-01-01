@@ -7,6 +7,9 @@
 //    plugins/screenShare/ios). The app publishes the screen only after
 //    "started", so a dismissed picker publishes nothing.
 //  - allowRotation: lets the call screen rotate (SchachCallOrientation).
+//  - startWaitingTone: what the caller hears until somebody answers. It plays
+//    inside the audio session of the call and never changes, activates or
+//    closes that session, because this would take the microphone away.
 import AVFoundation
 import ExpoModulesCore
 import UIKit
@@ -15,6 +18,8 @@ public class SchachCallMediaModule: Module {
   private var interruptionObserver: NSObjectProtocol?
   private var routeObserver: NSObjectProtocol?
   private var darwinNames: [String] = []
+  private var waitingTone: AVAudioPlayer?
+  private var waitingTimer: Timer?
 
   public func definition() -> ModuleDefinition {
     Name("SchachCallMedia")
@@ -34,6 +39,7 @@ public class SchachCallMediaModule: Module {
       self.stopInterruptions()
       self.stopRoutes()
       self.stopBroadcast()
+      DispatchQueue.main.async { self.stopWaitingTone() }
       // UIKit (the orientation update) only on the main thread.
       Task { @MainActor in SchachCallOrientation.allow(false) }
     }
@@ -52,6 +58,35 @@ public class SchachCallMediaModule: Module {
     Function("allowRotation") { (allowed: Bool) in
       Task { @MainActor in SchachCallOrientation.allow(allowed) }
     }
+    Function("startWaitingTone") { (uri: String) in
+      DispatchQueue.main.async { self.startWaitingTone(uri) }
+    }
+    Function("stopWaitingTone") {
+      DispatchQueue.main.async { self.stopWaitingTone() }
+    }
+  }
+
+  /// Again and again until it is stopped. The call (or CallKit) opens the
+  /// audio session a moment after the page, and opening it can pause the
+  /// player, so the timer starts the tone when the session of the call is there.
+  private func startWaitingTone(_ uri: String) {
+    stopWaitingTone()
+    guard let url = URL(string: uri), let player = try? AVAudioPlayer(contentsOf: url) else { return }
+    player.numberOfLoops = -1
+    waitingTone = player
+    waitingTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+      guard let player = self?.waitingTone, !player.isPlaying,
+        AVAudioSession.sharedInstance().category == .playAndRecord
+      else { return }
+      player.play()
+    }
+  }
+
+  private func stopWaitingTone() {
+    waitingTimer?.invalidate()
+    waitingTimer = nil
+    waitingTone?.stop()
+    waitingTone = nil
   }
 
   /** The app names an extension and that extension is in the app bundle. */

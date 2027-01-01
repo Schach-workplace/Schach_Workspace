@@ -8,6 +8,9 @@ package expo.modules.schachcallmedia
 //  - onRouteChange: a Bluetooth or wired headset connected or disconnected.
 //  - onShareStopRequested: "Stop sharing" on the sharing notification.
 //  - allowRotation: lets the call screen rotate while a call shows video.
+//  - startWaitingTone: what the caller hears until somebody answers. It is played
+//    as the sound of a call and asks for no audio focus: while a call runs, Telecom
+//    locks the focus, and a player that asks for it waits until the call is over.
 // The MediaProjection foreground service itself is react-native-webrtc's
 // MediaProjectionService, enabled by @livekit/react-native-expo-plugin
 // (enableScreenShareService) and checked by plugins/withScreenShare.js.
@@ -24,11 +27,14 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioRecordingConfiguration
+import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -54,6 +60,7 @@ class SchachCallMediaModule : Module() {
   private var inPhoneCall = false
   private var modeListener: AudioManager.OnModeChangedListener? = null
   private var stopReceiver: BroadcastReceiver? = null
+  private var waitingTone: MediaPlayer? = null
 
   private val context: Context?
     get() = appContext.reactContext?.applicationContext
@@ -82,6 +89,7 @@ class SchachCallMediaModule : Module() {
       stopInterruptions()
       stopStopReceiver()
       hideShareNotice()
+      stopWaitingTone()
       allowRotation(false)
     }
 
@@ -91,6 +99,36 @@ class SchachCallMediaModule : Module() {
     Function("showShareNotice") { title: String -> showShareNotice(title) }
     Function("hideShareNotice") { hideShareNotice() }
     Function("allowRotation") { allowed: Boolean -> allowRotation(allowed) }
+    Function("startWaitingTone") { uri: String -> startWaitingTone(uri) }
+    Function("stopWaitingTone") { stopWaitingTone() }
+  }
+
+  /** Again and again until it is stopped. It follows the ear, the speaker or the headset of the call. */
+  @Synchronized private fun startWaitingTone(uri: String) {
+    stopWaitingTone()
+    val ctx = context ?: return
+    val player = MediaPlayer()
+    try {
+      player.setAudioAttributes(
+        AudioAttributes.Builder()
+          .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+          .build(),
+      )
+      player.setDataSource(ctx, Uri.parse(uri))
+      player.isLooping = true
+      player.prepare()
+      player.start()
+      waitingTone = player
+    } catch (_: Exception) {
+      // No sound: the page still says that it rings
+      player.release()
+    }
+  }
+
+  @Synchronized private fun stopWaitingTone() {
+    waitingTone?.release()
+    waitingTone = null
   }
 
   private fun port(type: Int): String = when (type) {
