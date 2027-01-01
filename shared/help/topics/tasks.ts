@@ -107,7 +107,7 @@ export const tasksHelp: readonly HelpArticle[] = [
         "Open **Accountable owner** and type a name into the search field. Their department fills in automatically.",
         "To see owners from one department, press **Department** and search for it. Press **Project** if the task belongs to one.",
         "Choose the **Priority** and the **Deadline**.",
-        "Under **More details** you can add the reviewer, the effort, linked tasks, people who help, repeat and tags.",
+        "Under **More details** you can add the reviewer, **Require independent approval**, the effort, linked tasks, people who help, repeat and tags.",
         "Press **Create task**.",
       ],
     },
@@ -116,7 +116,7 @@ export const tasksHelp: readonly HelpArticle[] = [
       "Choose collaborators and assign their hours from the total. In the app, reopen **Estimated effort** to divide the hours. The owner gets the rest.",
       "A task has one owner. In **Collaborators**, search by name or department. Press the cross next to a name to remove it.",
       "A deadline without a time means the end of that day.",
-      "Independent approval starts off for a new task. Turn it on when a reviewer must accept the work before it can be completed.",
+      "Independent approval starts off for a new task, also in a project that normally asks for it. A task template can turn it on. Turn it on when a reviewer must accept the work before it can be completed.",
       "On the website and in the app, you can assign a task to an eligible person in any department in your company.",
     ],
     problems: [

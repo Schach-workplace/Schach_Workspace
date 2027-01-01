@@ -417,7 +417,7 @@ function Talk({
         company={company}
         target={{ kind: "ai_answer", text: `Question: ${reported.question}\n\nAnswer: ${reported.answer}` }}
         title="Report this answer"
-        intro="The founder and the administrators of your company see the question, the answer and your report."
+        intro="The founder, the CEO and the administrators of your company see the question, the answer and your report."
         onClose={() => setReporting(false)}
       />
       {accessIsSure ? (

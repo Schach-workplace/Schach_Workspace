@@ -716,6 +716,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
       "Company admins can also open an approved recap, but not of a call between two people.",
     ],
     problems: [
+      { problem: "I do not see Recap under a call in the chat.", answer: "It stands there only when the words of the call were written down. Turn on live captions during the call." },
       { problem: "It says that there is no transcript.", answer: "A recap needs the words of the meeting. Turn on live captions during the next meeting." },
       { problem: "A person cannot be chosen.", answer: "Only people who took part can get the recap." },
     ],

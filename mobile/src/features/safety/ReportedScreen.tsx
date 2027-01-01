@@ -154,7 +154,7 @@ function ReportList({ state }: { state: "open" | "closed" }) {
         <ScreenState
           icon={icons.lock}
           title={notAvailableText}
-          detail="Only the founder and the administrators of the company see reports."
+          detail="Only the founder, the CEO and the administrators of the company see reports."
         />
       );
     if (read.error)

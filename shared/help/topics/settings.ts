@@ -309,7 +309,7 @@ export const settingsHelp: readonly HelpArticle[] = [
     topic: "settings",
     title: "Know who sees when you were online",
     summary: "All people in your company see when you are online, and when you were last online. Nobody can switch this off.",
-    words: ["last seen", "online", "privacy", "status", "hide"],
+    words: ["last seen", "online", "privacy", "status", "hide", "when was a colleague online"],
     web: {
       where: ["Connect", "Conversation details"],
       open: "connect",
@@ -331,6 +331,7 @@ export const settingsHelp: readonly HelpArticle[] = [
     tips: [
       "Other people see Online while you use Workspace. After that they see the time when you were last online.",
       "It stands under your name in a chat, and in the list of people of a group.",
+      "Do you want to know when a colleague was online? Open your private chat with them and read the line under the name. In the app a long line moves to the left, so that you can read all of it.",
       "An app that is only open in the background does not count as online.",
     ],
     related: ["choose-my-notifications"],

@@ -17,7 +17,7 @@
   },
   "add-or-remove-people-in-a-chat": {
     "web": "b2b32153369d7e8b",
-    "app": "424daded7b27a00f"
+    "app": "4c4d9f1486ed4924"
   },
   "answer-a-meeting-invitation": {
     "web": "a7696580956f5109",
@@ -25,7 +25,7 @@
   },
   "answer-a-message-in-a-chat": {
     "web": "80b1d97c72eaab0e",
-    "app": "dc4f27072d905e0b"
+    "app": "6ab5a787789d70e4"
   },
   "answer-a-request": {
     "web": "22584b8a02db0e63",
@@ -53,7 +53,7 @@
   },
   "ask-ai-a-question": {
     "web": "6a0e9178f03c4945",
-    "app": "5e415cb219a356bb"
+    "app": "884c57d71533b1f1"
   },
   "ask-another-team-for-work": {
     "web": "22584b8a02db0e63",
@@ -69,7 +69,7 @@
   },
   "block-a-person": {
     "web": "5283469f15c354c6",
-    "app": "6a2a6d29f24413a2"
+    "app": "1a50a57e588a9825"
   },
   "bring-in-a-bank-statement": {
     "web": "a17e18ed65ca116d",
@@ -125,7 +125,7 @@
   },
   "change-or-delete-a-message": {
     "web": "438d45f7104e9f3d",
-    "app": "1b11109b2cdfa042"
+    "app": "5d5a811629a000ef"
   },
   "change-or-stop-a-saved-report": {
     "web": "13463533b934148c",
@@ -157,7 +157,7 @@
   },
   "check-reported-content": {
     "web": "23095582d499b24e",
-    "app": "4ea0327fbab48718"
+    "app": "bb44f4023ab82af8"
   },
   "check-the-plan": {
     "web": "efbea2a235208de1",
@@ -173,7 +173,7 @@
   },
   "choose-who-leads-a-chat": {
     "web": "5283469f15c354c6",
-    "app": "11d6a082347ba3e6"
+    "app": "7c74b02685c2cf3f"
   },
   "correct-a-goal-result": {
     "web": "e50009fd9d269c77",
@@ -272,7 +272,7 @@
   },
   "forward-a-message": {
     "web": "ab42e25700ab1a1a",
-    "app": "68924ea41a199220"
+    "app": "9709594e232f6d78"
   },
   "get-a-report-automatically": {
     "web": "9691f6571e948683",
@@ -511,7 +511,7 @@
     "app": "d30e45caea14fad2"
   },
   "report-a-message-or-a-person": {
-    "app": "b490633bc16b2b5f"
+    "app": "580e9d0c848525aa"
   },
   "reset-forgotten-password": {
     "web": "ac33fa637b5eec5b",
@@ -584,7 +584,7 @@
   },
   "see-who-read-a-message": {
     "web": "2536012d6a68ad44",
-    "app": "c055c5fa173fb664"
+    "app": "36528b9a6faef2e2"
   },
   "see-who-sees-my-last-seen": {
     "web": "efad9e898545b836",

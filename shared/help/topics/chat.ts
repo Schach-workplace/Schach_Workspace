@@ -395,6 +395,7 @@ export const chatHelp: readonly HelpArticle[] = [
     tips: [
       "Others see that a message was edited.",
       "After you delete it, everybody sees “Message removed” in its place. You cannot undo this.",
+      "The photos and files of the message go too. They do not use your storage any more.",
     ],
     problems: [
       { problem: "There is no Edit.", answer: "A forwarded message and the invitation to a meeting cannot be changed. You can delete a forwarded message and write a new one." },

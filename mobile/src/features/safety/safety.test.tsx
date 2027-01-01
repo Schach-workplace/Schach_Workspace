@@ -165,7 +165,7 @@ describe("reported content", () => {
   it("says that it is only for administrators", async () => {
     env.read = { denied: true, retry };
     await show(<ReportedScreen />);
-    expect(host.textContent).toContain("Only the founder and the administrators");
+    expect(host.textContent).toContain("Only the founder, the CEO and the administrators");
   });
 
   it("names what was reported", () => {

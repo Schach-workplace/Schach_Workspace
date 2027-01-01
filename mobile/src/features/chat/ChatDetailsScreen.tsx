@@ -310,7 +310,7 @@ export function ChatDetailsScreen(props: ChatDetailsScreenProps) {
         company={w.company}
         target={{ kind: "person", userId: reported.id }}
         title={`Report ${reported.name}`}
-        intro="The founder and the administrators of your company see your report."
+        intro="The founder, the CEO and the administrators of your company see your report."
         onClose={() => setReporting(false)}
       />
       <AddPeopleSheet

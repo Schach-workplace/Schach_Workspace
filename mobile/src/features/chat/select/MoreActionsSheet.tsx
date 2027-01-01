@@ -121,7 +121,7 @@ export function MoreActionsSheet({
           <Text style={styles.final}>You cannot undo this.</Text>
         </View>
       ) : step === "report" ? (
-        <ReportFields report={report} intro="The founder and the administrators of your company see this message and your report." />
+        <ReportFields report={report} intro="The founder, the CEO and the administrators of your company see this message and your report." />
       ) : step === "seen" && receipts ? (
         <SeenByList receipts={receipts} sequence={message.sequence} names={names} />
       ) : (
