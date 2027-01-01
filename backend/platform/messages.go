@@ -28,13 +28,13 @@ type Message struct {
 	// DeletedMediaIDs: the person who sent these files deleted them to free
 	// storage (personal_storage.go).
 	DeletedMediaIDs []string `json:"deletedMediaIds,omitempty" gorm:"-"`
-	ID                  string   `json:"id" gorm:"primaryKey;size:80"`
-	CompanyID           string   `json:"-" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
-	ConversationID      string   `json:"conversationId" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
-	SenderID            string   `json:"senderId" gorm:"uniqueIndex:message_send"`
-	ClientMessageID     string   `json:"clientMessageId" gorm:"uniqueIndex:message_send"`
-	RequestHash         string   `json:"-"`
-	Body                string   `json:"body"`
+	ID              string   `json:"id" gorm:"primaryKey;size:80"`
+	CompanyID       string   `json:"-" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
+	ConversationID  string   `json:"conversationId" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
+	SenderID        string   `json:"senderId" gorm:"uniqueIndex:message_send"`
+	ClientMessageID string   `json:"clientMessageId" gorm:"uniqueIndex:message_send"`
+	RequestHash     string   `json:"-"`
+	Body            string   `json:"body"`
 	// Format names the body's grammar (T021): "" is legacy plain text and is
 	// omitted, so older builds see the same JSON as before.
 	Format    string `json:"format,omitempty" gorm:"not null;default:''"`
