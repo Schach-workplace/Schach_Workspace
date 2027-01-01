@@ -342,12 +342,13 @@ export const callsHelp: readonly HelpArticle[] = [
       "The recording is not ready at once. It appears in the list of recordings a little later.",
       "A recording is kept 10 days, unless your company chose another time. You get a notice before it is deleted.",
       "On a stage the recording starts only after everybody who is in it agreed.",
+      "A recording that you start uses your storage of 5 GB.",
     ],
     problems: [
       { problem: "There is no button to record.", answer: "Only the host or a company admin in the call can record. Ask one of them." },
       { problem: "You do not want to be recorded.", answer: "Leave the call when you see the notice." },
     ],
-    related: ["watch-a-recording", "turn-on-live-captions"],
+    related: ["watch-a-recording", "see-my-storage", "turn-on-live-captions"],
   },
   {
     id: "watch-a-recording",

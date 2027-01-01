@@ -231,7 +231,7 @@ export const chatHelp: readonly HelpArticle[] = [
       { problem: "The upload stops when the internet is weak.", answer: "Leave the chat open. The upload goes on when the internet is back." },
       { problem: "The app says that the file cannot be checked right now.", answer: "Every file is checked for harmful content first. Try again in a few minutes." },
     ],
-    related: ["send-a-voice-note", "open-files-and-boards-of-a-chat"],
+    related: ["see-my-storage", "send-a-voice-note", "open-files-and-boards-of-a-chat"],
   },
   {
     id: "send-a-voice-note",
@@ -330,7 +330,7 @@ export const chatHelp: readonly HelpArticle[] = [
     id: "forward-a-message",
     topic: "chat",
     title: "Forward, copy or share a message",
-    summary: "Send the text of a message to another chat, copy its words, or copy a link to it.",
+    summary: "Send a message to another chat, copy its words, or copy a link to it.",
     words: ["forward", "copy", "link", "share", "send to another chat"],
     web: {
       where: ["Connect"],
@@ -354,7 +354,7 @@ export const chatHelp: readonly HelpArticle[] = [
       ],
     },
     tips: [
-      "Only the text goes along. Photos and files are not forwarded.",
+      "In the app the photos and files go along too. They are your own copies and use your storage. The website forwards only the text.",
       "A link opens only for people who can read the chat.",
       "People who cannot read the first chat see only that the message comes from a private chat.",
     ],

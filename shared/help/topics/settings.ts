@@ -499,8 +499,8 @@ export const settingsHelp: readonly HelpArticle[] = [
   {
     id: "see-my-storage",
     topic: "settings",
-    title: "See and free your storage",
-    summary: "You have 5 GB for your files, recordings and meeting notes. See what uses the space, save copies and delete what you do not need.",
+    title: "Use your 5 GB storage: see, download and delete files",
+    summary: "Everybody has 5 GB of their own for files, recordings and meeting notes. See what uses the space, save copies and delete what you do not need, and the space is yours again.",
     words: ["storage", "space", "5 gb", "full", "delete file", "download", "quota", "limit", "mom", "minutes", "free space"],
     web: {
       where: ["Settings", "My account", "My storage"],
@@ -526,7 +526,10 @@ export const settingsHelp: readonly HelpArticle[] = [
       "These count: files that you send in chats, recordings that you start, and the transcripts and recaps that you make. Files of tasks do not count.",
       "A file that you forward counts for you, too.",
       "A deleted file is gone for everybody in the chat. The message stays and says that the file was deleted. You cannot undo this.",
-      "The app and the website show the same storage.",
+      "Is it nearly full? Look at the biggest files first. Save a copy of what you need, then delete it here. You get the space back at once.",
+      "You do not have to fill anything. Your files come here by themselves when you send them in a chat.",
+      "Your company deletes recordings after some days, usually 10. That gives the space back too. Save a recording first if you need it longer.",
+      "The app and the website show the same storage. What you delete in one is gone in the other.",
     ],
     problems: [
       { problem: "It says that my storage is full.", answer: "Delete what you do not need. Until then you cannot send files or start a recording." },
