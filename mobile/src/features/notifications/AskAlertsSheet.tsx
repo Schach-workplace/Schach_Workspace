@@ -39,10 +39,11 @@ export function AskAlertsSheet({ openingOver }: { openingOver: boolean }) {
     };
   }, [calm, userId]);
 
-  const close = () => {
+  const close = (note: "later" | "asked") => {
     setAskFor("");
-    void rememberAsked(userId);
+    void rememberAsked(userId, note);
   };
+  const later = () => close("later");
   const allow = async () => {
     setBusy(true);
     try {
@@ -60,7 +61,7 @@ export function AskAlertsSheet({ openingOver }: { openingOver: boolean }) {
       });
     } finally {
       setBusy(false);
-      close();
+      close("asked");
     }
   };
 
@@ -68,11 +69,11 @@ export function AskAlertsSheet({ openingOver }: { openingOver: boolean }) {
     <Sheet
       open={!!askFor && askFor === userId && !w.call}
       title="Hear calls and messages"
-      onClose={close}
+      onClose={later}
       busy={busy}
       actions={
         <>
-          <Button label="Not now" onPress={close} testID="ask-alerts-later" />
+          <Button label="Not now" onPress={later} testID="ask-alerts-later" />
           <Button kind="primary" label="Allow" onPress={() => void allow()} busy={busy} testID="ask-alerts-allow" />
         </>
       }
