@@ -74,6 +74,9 @@ func TestMeetingMigration83MirrorsCoversModelsAndDownUp(t *testing.T) {
 				}
 				continue
 			}
+			if minutesColumn(statement.Schema.Table, field.DBName) { // Migration 133 adds it (TestMigration133MirrorsAndCoversModels).
+				continue
+			}
 			if statement.Schema.Table == "connect_meeting_invitees" && field.DBName == "invitation_event_id" {
 				if !bytes.Contains(invitationUp, []byte("ALTER TABLE connect_meeting_invitees ADD COLUMN invitation_event_id ")) {
 					t.Error("invitation_event_id is missing from migration 103")

@@ -430,7 +430,13 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ConnectCaptionSession{}, &ConnectCaptionConsent{}, &ConnectCaptionSegment{}, &ConnectCaptionRevision{}, &ConnectCaptionSettings{}); err != nil {
 		return err
 	}
-	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS connect_caption_sessions_active ON connect_caption_sessions(call_id) WHERE state = 'active'").Error; err != nil {
+	// Migration 133: one active session per call and purpose (captions and
+	// minutes may run together). An index from before, on the call alone, is
+	// replaced.
+	if err := db.Exec("DROP INDEX IF EXISTS connect_caption_sessions_active").Error; err != nil {
+		return err
+	}
+	if err := db.Exec("CREATE UNIQUE INDEX connect_caption_sessions_active ON connect_caption_sessions(call_id,purpose) WHERE state = 'active'").Error; err != nil {
 		return err
 	}
 	// T051: admin policy, retention holds and audit exports (migration 99).

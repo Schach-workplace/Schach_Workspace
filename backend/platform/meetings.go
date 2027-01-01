@@ -55,6 +55,10 @@ type ConnectMeeting struct {
 	// ProjectID is never sent from here: a view names the project only to a
 	// person who can see it (migration 126).
 	ProjectID string `json:"-" gorm:"size:80;not null;default:''"`
+	// TakeMinutes is the switch of this meeting for minutes (migration 133).
+	// A new row is stored with createMeetingRow: GORM writes the default of
+	// the column, true, in place of a false value.
+	TakeMinutes bool `json:"takeMinutes" gorm:"not null;default:true"`
 }
 
 func (ConnectMeeting) TableName() string { return "connect_meetings" }
@@ -345,6 +349,21 @@ type meetingCreateInput struct {
 	// Left out of the request hash when empty, so a retry of an older request
 	// still matches.
 	ProjectID string `json:"projectId,omitempty"`
+	// Absent: minutes are taken. Left out of the request hash when absent, as
+	// the project is.
+	TakeMinutes *bool `json:"takeMinutes,omitempty"`
+}
+
+// createMeetingRow stores a new meeting. GORM replaces a false value of a
+// column whose default is true by that default, so "no minutes" is written
+// by a second statement in the same transaction.
+func createMeetingRow(tx *gorm.DB, m *ConnectMeeting) error {
+	take := m.TakeMinutes
+	if e := tx.Create(m).Error; e != nil || take {
+		return e
+	}
+	m.TakeMinutes = false
+	return tx.Model(&ConnectMeeting{}).Where("id=?", m.ID).Update("take_minutes", false).Error
 }
 
 func validMeetingText(title, description string) error {
