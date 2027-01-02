@@ -971,8 +971,9 @@ func TestMinutesNeverExpire(t *testing.T) {
 	}
 	other := row
 	other.ID, other.RetryKey, other.Purpose, other.ExpiresAt = newID("cap"), "captions", "captions", new(row.EndedAt.AddDate(0, 0, 90))
-	days := 1
-	for _, e := range []error{f.s.db.Create(&other).Error, f.s.db.Create(&ConnectCompanyPolicy{CompanyID: f.cid, RecordingRetentionDays: &days, UpdatedAt: *row.EndedAt}).Error} {
+	policy := defaultCompanyPolicy(f.cid)
+	policy.RecordingRetentionDays, policy.Version = new(1), 1
+	for _, e := range []error{f.s.db.Create(&other).Error, f.s.db.Create(&policy).Error} {
 		if e != nil {
 			t.Fatal(e)
 		}

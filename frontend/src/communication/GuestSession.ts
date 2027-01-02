@@ -466,7 +466,10 @@ export function useGuestSession({ fetchImpl, apiBase }: { fetchImpl: typeof fetc
       return;
     }
     const at = epoch.current;
-    void refresh()
+    // An answer that was asked for before the disconnect may still name the old place.
+    const older = pendingRead.current?.epoch === at ? pendingRead.current.promise : null;
+    void Promise.resolve(older?.catch(() => null))
+      .then(() => (at === epoch.current ? refresh() : null))
       .then((s) => {
         if (!s || (from.place && s.breakout && placeChanged(from.place, s.breakout))) return;
         backToLobby(s.meeting.callActive);

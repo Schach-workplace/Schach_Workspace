@@ -607,6 +607,9 @@ describe('in the meeting', () => {
       if (url.endsWith('/call/token')) return grant({ token: 'main-jwt', call });
       return json({}, 404);
     };
+    // The page spreads its questions by chance. Here the middle of the range: the steps of this test are as
+    // long as the longest wait, and by chance the last one came too late.
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(page());
     await askToJoin();
@@ -631,5 +634,39 @@ describe('in the meeting', () => {
     await pass(1100);
     await waitFor(() => expect(screen.getByTestId('livekit').getAttribute('data-token')).toBe('main-jwt'));
     expect(screen.queryByText(/Breakout room:/)).toBeNull();
+  });
+
+  it('comes back to the main room when an older answer is still on its way', async () => {
+    const MAIN = { open: false, place: 'main', roomId: '', roomName: '', generation: 0, closesAt: null, serverTime: '2027-01-01T10:00:00Z', announcements: [] };
+    const ROOM = { ...MAIN, open: true, place: 'room', roomId: 'r1', roomName: 'Suppliers', generation: 3 };
+    let breakout: Record<string, unknown> = ROOM;
+    let held: ((answer: Response) => void) | undefined;
+    let hold = false;
+    const session = () => json({ ...sessionBody('admitted', true), breakout });
+    answer = (url) => {
+      if (url.endsWith('/session') && hold) {
+        hold = false;
+        return new Promise<Response>((resolve) => (held = resolve)) as unknown as Response;
+      }
+      if (url.endsWith('/redeem') || url.endsWith('/session')) return session();
+      const call = { id: 'c', kind: 'audio', state: 'active', version: 1 };
+      if (url.endsWith('/breakouts/token')) return grant({ token: 'room-jwt', call });
+      if (url.endsWith('/call/token')) return grant({ token: 'main-jwt', call });
+      return json({}, 404);
+    };
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(page());
+    await askToJoin();
+    expect((await screen.findByTestId('livekit')).getAttribute('data-token')).toBe('room-jwt');
+    // The page asks where the guest is, and the answer is from before the rooms closed.
+    const old = session();
+    hold = true;
+    act(() => void window.dispatchEvent(new Event('online')));
+    await waitFor(() => expect(held).toBeTruthy());
+    breakout = MAIN;
+    act(() => room.props.onDisconnected(4)); // Removed from the room.
+    await act(async () => held!(old));
+    await waitFor(() => expect(screen.getByTestId('livekit').getAttribute('data-token')).toBe('main-jwt'));
+    expect(screen.queryByText(/The connection ended/)).toBeNull();
   });
 });
