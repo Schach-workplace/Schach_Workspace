@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"maps"
 	"strconv"
 	"sync"
 	"time"
@@ -37,7 +38,8 @@ const (
 	minutesLookAhead = 4
 	// minutesCertain: a sentence is stored when none that began earlier can
 	// still arrive. A sentence is at most captionMaxUtterance long.
-	minutesCertain = captionMaxUtterance + 2*time.Second
+	// The sound of one may come late, in several bursts.
+	minutesCertain = captionMaxUtterance + 4*time.Second
 	// A sentence that cannot be heard now is lost after minutesTries tries
 	// over at least minutesTrying.
 	minutesTries      = 20
@@ -48,8 +50,11 @@ const (
 	minutesKept = 24 * time.Hour
 	// minutesLost: nobody has the files of a session any more. The process
 	// that has them touches the session every minute.
-	minutesLost              = 30 * time.Minute
-	minutesTranscribeTimeout = 90 * time.Second
+	minutesLost = 30 * time.Minute
+	// minutesTranscribeTimeout is long, because a pass takes up to a minute on
+	// a busy computer and may have to wait for the one before it. Giving up
+	// early makes it worse: the same work is then done twice.
+	minutesTranscribeTimeout = 4 * time.Minute
 	minutesWriters           = 32
 	// minutesRootLook is how long a look at the root counts.
 	minutesRootLook   = 30 * time.Second
@@ -66,15 +71,20 @@ type minutesHeard struct {
 	text    CaptionText
 	samples int
 	err     error
+	// packed: the sentence was heard together with others; tries is how often
+	// the one of them that was tried most had failed before.
+	packed bool
+	tries  int
 }
 
 type minutesLine struct {
-	c       *captionRuntime
-	certain time.Duration
-	wake    chan struct{}
-	writers chan struct{}
-	work    sync.WaitGroup
-	stepMu  sync.Mutex // one step at a time
+	c        *captionRuntime
+	certain  time.Duration
+	patience time.Duration // minutesPackWait
+	wake     chan struct{}
+	writers  chan struct{}
+	work     sync.WaitGroup
+	stepMu   sync.Mutex // one step at a time
 
 	mu       sync.Mutex
 	spool    *minutesSpool
@@ -83,7 +93,20 @@ type minutesLine struct {
 	// pending was not compared with the files yet.
 	uncounted map[string]bool
 	heard     map[string]*minutesHeard // by sentence key
-	problem   string                   // the last problem with the root, logged once
+	alone     map[string]bool          // by sentence key: goesAlone
+	// passes are the engine runs for minutes now. Until narrowUntil there is
+	// one at a time.
+	passes      int
+	narrowUntil time.Time
+	// crowdedUntil is when to ask again after the engine had no free worker.
+	// full: there is no room for another pass in this step, so a younger
+	// sentence does not get the one that becomes free meanwhile.
+	crowdedUntil time.Time
+	full         bool
+	// swept are sentences that were deleted because of their age and are not
+	// counted in the database yet, by session.
+	swept   map[string]int
+	problem string // the last problem with the root, logged once
 	// rootUsable is the answer of the last look at the root, at rootChecked.
 	rootUsable  bool
 	rootChecked time.Time
@@ -92,7 +115,7 @@ type minutesLine struct {
 }
 
 func newMinutesLine(c *captionRuntime) *minutesLine {
-	return &minutesLine{c: c, certain: minutesCertain, wake: make(chan struct{}, 1), writers: make(chan struct{}, minutesWriters), uncounted: map[string]bool{}, heard: map[string]*minutesHeard{}}
+	return &minutesLine{c: c, certain: minutesCertain, patience: minutesPackWait, wake: make(chan struct{}, 1), writers: make(chan struct{}, minutesWriters), uncounted: map[string]bool{}, heard: map[string]*minutesHeard{}, alone: map[string]bool{}, swept: map[string]int{}}
 }
 
 // run writes the line down until ctx ends. Sentences that are not stored by
@@ -314,6 +337,15 @@ func (l *minutesLine) step(ctx, life context.Context, now time.Time) error {
 	if spool == nil {
 		return nil
 	}
+	l.mu.Lock()
+	l.full = false
+	l.mu.Unlock()
+	// Old sound goes first, and without the database: nothing that fails there
+	// may keep it longer.
+	due := now.Sub(l.cleaned) >= time.Minute
+	if due {
+		l.sweep(spool, now)
+	}
 	var failures []error
 	waiting := spool.sessions()
 	rows, e := l.rows(ctx, waiting)
@@ -335,7 +367,7 @@ func (l *minutesLine) step(ctx, life context.Context, now time.Time) error {
 	}
 	// After the first recount, so the clean-up never takes files that were
 	// just found for lost ones.
-	if now.Sub(l.cleaned) >= time.Minute {
+	if due {
 		l.cleaned = now
 		failures = append(failures, l.clean(ctx, spool, now))
 	}
@@ -410,21 +442,33 @@ func (l *minutesLine) recount(ctx context.Context, spool *minutesSpool, row Conn
 	return true, nil
 }
 
+// minutesComplete: no more sentence of the session can come.
+func minutesComplete(row ConnectCaptionSession) bool {
+	return row.State == captionEnded && row.LeaseToken == ""
+}
+
 // advance sends the next sentences of a session to the engine and stores
 // those that were heard, in the order of their time.
 func (l *minutesLine) advance(ctx, life context.Context, spool *minutesSpool, row ConnectCaptionSession, now time.Time) error {
-	complete := row.State == captionEnded && row.LeaseToken == ""
-	ready := []minutesSentence{}
-	for _, m := range spool.oldest(row.ID, minutesLookAhead) {
-		if !complete && now.Sub(m.At) < l.certain {
-			break
+	ahead := minutesLookAhead
+	if l.packs() {
+		ahead = minutesPackAhead
+	}
+	// What was not heard does not wait for its turn: nothing of it is stored,
+	// and the sentences of a pack are tried again together.
+	for _, m := range spool.oldest(row.ID, ahead) {
+		if heard := l.answer(m); heard != nil && heard.err != nil {
+			if _, e := l.settle(ctx, spool, m, *heard, now); e != nil {
+				return e
+			}
 		}
-		ready = append(ready, m)
 	}
-	for _, m := range ready {
-		l.hear(life, spool, m, row.Language, now)
-	}
-	for _, m := range ready {
+	waiting := spool.oldest(row.ID, ahead)
+	l.send(life, spool, row, waiting, now)
+	for _, m := range waiting {
+		if !minutesComplete(row) && now.Sub(m.At) < l.certain {
+			return nil
+		}
 		heard := l.answer(m)
 		if heard == nil {
 			return nil
@@ -435,47 +479,6 @@ func (l *minutesLine) advance(ctx, life context.Context, spool *minutesSpool, ro
 		}
 	}
 	return nil
-}
-
-// hear starts the engine on a sentence, if it is due and there is room. Live
-// captions go first: they are read while people speak, minutes are not.
-func (l *minutesLine) hear(life context.Context, spool *minutesSpool, m minutesSentence, language string, now time.Time) {
-	engine := l.c.s.opts.CaptionEngine
-	if engine == nil || m.Next.After(now) || !l.c.s.captionEngineReady() || life.Err() != nil {
-		return
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.heard[m.key()] != nil || !l.c.slotForMinutes() {
-		return
-	}
-	heard := &minutesHeard{}
-	l.heard[m.key()] = heard
-	l.work.Add(1)
-	go func() {
-		defer l.work.Done()
-		text, samples, e := transcribeMinutes(life, engine, spool, m, language)
-		<-l.c.slots
-		l.mu.Lock()
-		heard.text, heard.samples, heard.err, heard.done = text, samples, e, true
-		l.mu.Unlock()
-		l.nudge()
-	}()
-}
-
-func transcribeMinutes(ctx context.Context, engine CaptionEngine, spool *minutesSpool, m minutesSentence, language string) (CaptionText, int, error) {
-	pcm, e := spool.read(m)
-	if e != nil {
-		return CaptionText{}, 0, e
-	}
-	defer clear(pcm)
-	bounded, cancel := context.WithTimeout(ctx, minutesTranscribeTimeout)
-	defer cancel()
-	text, e := engine.Transcribe(bounded, CaptionAudio{PCM: pcm, Language: language})
-	if e != nil && ctx.Err() != nil {
-		e = ctx.Err() // The server stops: this was no try.
-	}
-	return text, len(pcm), e
 }
 
 // answer is the engine's finished answer for a sentence, or nil.
@@ -507,14 +510,17 @@ func (l *minutesLine) settle(ctx context.Context, spool *minutesSpool, m minutes
 		} else {
 			e = l.uncount(ctx, m.Session, 1, 0)
 		}
-	case errors.Is(heard.err, context.Canceled):
+	case errors.Is(heard.err, context.Canceled), errors.Is(heard.err, errSpeechCrowded):
 		l.unhear(m)
 		return false, nil
+	case heard.packed && minutesHopeless(m, heard.err, now):
+		l.mu.Lock()
+		l.alone[m.key()] = true
+		l.mu.Unlock()
+		l.again(spool, m, now, now)
+		return false, nil
 	case !minutesHopeless(m, heard.err, now):
-		l.unhear(m)
-		if e := spool.retry(m, now, now.Add(workerRetryDelay(m.Tries+1, minutesRetryBase, minutesRetryLimit))); e != nil {
-			slog.Warn("minutes try not recorded", "session", m.Session)
-		}
+		l.again(spool, m, now, now.Add(workerRetryDelay(max(m.Tries, heard.tries)+1, minutesRetryBase, minutesRetryLimit)))
 		return false, nil
 	default:
 		slog.Warn("minutes: a sentence could not be written down and is counted as a gap", "session", m.Session, "tries", m.Tries+1)
@@ -524,6 +530,9 @@ func (l *minutesLine) settle(ctx context.Context, spool *minutesSpool, m minutes
 		return false, e // The answer is kept for the next step.
 	}
 	l.unhear(m)
+	l.mu.Lock()
+	delete(l.alone, m.key())
+	l.mu.Unlock()
 	if e := spool.delete(m); e != nil {
 		slog.Warn("minutes sound not deleted", "session", m.Session)
 	}
@@ -531,6 +540,14 @@ func (l *minutesLine) settle(ctx context.Context, spool *minutesSpool, m minutes
 		l.told(ctx, m.Session)
 	}
 	return true, nil
+}
+
+// again leaves a sentence in the line for another try at next.
+func (l *minutesLine) again(spool *minutesSpool, m minutesSentence, now, next time.Time) {
+	if e := spool.retry(m, now, next); e != nil {
+		slog.Warn("minutes try not recorded", "session", m.Session)
+	}
+	l.unhear(m)
 }
 
 // minutesHopeless: the sentence will not be heard by another try.
@@ -597,14 +614,36 @@ func (l *minutesLine) told(ctx context.Context, session string) {
 	}
 }
 
-// clean deletes sound that waited too long, shows the other processes that
-// this one has files, and ends the waiting for files that nobody has.
-func (l *minutesLine) clean(ctx context.Context, spool *minutesSpool, now time.Time) error {
-	var failures []error
+// sweep deletes sound that waited too long. clean counts it in the database.
+func (l *minutesLine) sweep(spool *minutesSpool, now time.Time) {
 	for session, n := range spool.sweep(now.Add(-minutesKept)) {
 		slog.Warn("minutes: sound waited too long and was deleted", "session", session, "sentences", n)
+		left := spool.count(session)
+		l.mu.Lock()
+		if l.uncounted[session] && left > 0 {
+			// recount compares the whole session with its files.
+			l.mu.Unlock()
+			continue
+		}
+		delete(l.uncounted, session)
+		l.swept[session] += n
+		l.mu.Unlock()
+	}
+}
+
+// clean counts what was swept, shows the other processes that this one has
+// files, and ends the waiting for files that nobody has.
+func (l *minutesLine) clean(ctx context.Context, spool *minutesSpool, now time.Time) error {
+	var failures []error
+	l.mu.Lock()
+	swept := maps.Clone(l.swept)
+	l.mu.Unlock()
+	for session, n := range swept {
 		e := l.uncount(ctx, session, n, n)
 		if failures = append(failures, e); e == nil {
+			l.mu.Lock()
+			delete(l.swept, session)
+			l.mu.Unlock()
 			l.told(ctx, session)
 		}
 	}
@@ -636,7 +675,7 @@ func (l *minutesLine) clean(ctx context.Context, spool *minutesSpool, now time.T
 func (l *minutesLine) dropAnswers(spool *minutesSpool) {
 	waiting := map[string]bool{}
 	for _, session := range spool.sessions() {
-		for _, m := range spool.oldest(session, minutesLookAhead) {
+		for _, m := range spool.oldest(session, -1) {
 			waiting[m.key()] = true
 		}
 	}
@@ -645,6 +684,11 @@ func (l *minutesLine) dropAnswers(spool *minutesSpool) {
 	for key, heard := range l.heard {
 		if heard.done && !waiting[key] {
 			delete(l.heard, key)
+		}
+	}
+	for key := range l.alone {
+		if !waiting[key] {
+			delete(l.alone, key)
 		}
 	}
 }

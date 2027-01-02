@@ -60,6 +60,8 @@ type ConnectCaptionSession struct {
 	// minutes session that still wait on disk (migration 133).
 	Purpose string `gorm:"size:16;not null;default:captions"`
 	Pending int64  `gorm:"not null;default:0"`
+	// Unheard: the minutes run, but no sound of anybody reaches the server.
+	Unheard bool `gorm:"not null;default:false"`
 	// The summary of a finished minutes session: empty, writing, done or
 	// failed, how often it was tried, why it failed and when to try again.
 	MinutesState    string `gorm:"size:16;not null;default:''"`

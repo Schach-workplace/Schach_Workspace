@@ -29,9 +29,12 @@ import (
 const (
 	// speechAudioLimit is 30 s of 16 kHz mono 16 bit sound, the most the
 	// service takes in one request.
-	speechAudioLimit     = 960000
-	speechAnswerLimit    = 64 << 10
-	speechRequestTimeout = 60 * time.Second
+	speechAudioLimit  = 960000
+	speechAnswerLimit = 64 << 10
+	// speechRequestTimeout is only the last bound of a request. One pass takes
+	// about 20 s and up to 60 s on a busy computer, and a request may wait for
+	// the one before it. The callers set shorter limits of their own.
+	speechRequestTimeout = 5 * time.Minute
 	speechVerifyTimeout  = 5 * time.Second
 	// speechVerifyPause is the time between two questions to a service that
 	// is not ready.
@@ -43,6 +46,9 @@ var (
 	// is busy, still loads its model, failed or cannot be reached). The same
 	// sentence may be sent again later.
 	errSpeechBusy = errors.New("speech service busy")
+	// errSpeechCrowded is a busy service whose workers all hear something
+	// else. That says nothing about the sentence, so it is no try of it.
+	errSpeechCrowded = errors.New("no free worker")
 	// errSpeechRefused: the service will never take this request as it is.
 	errSpeechRefused = errors.New("speech service refused")
 
@@ -92,6 +98,7 @@ type httpCaptionEngine struct {
 	ready     bool
 	identity  string
 	languages []string
+	workers   int
 
 	wake chan struct{}
 	stop context.CancelFunc
@@ -167,6 +174,14 @@ func (h *httpCaptionEngine) Languages() []string {
 	return append([]string{}, h.languages...)
 }
 
+// Workers is how many sentences the service hears at the same time; 0: it did
+// not say.
+func (h *httpCaptionEngine) Workers() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.workers
+}
+
 // lost: the service went away; no sound is sent until it is verified again.
 func (h *httpCaptionEngine) lost() {
 	h.mu.Lock()
@@ -222,6 +237,7 @@ func (h *httpCaptionEngine) verify(ctx context.Context) string {
 	var health struct {
 		OK       bool   `json:"ok"`
 		Identity string `json:"identity"`
+		Workers  int    `json:"workers"`
 	}
 	var list struct {
 		Languages []string `json:"languages"`
@@ -245,7 +261,7 @@ func (h *httpCaptionEngine) verify(ctx context.Context) string {
 	slices.Sort(list.Languages)
 	h.mu.Lock()
 	old := h.identity
-	h.identity, h.languages, h.ready = health.Identity, slices.Compact(list.Languages), true
+	h.identity, h.languages, h.workers, h.ready = health.Identity, slices.Compact(list.Languages), max(health.Workers, 0), true
 	h.mu.Unlock()
 	if old != "" && old != health.Identity {
 		slog.Warn("the speech service loaded another model", "old", old, "new", health.Identity)
@@ -296,20 +312,87 @@ func speechErrorCode(status int, raw []byte) string {
 	return "http_" + strconv.Itoa(status)
 }
 
+// speechClips is the X-Speech-Clips header: "first-end,first-end" in samples.
+func speechClips(clips []CaptionClip) string {
+	parts := make([]string, 0, len(clips))
+	for _, clip := range clips {
+		parts = append(parts, strconv.Itoa(clip.Start)+"-"+strconv.Itoa(clip.End))
+	}
+	return strings.Join(parts, ",")
+}
+
+// speechHeard is a text of the service, for the sound or for one clip of it.
+type speechHeard struct {
+	Text    string  `json:"text"`
+	StartMS float64 `json:"startMs"`
+	EndMS   float64 `json:"endMs"`
+}
+
+// within is the text with times that lie within its sound, the same bounds as
+// those of the local engine.
+func (s speechHeard) within(samples int, language string) CaptionText {
+	duration := float64(lengthOf(samples).Milliseconds())
+	start := min(max(s.StartMS, 0), duration)
+	return CaptionText{Text: s.Text, Language: language, StartMS: int64(start), EndMS: int64(min(max(s.EndMS, start), duration))}
+}
+
+// speechResult is the whole answer of /transcribe.
+type speechResult struct {
+	speechHeard
+	Language string        `json:"language"`
+	Clips    []speechHeard `json:"clips"`
+}
+
+// speechAway: the service is there but does not do its work for this server.
+// A wrong secret or address, or a proxy between the two, says nothing about the
+// sentence, so it waits until an administrator has corrected that.
+func speechAway(status int) bool {
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusServiceUnavailable:
+		return true
+	}
+	return false
+}
+
 // Transcribe sends the sentence as raw samples (signed 16 bit, little endian,
 // mono, 16 kHz). An error that wraps errSpeechBusy means "later": the same
 // sentence may be sent again. An error that wraps errSpeechRefused is final.
 // A cancelled or expired ctx comes back as the ctx's own error.
 func (h *httpCaptionEngine) Transcribe(ctx context.Context, audio CaptionAudio) (CaptionText, error) {
+	heard, e := h.transcribe(ctx, audio, nil)
+	if e != nil {
+		return CaptionText{}, e
+	}
+	return heard.within(len(audio.PCM), heard.Language), nil
+}
+
+// TranscribeClips sends several sentences as one sound. An answer that does not
+// have one text for each of them is refused, so the caller sends them alone.
+func (h *httpCaptionEngine) TranscribeClips(ctx context.Context, audio CaptionAudio, clips []CaptionClip) ([]CaptionText, error) {
+	heard, e := h.transcribe(ctx, audio, clips)
+	if e != nil {
+		return nil, e
+	}
+	if len(heard.Clips) != len(clips) {
+		return nil, fmt.Errorf("%w: invalid_answer", errSpeechRefused)
+	}
+	out := make([]CaptionText, len(clips))
+	for i, clip := range clips {
+		out[i] = heard.Clips[i].within(clip.End-clip.Start, heard.Language)
+	}
+	return out, nil
+}
+
+func (h *httpCaptionEngine) transcribe(ctx context.Context, audio CaptionAudio, clips []CaptionClip) (speechResult, error) {
 	size := len(audio.PCM) * 2
 	if size > speechAudioLimit {
-		return CaptionText{}, fmt.Errorf("%w: too_long", errSpeechRefused)
+		return speechResult{}, fmt.Errorf("%w: too_long", errSpeechRefused)
 	}
 	h.mu.Lock()
 	ready, known := h.ready, slices.Contains(h.languages, audio.Language)
 	h.mu.Unlock()
 	if !ready {
-		return CaptionText{}, fmt.Errorf("%w: not_ready", errSpeechBusy)
+		return speechResult{}, fmt.Errorf("%w: not_ready", errSpeechBusy)
 	}
 	sound := make([]byte, 0, size)
 	for _, v := range audio.PCM {
@@ -325,51 +408,46 @@ func (h *httpCaptionEngine) Transcribe(ctx context.Context, audio CaptionAudio) 
 	// requires.
 	request, e := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(sound))
 	if e != nil {
-		return CaptionText{}, fmt.Errorf("%w: invalid_request", errSpeechRefused)
+		return speechResult{}, fmt.Errorf("%w: invalid_request", errSpeechRefused)
 	}
 	request.Header.Set("Content-Type", "application/octet-stream")
 	if h.token != "" {
 		request.Header.Set("Authorization", "Bearer "+h.token)
 	}
+	if len(clips) > 0 {
+		request.Header.Set("X-Speech-Clips", speechClips(clips))
+	}
 	// CaptionAudio has no hint words yet: the X-Speech-Hints header is added by the minutes task.
 	response, e := h.client.Do(request)
 	if e != nil {
-		return CaptionText{}, h.failed(ctx)
+		return speechResult{}, h.failed(ctx)
 	}
 	defer response.Body.Close()
 	raw, e := io.ReadAll(io.LimitReader(response.Body, speechAnswerLimit+1))
 	if response.StatusCode != http.StatusOK {
 		code := speechErrorCode(response.StatusCode, raw)
 		switch {
-		case response.StatusCode == http.StatusServiceUnavailable:
+		case speechAway(response.StatusCode):
 			h.lost()
-			return CaptionText{}, fmt.Errorf("%w: %s", errSpeechBusy, code)
-		case response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500:
-			return CaptionText{}, fmt.Errorf("%w: %s", errSpeechBusy, code)
+			return speechResult{}, fmt.Errorf("%w: %s", errSpeechBusy, code)
+		case response.StatusCode == http.StatusTooManyRequests:
+			return speechResult{}, fmt.Errorf("%w (%w): %s", errSpeechBusy, errSpeechCrowded, code)
+		case response.StatusCode >= 500:
+			return speechResult{}, fmt.Errorf("%w: %s", errSpeechBusy, code)
 		}
-		return CaptionText{}, fmt.Errorf("%w: %s", errSpeechRefused, code)
+		return speechResult{}, fmt.Errorf("%w: %s", errSpeechRefused, code)
 	}
 	if e != nil {
-		return CaptionText{}, h.failed(ctx)
+		return speechResult{}, h.failed(ctx)
 	}
-	var heard struct {
-		Language string  `json:"language"`
-		Text     string  `json:"text"`
-		StartMS  float64 `json:"startMs"`
-		EndMS    float64 `json:"endMs"`
-	}
+	var heard speechResult
 	if len(raw) > speechAnswerLimit || json.Unmarshal(raw, &heard) != nil {
-		return CaptionText{}, fmt.Errorf("%w: invalid_answer", errSpeechRefused)
+		return speechResult{}, fmt.Errorf("%w: invalid_answer", errSpeechRefused)
 	}
-	// The same bounds as the local engine: times lie within the sentence.
-	duration := lengthOf(len(audio.PCM)).Milliseconds()
-	out := CaptionText{Text: heard.Text, Language: heard.Language}
-	if !captionLanguagePattern.MatchString(out.Language) {
-		out.Language = ""
+	if !captionLanguagePattern.MatchString(heard.Language) {
+		heard.Language = ""
 	}
-	out.StartMS = int64(min(max(heard.StartMS, 0), float64(duration)))
-	out.EndMS = int64(min(max(heard.EndMS, float64(out.StartMS)), float64(duration)))
-	return out, nil
+	return heard, nil
 }
 
 // failed: the request did not get its answer. When the caller gave up, that

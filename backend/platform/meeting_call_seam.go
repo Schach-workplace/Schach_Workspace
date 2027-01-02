@@ -348,6 +348,9 @@ func bindMeetingLobbyCall(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurre
 	} else if ok && bound.OccurrenceID == o.ID {
 		return nil
 	} else if ok {
+		if e := endMovedMinutes(tx, o.CompanyID, callID, bound.OccurrenceID, now); e != nil {
+			return e
+		}
 		bound.CallID = ""
 		if e := saveMeetingLobby(tx, &bound, now); e != nil {
 			return e

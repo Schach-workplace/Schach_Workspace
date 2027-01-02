@@ -47,8 +47,8 @@ var summaryPauses = [summaryTries - 1]time.Duration{time.Minute, 10 * time.Minut
 var errSummaryLost = errors.New("the minutes are no longer ours to write")
 
 // minutesFinished: everything that was said is written down, so the summary
-// can be made. No later sentence is possible, because only a running call
-// makes one.
+// can be made. No later sentence is possible: the call is over, or it runs for
+// another meeting now.
 func minutesFinished(tx *gorm.DB, session ConnectCaptionSession) (bool, error) {
 	if session.Purpose != captionPurposeMinutes || session.State != captionEnded || session.LeaseToken != "" || session.Pending != 0 {
 		return false, nil
@@ -57,7 +57,10 @@ func minutesFinished(tx *gorm.DB, session ConnectCaptionSession) (bool, error) {
 	if e := tx.First(&call, "company_id=? AND id=?", session.CompanyID, session.CallID).Error; e != nil {
 		return false, e
 	}
-	return !meetingCallLive(call), nil
+	if !meetingCallLive(call) {
+		return true, nil
+	}
+	return minutesMoved(tx, session.CompanyID, session.CallID, session.OccurrenceID)
 }
 
 // summaryJob is one try to write one summary. attempt and until are its claim.
@@ -120,7 +123,8 @@ func (s *Server) claimSummary(ctx context.Context) (*summaryJob, error) {
 		Where("(expires_at IS NULL OR expires_at>?)", now).
 		// The cheap half of minutesFinished: minutes that were stopped in a
 		// meeting that still runs are not locked again and again.
-		Where("NOT EXISTS (SELECT 1 FROM communication_calls c WHERE c.company_id=connect_caption_sessions.company_id AND c.id=connect_caption_sessions.call_id AND c.state='active' AND c.ended_at='')").
+		Where("NOT EXISTS (SELECT 1 FROM communication_calls c WHERE c.company_id=connect_caption_sessions.company_id AND c.id=connect_caption_sessions.call_id AND c.state='active' AND c.ended_at=''"+
+			" AND NOT EXISTS (SELECT 1 FROM connect_meeting_lobbies l WHERE l.company_id=c.company_id AND l.call_id<>'' AND l.call_id=c.id AND l.occurrence_id<>connect_caption_sessions.occurrence_id))").
 		Where("(minutes_state='' OR minutes_state=? AND (minutes_next_at IS NULL OR minutes_next_at<=?))", summaryWriting, now).
 		Order("COALESCE(minutes_next_at, ended_at), id").Limit(100).Pluck("id", &ids).Error; e != nil {
 		return nil, e
@@ -345,10 +349,11 @@ func (s *Server) retryMinutes(w http.ResponseWriter, r *http.Request) error {
 	}
 	var view meetingMinutesView
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		var session ConnectCaptionSession
-		if e := lockCommunicationRow(tx, "UPDATE").Where("company_id=? AND call_id=? AND purpose=?", a.CompanyID, call.ID, captionPurposeMinutes).Order("started_at, id").Limit(1).Find(&session).Error; e != nil {
+		subject, e := readMinutesSubject(tx, call, askedMinutes(r), true)
+		if e != nil {
 			return e
 		}
+		session := subject.session
 		if !in(session.State, captionActive, captionEnded) { // none, or deleted
 			return missing()
 		}
@@ -371,10 +376,7 @@ func (s *Server) retryMinutes(w http.ResponseWriter, r *http.Request) error {
 				return e
 			}
 		}
-		subject, e := readMinutesSubject(tx, call, false)
-		if e != nil {
-			return e
-		}
+		subject.session = session
 		view, e = s.viewMinutes(tx, a, subject, time.Now().UTC())
 		return e
 	})

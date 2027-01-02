@@ -19,8 +19,9 @@ The contract (routes, fields, error codes) is in `docs/meeting-minutes/DECISIONS
 | `SPEECH_PINS` | Checksum file, as the container sees it: `/speech/model/pins.json` | empty: only the tiny model starts |
 | `SPEECH_MODEL_NAME` | Name of the model that `/health` shows, for example `large-v3-turbo` | `whisper-tiny` without a checksum file, else `model` |
 | `SPEECH_CPUS` | CPUs the container may use. Not more than the server has, or Docker refuses to start it | `4` |
+| `SPEECH_CPU_SHARES` | Its part of the CPU when the computer has too much to do. Everything else has 1024 | `256` |
 | `SPEECH_MEMORY` | Memory limit | `4g` |
-| `SPEECH_WORKERS` | Sentences written at the same time | `2` |
+| `SPEECH_WORKERS` | Requests worked on at the same time. The app asks for this number and never sends more | `2` |
 | `SPEECH_LANGUAGES` | Languages that people speak in meetings. Empty: every language of the model | `en,hi,mr` |
 | `SPEECH_THREADS` | CPU threads for one sentence. Workers times threads should not be more than `SPEECH_CPUS` | `2` |
 | `MINUTES_ENABLED` | Minutes exist on this server | `false` |
@@ -37,6 +38,23 @@ The app keeps each spoken sentence as a small file until the speech service has 
 - Do not put this volume into a backup. It holds sound, and the sound must be gone when the text is there.
 - If the log says `meeting minutes unavailable: minutes waiting line has no usable folder`, the folder is missing, is not private or cannot be written. The app runs without minutes until it is right.
 - One app container at a time works with the volume. A second one leaves the minutes to the first and takes over when that one stops.
+
+## CPU, memory and time
+
+Measured with `large-v3-turbo` on four threads:
+
+| Sound in one request | Time |
+|---|---|
+| One sentence of 1.4 s | 17.2 s |
+| One sentence of 4.3 s | 17.7 s |
+| Six sentences, 27.6 s with one second of silence between them | 19.4 s |
+
+The model always works through a window of 30 seconds. So the app sends several sentences of one person together, at most 28 seconds. This is about six times faster, and the text is better: the model heard "slab cycle" correctly in the six sentences, and wrote "slide" when that sentence was alone. A sentence waits up to 45 seconds for more of the same person. After the meeting everything that waits goes at once.
+
+- **The website goes first.** In a test with a full meeting the service took every CPU. The database got none, and the website did not answer for minutes. So the container has `cpu_shares: 256`, a quarter of the usual share. This only counts while there is too little CPU. On a quiet computer the service still gets all of `SPEECH_CPUS`.
+- **The app does not wait for the service** (`service_started`, not `service_healthy`). Before, a missing model or a wrong checksum kept the whole website down. Now only the minutes wait: the sentences stay on the disk until the service is there.
+- **Memory.** The speech model takes about 1.8 GB. The model that writes the summary (`deploy/compose.intelligence.yaml`) takes about 2.6 GB more while it works. On a computer with 6 GB for everything the summary model was killed. Plan 8 GB or more when both run on one server.
+- **A busy computer.** One pass can take up to 60 seconds then. The app waits up to 4 minutes for an answer, and when answers are slow it sends one request at a time. When the app gives up or stops, the service drops the request before the next pass of the model. A pass that runs already cannot be stopped.
 
 ## The model folder
 
@@ -142,7 +160,9 @@ If Docker says that the range of CPUs is too small, lower `SPEECH_CPUS` to the n
 ## Limits
 
 - One request is one piece of sound of at most 30 seconds (960,000 bytes: 16 kHz, one channel, 16 bit).
-- `SPEECH_WORKERS` sentences are written at the same time. Up to 32 more wait. A request that waits more than 20 seconds gets the answer `busy`.
+- One request holds at most 40 sentences (`X-Speech-Clips`).
+- `SPEECH_WORKERS` requests are worked on at the same time. Up to 32 more wait, the oldest goes first. A request that waits more than 90 seconds gets the answer `busy`. This is longer than one slow pass.
+- One request has one language. When a person speaks Hindi and English in the same 28 seconds, the language that is heard most counts for all of it.
 - Hints (names of people and projects) are at most 1,000 characters. Longer hints are cut.
 - The container may use `SPEECH_CPUS` CPUs and `SPEECH_MEMORY` memory. A larger model needs more memory and more time for each sentence.
 

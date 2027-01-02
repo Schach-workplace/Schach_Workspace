@@ -44,12 +44,23 @@ Plain HTTP on a private network. Python, faster-whisper, model loaded once at st
 
 | Route | In | Out |
 |---|---|---|
-| `GET /health` | — | `200 {"ok":true,"identity":"faster-whisper/<version>/<model name>/<first 12 of model.bin sha256>"}`; `503` while the model loads |
+| `GET /health` | — | `200 {"ok":true,"identity":"faster-whisper/<version>/<model name>/<first 12 of model.bin sha256>","workers":2}`; `503` while the model loads |
 | `GET /languages` | — | `200 {"languages":["en","hi",…]}` |
-| `POST /transcribe?language=<code or empty>` | body: sound, 16 kHz, mono, signed 16 bit little endian, at most 30 s (960,000 bytes). Header `X-Speech-Hints`: percent-encoded names and words, at most 1,000 characters, optional | `200 {"language":"hi","text":"…","startMs":0,"endMs":4210}` |
+| `POST /transcribe?language=<code or empty>` | body: sound, 16 kHz, mono, signed 16 bit little endian, at most 30 s (960,000 bytes). Header `X-Speech-Hints`: percent-encoded names and words, at most 1,000 characters, optional. Header `X-Speech-Clips`: the sentences in the sound, optional, see below | `200 {"language":"hi","text":"…","startMs":0,"endMs":4210}` |
 
-Errors are `{"error":"<code>"}`: 400 `invalid_audio` (also without `Content-Length`), 400 `invalid_language`, 401 `unauthorized`, 404 `not_found`, 405 `method_not_allowed`, 413 `too_long`, 429 `busy` (all workers busy for more than 20 s, or 32 requests already wait), 500 `failed`, 503 `not_ready`.
-The server tries again later after 429, 500, 503 and a broken connection. The other codes are final for that sentence.
+Errors are `{"error":"<code>"}`: 400 `invalid_audio` (also without `Content-Length`), 400 `invalid_language`, 400 `invalid_clips`, 401 `unauthorized`, 404 `not_found`, 405 `method_not_allowed`, 413 `too_long`, 429 `busy` (all workers busy for more than 90 s, or 32 requests already wait), 500 `failed`, 503 `not_ready`.
+What the server does with a code:
+
+| Code | Meaning for the sentence |
+|---|---|
+| 429 | It waits for the running pass to end. This is no try, and the pause does not grow |
+| 500 and other 5xx, no answer in 4 minutes | One try failed. It is tried again later |
+| 401, 403, 404, 405, 503, broken connection | The service is away or set up wrongly, for example with another secret. The sentence is kept, nothing more is sent, and the server asks `/health` until all is right |
+| 400, 413 and the rest | Final |
+
+**Several sentences in one request.** `X-Speech-Clips: 0-22400,38400-107200` gives the first sample and the one after the last of each sentence: numbers only, in order, no overlap, at most 40. Anything else is 400 `invalid_clips`. The answer then has one more field, `"clips":[{"text":"…","startMs":0,"endMs":1350},…]`, one for each sentence, with times that count from its own start. Without the header nothing changes. Each piece of text of the model belongs to exactly one sentence: one that fills more than one goes to the first, else the largest overlap counts. An empty text means: nothing was said there.
+One request has one language. It is chosen from all its sound. This is the price of sending sentences together when a person mixes Hindi and English; choosing for each sentence would take a whole pass each.
+The service looks between two passes of the model whether its caller is still there, and drops the work if not. One process of the server never has more requests open than `workers`, live captions included.
 Hints longer than 1,000 characters are cut. `language` must be a code from `/languages`.
 With `SPEECH_TOKEN` set, every request needs `Authorization: Bearer <token>`, `/health` and `/languages` too.
 The service never opens a connection to the outside, never downloads a model, and refuses to start when a model file does not match its recorded checksum.
@@ -60,10 +71,13 @@ The service never opens a connection to the outside, never downloads a model, an
 |---|---|---|
 | `connect_caption_sessions` | `purpose varchar(16) not null default 'captions'` | `captions` or `minutes` |
 | `connect_caption_sessions` | `pending bigint not null default 0` | Sentences waiting on disk |
+| `connect_caption_sessions` | `unheard boolean not null default false` | The minutes run, but no sound of anybody reaches the server |
 | `connect_caption_settings` | `minutes_enabled boolean not null default false` | Company switch |
 | `connect_caption_settings` | `minutes_mode varchar(16) not null default 'policy'` | `policy` (nobody is asked). `ask` is kept for later |
 | `connect_meetings` | `take_minutes boolean not null default true` | Switch of one meeting |
 | `connect_meeting_recaps` | `origin varchar(16) not null default 'person'` | `auto` or `person` |
+
+Index `connect_meeting_occurrences_call (company_id, call_id) where call_id <> ''`: the worker looks every few seconds for the meeting of each running call.
 
 A minutes session is one caption session with `purpose = minutes`. Live captions and minutes may run at the same time: at most one active session per call **and purpose** (the unique index of migration 98 is made again in 133). `connect_caption_consents.source` also allows `policy`.
 Consent rows are written by the server for every company member who is connected, with `source = policy`.
@@ -79,6 +93,10 @@ All under `/api/companies/{cid}`.
 | `POST /calls/{call}/minutes/start` | Host | Starts again |
 | `POST /calls/{call}/minutes/retry` | Host | Writes the summary again after a failure |
 | existing recap and transcript routes | as today | The text itself |
+
+The host can move a running call to the next meeting. Each of the two meetings has minutes of its own then. So all four routes take `?occurrence=<id>`: the minutes of that meeting in this call. Without it the answer is about the meeting that the call runs for now, or ran for last. An occurrence that never used the call is 404.
+
+Refusals of `start` and `stop` (409): `minutes_unavailable`, `minutes_company_off`, `minutes_deleted`, `minutes_too_long` (the first 4 hours are over), `minutes_written` (the summary of this meeting was begun already).
 
 Read model:
 
@@ -97,7 +115,7 @@ Read model:
 | State | Meaning | Words for people |
 |---|---|---|
 | `off` | Switched off for this meeting or this company | "Minutes are off for this meeting." |
-| `unavailable` | The server cannot write minutes | "Minutes are not available." |
+| `unavailable` | The server cannot write minutes, or hears nobody in this meeting now | "Minutes are not available." |
 | `listening` | The meeting runs and is being written down | "Minutes on" |
 | `writing` | The meeting is over, text is still being written | "The minutes are being written." |
 | `ready` | Minutes can be read | "Minutes" |
@@ -141,14 +159,21 @@ Minutes that the server wrote by itself count for the 5 GB of the **host** of th
 ## Capture (M2)
 
 1. **Start by itself.** The caption worker looks every few seconds for live calls that belong to a meeting occurrence (`connect_meeting_occurrences.call_id`) with `take_minutes`, in a company with `minutes_enabled` that `minutesAllowed` accepts. Without a minutes session it makes one. No hook in the join request: a meeting never waits for, or fails because of, minutes.
-2. **One session per call**, for ever: `retry_key = "minutes:" + callID`, `requested_by` = the host of the meeting (so the text counts for the host's storage). "Stop" ends it with the reason `host_stopped`; "Start" makes the same session active again. Two sessions for one call are never made.
+2. **One session per meeting in a call**, for ever: `retry_key = "minutes:" + callID + ":" + occurrenceID`, `requested_by` = the host of the meeting (so the text counts for the host's storage). "Stop" ends it with the reason `host_stopped`; "Start" makes the same session active again. When the host moves the running call to the next meeting, the session ends in the same commit (`next_meeting`), its summary is written at once, and the next meeting gets its own session, notice, switch and readers. The host of the next meeting cannot read the minutes of the one before.
 3. **Who is heard.** Every connected, active member of the company gets a consent row `granted`, source `policy`, and `captured_at` (so everybody who was connected may read the text, also a listener on a stage, who is not heard). Guests get no row and are never heard. A guest in the call does not stop minutes (live captions keep their rule). Breakout rooms are not written down in the first version.
 4. **Waiting line on disk.** A finished sentence of a minutes session is a file in `MINUTES_SPOOL_ROOT/<session>/`, mode 0600, written to a temporary name and renamed. The name carries the capture time, so the oldest comes first. Live captions keep their queue in memory and go first when both wait. `pending` is the number of files.
-5. **Worker.** Sentences of one session are written down in the order of their time: some at once, stored in order. A retryable error (`errSpeechBusy`) keeps the file; after 20 tries over at least 10 minutes, or on a final error, the file is deleted and counted as a gap. The file is deleted as soon as its text is stored.
-6. **After the end.** The waiting line goes on after the meeting, also after a restart of the server. Nothing older than 24 hours is kept: it is deleted and counted. A deleted session deletes its files at once.
-7. **Ends:** `call_ended`, `host_stopped`, `company_disabled`, `meeting_switch`, `too_long` (4 hours). `capture_unavailable` does not end minutes: capture starts again when the service is back.
-8. **Finished** means: state `ended`, no lease, `pending = 0`, and the call is over. Only then the summary is written.
-9. One notice line in the room when minutes start for the first time in a call.
+5. **Worker.** Sentences of one session are stored in the order of their time.
+   - **Together.** One pass of the model takes about the same time for 1 s and for 28 s of sound. So the worker joins waiting sentences of the same person in the same session, the oldest first, with 1 s of silence, up to 28 s. What others say in between goes into requests of their own. A sentence waits until it is 45 s old, or until 20 s of sound are there. After the meeting nothing waits. Each sentence stays a segment with its own id and times, so nothing is stored twice after a crash.
+   - **Tries.** An error that may pass keeps the file; after 20 tries over at least 10 minutes, or on a final error, the sentence is a gap. When a request with several sentences fails for good, each of them gets one more try alone.
+   - **Load.** Never more requests than the service has workers, and the oldest sentence gets the first free one. After a slow answer (45 s), a timeout or a 429 there is one request at a time for 5 minutes. A request may take 4 minutes: giving up early only makes the service do the work twice.
+   - The file is deleted as soon as its text is stored.
+6. **After the end.** The waiting line goes on after the meeting, also after a restart of the server. Nothing older than 24 hours is kept: it is deleted and counted. This happens first, before the database is asked, and also on a server where minutes or captions are switched off. A deleted session deletes its files at once.
+7. **Ends:** `call_ended`, `host_stopped`, `company_disabled`, `meeting_switch`, `too_long` (4 hours), `next_meeting`. `capture_unavailable` does not end minutes: capture starts again when the service is back.
+8. **Finished** means: state `ended`, no lease, `pending = 0`, and the call is over or runs for another meeting. Only then the summary is written.
+9. One notice line in the room when minutes start for the first time in a meeting. It sends no push, like the line "ready": people in the meeting see the sign, and the others have nothing to do.
+10. **Lines that break.** A person's audio line that ends while the person is still there is opened again at once; if it breaks again within 3 s, the next try comes after 3 s. The log has `caption audio line broke` with a short reason (`closed`, `closed_<code>`, `connection_lost`, `never_connected`) and never a name. A line that was away for more than 5 s is one gap.
+11. **Nobody is heard.** When every line is broken for 30 s, or no process takes the meeting for 1 minute (more than 16 at the same time), the session has `unheard`. The state is `unavailable` then. It goes back to `listening` as soon as one line works. If nothing was written down by the end, the state is `failed` with `speech`, and not "Nobody spoke". People without a microphone do not count.
+12. Sound that arrives up to 1.2 s late does not cut a sentence of the minutes in two (live captions: 0.4 s).
 
 ## Summary (M3)
 
@@ -170,4 +195,4 @@ Minutes that the server wrote by itself count for the 5 GB of the **host** of th
 | Routes | `GET .../minutes` with all states, `stop`, `start` | `retry` (handler `retryMinutes` in the summary file) |
 | Session columns | writes `state`, `reason`, `pending` | writes `minutes_state`, `minutes_attempts`, `minutes_error`, `minutes_next_at` |
 
-Meeting point, in `meeting_minutes_summary.go` (the capture part has the same signature in its own branch and drops it when both are merged): `func minutesFinished(tx *gorm.DB, session ConnectCaptionSession) (bool, error)` is true when the session has purpose minutes, is ended, has no lease, `pending = 0`, and its call is over.
+Meeting point, in `meeting_minutes_summary.go`: `func minutesFinished(tx *gorm.DB, session ConnectCaptionSession) (bool, error)` is true when the session has purpose minutes, is ended, has no lease, `pending = 0`, and its call is over or runs for another meeting.

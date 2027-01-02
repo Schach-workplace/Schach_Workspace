@@ -488,7 +488,7 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 			if e != nil || m.Removed || event.ActorID == "" && m.SenderID == job.UserID {
 				return finishPush(tx, job, token, pushOutcomeDenied)
 			}
-			if told, e := isMinutesReadyLine(tx, m); e != nil {
+			if told, e := isMinutesLine(tx, m); e != nil {
 				return e
 			} else if told {
 				return finishPush(tx, job, token, pushOutcomePolicy)

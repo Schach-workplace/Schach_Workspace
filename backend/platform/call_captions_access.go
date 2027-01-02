@@ -52,7 +52,16 @@ func captionGuestInCall(tx *gorm.DB, companyID, callID string) (bool, error) {
 
 // captionHostSQL is recordingHostSQL (the call's current host) as a filter
 // on connect_caption_sessions.
-var captionHostSQL = strings.ReplaceAll(recordingHostSQL, "connect_call_recordings.", "connect_caption_sessions.")
+//
+// Minutes belong to one meeting and not to the call: their host is the one of
+// that meeting, also when the call runs for another meeting now.
+var captionHostSQL = strings.Replace(strings.ReplaceAll(recordingHostSQL, "connect_call_recordings.", "connect_caption_sessions."),
+	"CASE WHEN ", `CASE WHEN connect_caption_sessions.purpose='minutes' AND connect_caption_sessions.occurrence_id<>''
+	THEN (SELECT COALESCE(NULLIF(mc.host_id,''), m.organizer_id) FROM connect_meeting_occurrences o
+		JOIN connect_meetings m ON m.company_id=o.company_id AND m.id=o.meeting_id
+		LEFT JOIN connect_meeting_controls mc ON mc.company_id=o.company_id AND mc.occurrence_id=o.id
+		WHERE o.company_id=connect_caption_sessions.company_id AND o.id=connect_caption_sessions.occurrence_id)
+	WHEN `, 1)
 
 // captionReaderSQL filters connect_caption_sessions to those a person may
 // read for their own part: who started them, the host, or a person who

@@ -18,7 +18,7 @@ import (
 
 // M2-T01: the database and the settings of meeting minutes (migration 133).
 
-// minutesColumns are the ten columns of migration 133 and the model that
+// minutesColumns are the eleven columns of migration 133 and the model that
 // holds each one.
 var minutesColumns = []struct {
 	model  any
@@ -27,6 +27,7 @@ var minutesColumns = []struct {
 }{
 	{&ConnectCaptionSession{}, "connect_caption_sessions", "purpose"},
 	{&ConnectCaptionSession{}, "connect_caption_sessions", "pending"},
+	{&ConnectCaptionSession{}, "connect_caption_sessions", "unheard"},
 	{&ConnectCaptionSession{}, "connect_caption_sessions", "minutes_state"},
 	{&ConnectCaptionSession{}, "connect_caption_sessions", "minutes_attempts"},
 	{&ConnectCaptionSession{}, "connect_caption_sessions", "minutes_error"},
@@ -90,9 +91,9 @@ func runMigrationFile(t *testing.T, db *gorm.DB, name string) {
 	}
 }
 
-// Migration 133 is mirrored byte for byte for Encore, adds exactly the ten
-// columns of the decisions, the index of active sessions per call and purpose
-// and the consent check with policy, and its down file takes exactly these
+// Migration 133 is mirrored byte for byte for Encore, adds exactly the
+// eleven columns of the decisions, the index of active sessions per call and
+// purpose, the one of the meetings of a call and the consent check with policy, and its down file takes exactly these
 // back. The GORM models (the schema of SQLite) declare the same type, NOT
 // NULL and default for each column, Migrate creates the same index, and the
 // check is registered for online validation.
@@ -109,6 +110,7 @@ func TestMigration133MirrorsAndCoversModels(t *testing.T) {
 	want := []string{
 		"ALTER TABLE connect_caption_sessions ADD COLUMN purpose varchar(16) NOT NULL DEFAULT 'captions'",
 		"ALTER TABLE connect_caption_sessions ADD COLUMN pending bigint NOT NULL DEFAULT 0",
+		"ALTER TABLE connect_caption_sessions ADD COLUMN unheard boolean NOT NULL DEFAULT false",
 		"ALTER TABLE connect_caption_sessions ADD COLUMN minutes_state varchar(16) NOT NULL DEFAULT ''",
 		"ALTER TABLE connect_caption_sessions ADD COLUMN minutes_attempts bigint NOT NULL DEFAULT 0",
 		"ALTER TABLE connect_caption_sessions ADD COLUMN minutes_error varchar(64) NOT NULL DEFAULT ''",
@@ -121,6 +123,7 @@ func TestMigration133MirrorsAndCoversModels(t *testing.T) {
 	rest := []string{
 		"DROP INDEX " + minutesActiveIndex,
 		minutesActiveIndexSQL,
+		"CREATE INDEX connect_meeting_occurrences_call ON connect_meeting_occurrences(company_id,call_id) WHERE call_id <> ''",
 		"ALTER TABLE connect_caption_consents DROP CONSTRAINT IF EXISTS " + minutesSourceCheck,
 		"ALTER TABLE connect_caption_consents ADD CONSTRAINT " + minutesSourceCheck + " CHECK (source IN ('requester','participant','policy')) NOT VALID",
 	}
@@ -135,7 +138,7 @@ func TestMigration133MirrorsAndCoversModels(t *testing.T) {
 	if !slices.Contains(migrations.OnlineConstraints, migrations.OnlineConstraint{Version: 133, Table: "connect_caption_consents", Name: minutesSourceCheck}) {
 		t.Fatal("the consent check of migration 133 is not validated online")
 	}
-	if !strings.Contains(rest[3], "'"+captionSourceRequester+"','"+captionSourceParticipant+"','"+captionSourcePolicy+"'") {
+	if !strings.Contains(rest[4], "'"+captionSourceRequester+"','"+captionSourceParticipant+"','"+captionSourcePolicy+"'") {
 		t.Fatal("the consent sources of the code and of migration 133 differ")
 	}
 	s, _ := testServer(t)
@@ -180,6 +183,7 @@ func TestMigration133MirrorsAndCoversModels(t *testing.T) {
 		"UPDATE connect_caption_sessions SET state = 'ended', reason = 'migration_down', version = version + 1, ended_at = COALESCE(ended_at, now()), expires_at = COALESCE(expires_at, now() + retention_days * interval '1 day'), updated_at = now() WHERE state = 'active' AND purpose = 'minutes'",
 		"DROP INDEX " + minutesActiveIndex,
 		"CREATE UNIQUE INDEX connect_caption_sessions_active ON connect_caption_sessions(call_id) WHERE state = 'active'",
+		"DROP INDEX connect_meeting_occurrences_call",
 		"UPDATE connect_caption_consents SET source = 'participant' WHERE source = 'policy'",
 		"ALTER TABLE connect_caption_consents DROP CONSTRAINT IF EXISTS " + minutesSourceCheck,
 		"ALTER TABLE connect_caption_consents ADD CONSTRAINT " + minutesSourceCheck + " CHECK (source IN ('requester','participant'))",
@@ -219,7 +223,7 @@ func TestMinutesColumnsDefaultOnFreshRowsAndDownUp(t *testing.T) {
 			value any
 			omit  []string
 		}{
-			{&ConnectCaptionSession{ID: id.session, CompanyID: id.company, ConversationID: "room", CallID: newID("call"), RequestedBy: "u", RetryKey: "rk", State: captionEnded, RetentionDays: 90, StartedAt: now, UpdatedAt: now}, []string{"purpose", "pending"}},
+			{&ConnectCaptionSession{ID: id.session, CompanyID: id.company, ConversationID: "room", CallID: newID("call"), RequestedBy: "u", RetryKey: "rk", State: captionEnded, RetentionDays: 90, StartedAt: now, UpdatedAt: now}, []string{"purpose", "pending", "unheard"}},
 			{&ConnectCaptionSettings{CompanyID: id.company, Enabled: true, Version: 1, UpdatedBy: "u", UpdatedAt: now}, []string{"minutes_enabled", "minutes_mode"}},
 			{&ConnectMeeting{ID: id.meeting, CompanyID: id.company, ConversationID: "room", OrganizerID: "u", RetryKey: "rk", RequestHash: hash, Title: "t", Kind: "one_time", TimeZone: "UTC", LocalStart: "2030-01-01T10:00", DurationMinutes: 30, ReminderMinutes: 10, State: meetingScheduled, Version: 1, CreatedAt: stamp, UpdatedAt: stamp}, []string{"take_minutes"}},
 			{&ConnectMeetingRecap{ID: id.recap, CompanyID: id.company, ConversationID: "room", CallID: "call", TranscriptID: "cap", CreatedBy: "u", RetryKey: "rk", RequestHash: hash, SegmentSetHash: hash, State: recapStateDraft, CreatedAt: now, UpdatedAt: now, CheckedAt: now}, []string{"origin"}},
@@ -241,7 +245,7 @@ func TestMinutesColumnsDefaultOnFreshRowsAndDownUp(t *testing.T) {
 				t.Fatal(read)
 			}
 		}
-		if session.Purpose != captionPurposeCaptions || session.Pending != 0 {
+		if session.Purpose != captionPurposeCaptions || session.Pending != 0 || session.Unheard {
 			t.Fatalf("session defaults: %q %d", session.Purpose, session.Pending)
 		}
 		if settings.MinutesEnabled || settings.MinutesMode != minutesModePolicy || !settings.Enabled {
@@ -255,6 +259,7 @@ func TestMinutesColumnsDefaultOnFreshRowsAndDownUp(t *testing.T) {
 		}
 		for _, c := range []struct{ table, column, key, value string }{
 			{"connect_caption_sessions", "purpose", "id", id.session}, {"connect_caption_sessions", "pending", "id", id.session},
+			{"connect_caption_sessions", "unheard", "id", id.session},
 			{"connect_caption_settings", "minutes_enabled", "company_id", id.company}, {"connect_caption_settings", "minutes_mode", "company_id", id.company},
 			{"connect_meetings", "take_minutes", "id", id.meeting}, {"connect_meeting_recaps", "origin", "id", id.recap},
 		} {

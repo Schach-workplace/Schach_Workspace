@@ -6,6 +6,7 @@ network. No model-name resolution, no URL, no download, no file of the sound, an
 sound, the text or the hints.
 """
 import argparse
+import collections
 import hashlib
 import hmac
 import json
@@ -13,7 +14,9 @@ import math
 import os
 from pathlib import Path
 import re
+import select
 import signal
+import socket
 import sys
 import threading
 import time
@@ -32,7 +35,9 @@ SAMPLE_RATE = 16000
 MAX_AUDIO_BYTES = 960_000  # 30 s of 16 kHz mono signed 16 bit
 MAX_HINT_CHARS = 1000
 MAX_HINT_HEADER = 12 * MAX_HINT_CHARS  # one character is at most 12 percent-encoded characters
-BUSY_WAIT_SECONDS = 20.0
+BUSY_WAIT_SECONDS = 90.0  # longer than one slow pass, so a request that waits gets its turn
+CALLER_LOOK_SECONDS = 1.0  # how often a waiting request looks whether its caller is still there
+MAX_CLIPS = 40  # sentences in one request
 MAX_WAITING = 32  # requests that may wait for a worker; each holds at most MAX_AUDIO_BYTES
 SOCKET_TIMEOUT_SECONDS = 60
 DRAIN_SECONDS = 2
@@ -42,6 +47,7 @@ ROUTES = {'/health': 'GET', '/languages': 'GET', '/transcribe': 'POST'}
 _LANGUAGE = re.compile(r'^[a-z]{2,3}$')
 _NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
 _SHA256 = re.compile(r'^[0-9a-f]{64}$')
+_CLIPS = re.compile(r'[0-9]{1,6}-[0-9]{1,6}(?:,[0-9]{1,6}-[0-9]{1,6})*')
 
 
 class Refused(Exception):
@@ -50,6 +56,10 @@ class Refused(Exception):
 
 class Busy(Exception):
     pass
+
+
+class CallerGone(Exception):
+    """Nobody waits for the answer any more, so the work on it ends."""
 
 
 def verify_runtime():
@@ -147,6 +157,50 @@ def clean_hints(raw):
     return text or None
 
 
+def read_clips(raw, samples):
+    """The X-Speech-Clips header: 'first-end,first-end' counts samples, in order and without overlap.
+    None without the header. ValueError for anything else."""
+    if raw is None:
+        return None
+    if not _CLIPS.fullmatch(raw) or raw.count(',') >= MAX_CLIPS:
+        raise ValueError('clips')
+    clips, before = [], 0
+    for part in raw.split(','):
+        start, end = (int(number) for number in part.split('-'))
+        if start < before or end <= start or end > samples:
+            raise ValueError('clips')
+        clips.append((start, end))
+        before = end
+    return clips
+
+
+def choose_clip(start, end, clips):
+    """The clip that a segment belongs to; all times in milliseconds. A segment that fills more than one clip goes
+    to the first of them, else the largest overlap counts, and in the silence between two clips the nearest one.
+    So every word has exactly one clip."""
+    def overlap(clip):
+        return min(end, clip[1]) - max(start, clip[0])  # below zero: how far away the clip is
+    for index, clip in enumerate(clips):
+        if overlap(clip) * 2 >= clip[1] - clip[0]:
+            return index
+    return max(range(len(clips)), key=lambda index: overlap(clips[index]))
+
+
+def split_segments(segments, clips):
+    """One text for each clip, with times that count from the start of the clip."""
+    bounds = [(start * 1000 / SAMPLE_RATE, end * 1000 / SAMPLE_RATE) for start, end in clips]
+    heard = [[] for _ in clips]
+    for start, end, text in segments:
+        heard[choose_clip(start, end, bounds)].append((start, end, text))
+    answer = []
+    for (first, last), parts in zip(bounds, heard):
+        length = math.ceil(last - first)
+        start = min(max(round(parts[0][0] - first), 0), length) if parts else 0
+        end = min(max(round(parts[-1][1] - first), start), length) if parts else 0
+        answer.append({'text': ' '.join(text for _, _, text in parts), 'startMs': start, 'endMs': end})
+    return answer
+
+
 def _milliseconds(seconds, fallback, limit):
     try:
         value = float(seconds)
@@ -163,6 +217,38 @@ def _token_limit(milliseconds, hints):
     if hints:  # they take up to 223
         return tokens if tokens <= 210 else None
     return min(tokens, 440)
+
+
+class WorkerLine:
+    """The workers and the requests that wait for one, first come, first served."""
+
+    def __init__(self, workers):
+        self._free = workers
+        self._waiting = collections.deque()
+        self._changed = threading.Condition()
+
+    def take(self, seconds, gone):
+        """Waits for a worker. A caller that goes away meanwhile gets none: it may already ask again."""
+        until, ticket = time.monotonic() + seconds, object()
+        with self._changed:
+            self._waiting.append(ticket)
+            try:
+                while self._free == 0 or self._waiting[0] is not ticket:
+                    left = until - time.monotonic()
+                    if left <= 0:
+                        raise Busy()
+                    self._changed.wait(min(left, CALLER_LOOK_SECONDS))
+                    if gone():
+                        raise CallerGone()
+                self._free -= 1
+            finally:
+                self._waiting.remove(ticket)
+                self._changed.notify_all()
+
+    def give_back(self):
+        with self._changed:
+            self._free += 1
+            self._changed.notify_all()
 
 
 def _stderr_log(line):
@@ -182,7 +268,8 @@ class SpeechService:
         self.only = tuple(only)  # empty: every language of the model
         self.languages = []
         self._ready = threading.Event()
-        self._workers = threading.BoundedSemaphore(workers)
+        self.workers = workers
+        self._workers = WorkerLine(workers)
         self._slots = threading.BoundedSemaphore(workers + max_waiting)
 
     @property
@@ -225,34 +312,42 @@ class SpeechService:
         chances = {str(code): chance for code, chance in chances}
         return max(self.languages, key=lambda code: chances.get(code, 0.0))
 
-    def transcribe(self, pcm, language, hints):
-        if not self._workers.acquire(timeout=self.busy_wait):
-            raise Busy()
+    def transcribe(self, pcm, language, hints, clips=None, gone=lambda: False):
+        """The text of the sound. gone says that the caller went away: the work then ends before the next run of the
+        model. One run cannot be stopped; it takes one window of 30 s."""
+        self._workers.take(self.busy_wait, gone)
         try:
+            if gone():
+                raise CallerGone()
             limit = math.ceil(len(pcm) // 2 * 1000 / SAMPLE_RATE)
             samples = self.to_samples(pcm)
             if not language and self.only:
                 language = self._hear_language(samples)
+                if gone():
+                    raise CallerGone()
             # Without these two limits one unclear sentence of ten seconds can keep a worker busy for a minute:
             # the model tries again five times and each time writes until its own limit.
             segments, info = self.model.transcribe(
                 samples, beam_size=5, vad_filter=False, condition_on_previous_text=False,
                 temperature=[0.0, 0.4], max_new_tokens=_token_limit(limit, hints),
                 language=language, hotwords=hints)
-            parts, start, end = [], 0, 0
+            parts = []
             for segment in segments:  # the model runs while this loop reads
                 text = str(segment.text).strip()
-                if not text:
-                    continue
-                if not parts:
+                if text:
                     start = _milliseconds(segment.start, 0, limit)
-                end = max(_milliseconds(segment.end, limit, limit), start)
-                parts.append(text)
+                    parts.append((start, max(_milliseconds(segment.end, limit, limit), start), text))
+                if gone():
+                    raise CallerGone()
             heard = str(getattr(info, 'language', '') or '')
         finally:
-            self._workers.release()
-        return {'language': heard if _LANGUAGE.match(heard) else (language or ''),
-                'text': ' '.join(parts), 'startMs': start, 'endMs': end}
+            self._workers.give_back()
+        answer = {'language': heard if _LANGUAGE.match(heard) else (language or ''),
+                  'text': ' '.join(text for _, _, text in parts),
+                  'startMs': parts[0][0] if parts else 0, 'endMs': parts[-1][1] if parts else 0}
+        if clips:
+            answer['clips'] = split_segments(parts, clips)
+        return answer
 
 
 def make_handler(service):
@@ -348,10 +443,18 @@ def make_handler(service):
             if not service.ready:
                 return self._send(503, {'error': 'not_ready'})
             if route == '/health':
-                return self._send(200, {'ok': True, 'identity': service.identity})
+                return self._send(200, {'ok': True, 'identity': service.identity, 'workers': service.workers})
             if route == '/languages':
                 return self._send(200, {'languages': service.languages})
             return self._transcribe()
+
+        def _caller_gone(self):
+            """The caller closed the connection. Bytes of a next request do not count as closed."""
+            try:
+                readable, _, _ = select.select([self.connection], [], [], 0)
+                return bool(readable) and self.connection.recv(1, socket.MSG_PEEK) == b''
+            except (OSError, ValueError):
+                return True
 
         def _transcribe(self):
             length = self._length
@@ -367,6 +470,11 @@ def make_handler(service):
                 return self._send(400, {'error': 'invalid_language'})
             language = values[0] or None
             hints = clean_hints(self.headers.get('X-Speech-Hints'))
+            named = self.headers.get_all('X-Speech-Clips') or [None]
+            try:
+                clips = read_clips(named[0] if len(named) == 1 else '', length // 2)
+            except ValueError:
+                return self._send(400, {'error': 'invalid_clips'})
             if not service.enter():
                 return self._send(429, {'error': 'busy'})
             try:
@@ -377,9 +485,12 @@ def make_handler(service):
                     return self._send(400, {'error': 'invalid_audio'})
                 self._seconds = length / 2 / SAMPLE_RATE
                 try:
-                    result = service.transcribe(pcm, language, hints)
+                    result = service.transcribe(pcm, language, hints, clips, self._caller_gone)
                 except Busy:
                     return self._send(429, {'error': 'busy'})
+                except CallerGone:
+                    self.close_connection = True
+                    return 0
                 except Exception as error:  # never the provider's message
                     service.log('speech transcribe=failed error=' + type(error).__name__)
                     return self._send(500, {'error': 'failed'})

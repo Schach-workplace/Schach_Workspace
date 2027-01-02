@@ -24,6 +24,9 @@ services:
       - ${SPEECH_MODEL_DIR:?Provide the folder of the speech model}:/speech/model:ro,z
     networks: [speech]
     cpus: ${SPEECH_CPUS:-4}
+    # When the computer has too little CPU for everything, the database and the website go first (the usual share is
+    # 1024). Without this, one pass of the model stopped the whole website for minutes.
+    cpu_shares: ${SPEECH_CPU_SHARES:-256}
     mem_limit: ${SPEECH_MEMORY:-4g}
     read_only: true
     tmpfs:
@@ -52,10 +55,11 @@ services:
     volumes:
       # The image holds this folder with the right owner (the app, mode 0700). A new volume takes both over.
       - minutes_spool:/app/minutes-spool
-    # The app waits until the model is loaded. If the service stops later, the app keeps asking until it is back.
+    # The app does not wait for the model: a broken speech service must never keep the website down. Until it is ready
+    # the app keeps asking, and sentences wait on the disk.
     depends_on:
       speech:
-        condition: service_healthy
+        condition: service_started
     networks: [default, speech]
 
 volumes:

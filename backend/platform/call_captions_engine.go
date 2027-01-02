@@ -44,6 +44,24 @@ type CaptionEngine interface {
 	Identity() string
 }
 
+// CaptionClip is one utterance within an audio that holds several, in samples:
+// from Start until before End.
+type CaptionClip struct{ Start, End int }
+
+// captionPackEngine is an engine that hears several utterances of one person at
+// once, with silence between them. The model always works through a window of
+// 30 s, so six short sentences together cost hardly more than one, and it hears
+// each of them better. The answer has one text for each clip, whose times count
+// from the start of the clip.
+type captionPackEngine interface {
+	CaptionEngine
+	TranscribeClips(ctx context.Context, audio CaptionAudio, clips []CaptionClip) ([]CaptionText, error)
+}
+
+// captionWorkersEngine is an engine that knows how many utterances it hears at
+// the same time (0: it does not know). More would only wait there.
+type captionWorkersEngine interface{ Workers() int }
+
 // localCaptionEngine feeds utterances to LocalWhisper through short-lived
 // private files in the scratch root.
 type localCaptionEngine struct {
@@ -207,6 +225,9 @@ func captionSetting(name string, fallback, low, high int) (int, error) {
 // does: the engine keeps asking.
 func configureCaptions(options *Options) error {
 	minutes := os.Getenv("MINUTES_ENABLED") == "true"
+	if !minutes {
+		keepMinutesSwept(options)
+	}
 	if os.Getenv("CAPTIONS_ENABLED") != "true" {
 		if minutes {
 			return invalid("MINUTES_ENABLED needs CAPTIONS_ENABLED: minutes are written from what the captions hear.")
@@ -272,6 +293,9 @@ func configureCaptions(options *Options) error {
 		if e := configureMinutesSpool(options); e != nil {
 			return e
 		}
+		if options.MinutesSpoolRoot == "" {
+			slog.Warn("meeting minutes unavailable: MINUTES_SPOOL_ROOT is not set")
+		}
 	}
 	var engine CaptionEngine
 	if speech != "" {
@@ -299,9 +323,6 @@ func configureMinutesSpool(options *Options) error {
 	if root != "" && !filepath.IsAbs(root) {
 		return invalid("MINUTES_SPOOL_ROOT must be an absolute path.")
 	}
-	if root == "" {
-		slog.Warn("meeting minutes unavailable: MINUTES_SPOOL_ROOT is not set")
-	}
 	options.MinutesSpoolRoot = root
 	raw := strings.TrimSpace(os.Getenv("MINUTES_SPOOL_MAX_BYTES"))
 	if raw == "" {
@@ -313,6 +334,20 @@ func configureMinutesSpool(options *Options) error {
 	}
 	options.MinutesSpoolMaxBytes = limit
 	return nil
+}
+
+// keepMinutesSwept: minutes are switched off on this server, but sentences from
+// before may still wait in the folder. The line goes on with it, so that they
+// are deleted in time. A folder that is not there is not made, and a setting
+// that is wrong does not stop a server without minutes.
+func keepMinutesSwept(options *Options) {
+	left := Options{}
+	if configureMinutesSpool(&left) != nil || left.MinutesSpoolRoot == "" {
+		return
+	}
+	if info, e := os.Lstat(left.MinutesSpoolRoot); e == nil && info.IsDir() {
+		options.MinutesSpoolRoot, options.MinutesSpoolMaxBytes = left.MinutesSpoolRoot, left.MinutesSpoolMaxBytes
+	}
 }
 
 // newLocalCaptionEngine builds the engine from the voice note Whisper

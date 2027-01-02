@@ -82,7 +82,7 @@ func (s *speechStub) serve(w http.ResponseWriter, r *http.Request) {
 	case loading:
 		speechAnswer(503, `{"error":"not_ready"}`)(w, r)
 	case r.URL.Path == "/health":
-		speechAnswer(200, `{"ok":true,"identity":`+string(identity)+`}`)(w, r)
+		speechAnswer(200, `{"ok":true,"identity":`+string(identity)+`,"workers":3}`)(w, r)
 	case r.URL.Path == "/languages":
 		speechAnswer(200, `{"languages":`+languages+`}`)(w, r)
 	case transcribe != nil:
@@ -161,8 +161,8 @@ func TestSpeechCaptionEngineSendsRawSound(t *testing.T) {
 	stub.transcribe = speechAnswer(200, `{"language":"hi","text":"ek do","startMs":120,"endMs":99000,"model":"a later field"}`)
 	engine := speechEngine(t, stub.server.URL, "")
 	speechWait(t, "ready", engine.Ready)
-	if engine.Identity() != speechTestIdentity || !slices.Equal(engine.Languages(), []string{"en", "hi", "ta"}) {
-		t.Fatalf("identity %q, languages %v", engine.Identity(), engine.Languages())
+	if engine.Identity() != speechTestIdentity || engine.Workers() != 3 || !slices.Equal(engine.Languages(), []string{"en", "hi", "ta"}) {
+		t.Fatalf("identity %q, %d workers, languages %v", engine.Identity(), engine.Workers(), engine.Languages())
 	}
 	pcm := tone(1000, time.Second)
 	copy(pcm, []int16{1, -2, 258, -32768, 32767, 0})
@@ -263,8 +263,8 @@ func TestSpeechCaptionEngineBusyOrRefused(t *testing.T) {
 		busy   bool
 	}{
 		{429, "busy", true}, {503, "not_ready", true}, {500, "failed", true}, {502, "", true},
-		{400, "invalid_audio", false}, {400, "invalid_language", false}, {401, "unauthorized", false}, {404, "not_found", false},
-		{405, "method_not_allowed", false}, {413, "too_long", false}, {418, "", false},
+		{400, "invalid_audio", false}, {400, "invalid_language", false}, {400, "invalid_clips", false}, {401, "unauthorized", true}, {403, "", true}, {404, "not_found", true},
+		{405, "method_not_allowed", true}, {413, "too_long", false}, {418, "", false},
 	} {
 		speechWait(t, "ready", engine.Ready)
 		body, want := `{"error":"`+c.code+`"}`, c.code
@@ -274,12 +274,13 @@ func TestSpeechCaptionEngineBusyOrRefused(t *testing.T) {
 		stub.set(func(s *speechStub) { s.transcribe = speechAnswer(c.status, body) })
 		asked := len(stub.seen("/health"))
 		_, e := engine.Transcribe(t.Context(), CaptionAudio{PCM: pcm})
-		if e == nil || errors.Is(e, errSpeechBusy) != c.busy || errors.Is(e, errSpeechRefused) == c.busy || !strings.HasSuffix(e.Error(), ": "+want) {
+		if e == nil || errors.Is(e, errSpeechBusy) != c.busy || errors.Is(e, errSpeechRefused) == c.busy || errors.Is(e, errSpeechCrowded) != (c.status == 429) || !strings.HasSuffix(e.Error(), ": "+want) {
 			t.Errorf("%d %s: %v", c.status, c.code, e)
 		}
-		// Only "not ready" takes the service away: it is asked again.
-		if c.status == 503 {
-			speechWait(t, "asked again after 503", func() bool { return len(stub.seen("/health")) > asked })
+		// "Not ready" and a wrong secret, address or proxy take the service
+		// away: it is asked again, and no sound is sent meanwhile.
+		if in(strconv.Itoa(c.status), "401", "403", "404", "405", "503") {
+			speechWait(t, "asked again after "+strconv.Itoa(c.status), func() bool { return len(stub.seen("/health")) > asked })
 		} else if !engine.Ready() {
 			t.Errorf("%d %s took the engine away", c.status, c.code)
 		}
