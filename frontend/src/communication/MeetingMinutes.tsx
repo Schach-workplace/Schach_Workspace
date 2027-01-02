@@ -156,15 +156,17 @@ const TO_READ: readonly string[] = ['listening', 'writing', 'ready', 'failed'];
  * The result of one call of a meeting that is over, in the details of the meeting. Without minutes on this server it
  * is only the button of the recap, as before.
  */
-export function MinutesOfCall({ company, call, part, disabled, onOpen }: {
+export function MinutesOfCall({ company, call, occurrenceId, part, disabled, onOpen }: {
   company: string;
   call: string;
+  /** The meeting: its call can have been used by the next one too. */
+  occurrenceId: string;
   /** The number of this part when the meeting had several. */
   part?: number;
   disabled: boolean;
   onOpen: () => void;
 }) {
-  const tools = useMeetingMinutes(company, call, true);
+  const tools = useMeetingMinutes(company, call, true, { occurrenceId });
   const { minutes, problem } = tools;
   const named = (words: string) => (part ? `${words}, part ${part}` : words);
   const open = (words: 'See minutes' | 'Meeting recap') => (

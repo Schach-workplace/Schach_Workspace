@@ -93,6 +93,7 @@ describe("native authorization boundary", () => {
     vi.stubGlobal("fetch", fetch);
     const questions = () => fetch.mock.calls.filter(([url]) => isQuestion(url)).length;
     await expect(c.request("/companies/co/calls/call/minutes")).rejects.toMatchObject({ status: 404 });
+    await expect(c.request("/companies/co/calls/call/minutes?occurrence=occ_1")).rejects.toMatchObject({ status: 404 });
     expect(questions()).toBe(0);
     await expect(c.request("/companies/co/calls/call/minutes/stop", "POST")).rejects.toMatchObject({ status: 404 });
     expect(questions()).toBe(1);

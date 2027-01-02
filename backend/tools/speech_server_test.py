@@ -154,7 +154,7 @@ class HealthTest(ServiceCase):
         loading.join(5)
         status, answer, response = self.call('GET', '/health')
         self.assertEqual(status, 200)
-        self.assertEqual(answer, {'ok': True, 'identity': 'faster-whisper/1.2.1/whisper-test/abababababab'})
+        self.assertEqual(answer, {'ok': True, 'identity': 'faster-whisper/1.2.1/whisper-test/abababababab', 'workers': 2})
         self.assertEqual(response.getheader('Content-Type'), 'application/json; charset=utf-8')
         self.assertFalse(self.failed.is_set())
 
@@ -378,6 +378,28 @@ class BusyTest(BlockedCase):
         thread.join(10)
         other.join(10)
         self.assertEqual((first['answer'][0], second['answer'][0], len(self.model.calls)), (200, 200, 2))
+
+    def test_the_oldest_request_is_the_next(self):
+        line, order = speech_server.WorkerLine(1), []
+        line.take(5, lambda: False)
+
+        def wait(number):
+            line.take(20, lambda: False)
+            order.append(number)
+            line.give_back()
+        threads = []
+        for number in range(5):
+            threads.append(threading.Thread(target=wait, args=(number,)))
+            threads[-1].start()
+            while len(line._waiting) <= number:
+                threading.Event().wait(0.001)
+        line.give_back()
+        for thread in threads:
+            thread.join(10)
+        self.assertEqual(order, [0, 1, 2, 3, 4])
+
+    def test_the_wait_is_longer_than_a_slow_pass(self):
+        self.assertGreater(speech_server.BUSY_WAIT_SECONDS, 60)
 
 
 class FullLineTest(BlockedCase):
@@ -612,6 +634,110 @@ class WorkLimit(ServiceCase):
         self.assertEqual(speech_server._languages(''), ())
         with self.assertRaises(Exception):
             speech_server._languages('en,not a code')
+
+
+SECOND = speech_server.SAMPLE_RATE
+
+
+def clip_header(*clips):
+    return {'X-Speech-Clips': ','.join('%d-%d' % (start * SECOND, end * SECOND) for start, end in clips)}
+
+
+class ClipsTest(ServiceCase):
+    """Several sentences in one request."""
+
+    def texts(self, segments, *clips, seconds=20):
+        self.model.segments = [Segment(*segment) for segment in segments]
+        status, answer, _ = self.call('POST', '/transcribe', pcm(seconds), clip_header(*clips))
+        self.assertEqual(status, 200)
+        every = [word for _, _, text in segments for word in text.split()]
+        self.assertEqual(sorted(word for clip in answer['clips'] for word in clip['text'].split()), sorted(every))  # none lost, none doubled
+        return [clip['text'] for clip in answer['clips']]
+
+    def test_one_text_for_each_clip(self):
+        self.model.segments = [Segment(0.1, 1.9, 'one'), Segment(3.0, 5.0, 'two'), Segment(5.0, 6.5, 'and more')]
+        status, answer, _ = self.call('POST', '/transcribe', pcm(12), clip_header((0, 2), (3, 7), (8, 12)))
+        self.assertEqual((status, answer), (200, {'language': 'en', 'text': 'one two and more', 'startMs': 100, 'endMs': 6500, 'clips': [
+            {'text': 'one', 'startMs': 100, 'endMs': 1900}, {'text': 'two and more', 'startMs': 0, 'endMs': 3500}, {'text': '', 'startMs': 0, 'endMs': 0}]}))
+        self.assertEqual(len(self.model.calls), 1)
+        self.assertEqual(self.model.calls[0][1]['max_new_tokens'], 440)  # for the whole sound
+
+    def test_a_segment_goes_to_exactly_one_clip(self):
+        clips = ((0, 2), (3, 7), (8, 12))
+        self.assertEqual(self.texts([(0, 2.4, 'a'), (2.4, 7.3, 'b'), (7.3, 12, 'c')], *clips), ['a', 'b', 'c'])  # times are not exact
+        self.assertEqual(self.texts([(0, 7, 'a b'), (8, 12, 'c')], *clips), ['a b', '', 'c'])  # over two clips: the first
+        self.assertEqual(self.texts([(1.8, 7, 'b')], *clips), ['', 'b', ''])  # it only touches the first
+        self.assertEqual(self.texts([(2.1, 2.2, 'a'), (2.8, 2.9, 'b'), (19, 20, 'c')], *clips), ['a', 'b', 'c'])  # in the silence
+
+    def test_times_stay_inside_the_clip(self):
+        self.model.segments = [Segment(2.5, 99.0, 'two')]
+        self.assertEqual(self.call('POST', '/transcribe', pcm(6), clip_header((0, 2), (3, 6)))[1]['clips'][1], {'text': 'two', 'startMs': 0, 'endMs': 3000})
+
+    def test_the_header_is_strict(self):
+        most = ','.join('%d-%d' % (n * 2, n * 2 + 1) for n in range(speech_server.MAX_CLIPS))
+        self.assertEqual(self.call('POST', '/transcribe', pcm(1), {'X-Speech-Clips': most})[0], 200)
+        calls = len(self.model.calls)
+        for value in ('', 'a', '0', '0-', '0-10;20-30', '0-10, 20-30', '0-10,', '-1-10', '10-10', '20-10', '0-10,5-20', '20-30,0-10',
+                      '0-16001', '0-1234567', '\xb2-9', most + ',200-201'):
+            self.assertEqual(self.call('POST', '/transcribe', pcm(1), {'X-Speech-Clips': value.encode('latin-1')})[:2], (400, {'error': 'invalid_clips'}), value)
+        self.assertEqual(self.raw(b'POST /transcribe HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nX-Speech-Clips: 0-1\r\nX-Speech-Clips: 1-2\r\n\r\nabcd')[:2],
+                         (400, {'error': 'invalid_clips'}))
+        self.assertEqual(len(self.model.calls), calls)
+
+
+class CallerGoneTest(BlockedCase):
+    """A request whose caller gave up must not keep the model busy beside the next try."""
+    only = ('en', 'hi')
+
+    def setUp(self):
+        super().setUp()
+        self.model.chances = [('en', 0.9)]
+
+    def send(self):
+        s = socket.create_connection(('127.0.0.1', self.port), timeout=10)
+        body = pcm(1)
+        s.sendall(b'POST /transcribe HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n' % len(body) + body)
+        return s
+
+    def statuses(self):
+        return [line.split('status=')[1].split()[0] for line in self.lines if ' route=' in line]
+
+    def test_a_waiting_request_is_dropped(self):
+        first, thread = self.blocked()
+        self.send().close()
+        self.wait_lines(1)  # long before busy_wait, and while the worker is still taken
+        self.assertEqual(self.statuses(), ['0'])
+        self.model.gate.set()
+        thread.join(10)
+        self.assertEqual((first['answer'][0], len(self.model.calls)), (200, 1))
+
+    def test_the_work_ends_before_the_next_run(self):
+        hearing, go_on = threading.Event(), threading.Event()
+
+        def detect_language(audio=None):
+            hearing.set()
+            go_on.wait(10)
+            return 'en', 0.9, self.model.chances
+        self.model.detect_language = detect_language
+        caller = self.send()
+        self.assertTrue(hearing.wait(5))
+        caller.close()
+        go_on.set()
+        self.wait_lines(1)
+        self.assertEqual((self.statuses(), self.model.calls), (['0'], []))
+        self.assertEqual(self.call('POST', '/transcribe', pcm(1))[0], 200)  # the worker is free again
+
+    def test_the_work_ends_between_two_windows(self):
+        read = []
+
+        def windows():
+            for number in range(3):
+                read.append(number)
+                yield Segment(number, number + 1, 'word')
+        self.model.segments = windows()
+        with self.assertRaises(speech_server.CallerGone):
+            self.service.transcribe(pcm(3), 'en', None, gone=lambda: bool(read))
+        self.assertEqual(read, [0])
 
 
 if __name__ == '__main__':

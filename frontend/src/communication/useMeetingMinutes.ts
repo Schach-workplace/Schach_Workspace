@@ -10,6 +10,8 @@ import { acquireRealtime } from './realtime';
 export type MinutesAction = 'stop' | 'start' | 'retry';
 
 export interface MinutesOptions {
+  /** The meeting, when it may be over: its call can run for the next meeting now. Not needed in the meeting itself. */
+  occurrenceId?: string;
   /** The meeting runs: the host can start the minutes again on another device, and everybody must see that. */
   live?: boolean;
   /** With `live`: whose connection tells about changes, and the chat whose events count. */
@@ -52,10 +54,10 @@ export function useMeetingMinutes(
   company: string,
   callId: string,
   enabled: boolean,
-  { live = false, userId, conversationId }: MinutesOptions = {},
+  { occurrenceId = '', live = false, userId, conversationId }: MinutesOptions = {},
 ) {
   const visible = useTabVisible();
-  const key = enabled && company && callId ? `${company}|${callId}` : '';
+  const key = enabled && company && callId ? `${company}|${callId}|${occurrenceId}` : '';
   // turn: one more after each answer, so that the next wait begins only then
   const [read, setRead] = useState<{ key: string; minutes: MeetingMinutes | null; turn: number }>({ key: '', minutes: null, turn: 0 });
   const minutes = key && read.key === key ? read.minutes : null;
@@ -69,13 +71,13 @@ export function useMeetingMinutes(
     const mine = ++sequence.current;
     let next: MeetingMinutes | null = null;
     try {
-      next = await webMinutesApi(company).get(callId);
+      next = await webMinutesApi(company).get(callId, occurrenceId);
     } catch (error) {
       if (isRefused(error)) next = parseMinutes(null);
     }
     if (mine !== sequence.current) return;
     setRead((old) => ({ key, minutes: next ?? (old.key === key ? old.minutes : null), turn: old.turn + 1 }));
-  }, [key, company, callId]);
+  }, [key, company, callId, occurrenceId]);
 
   const active = !!key && visible;
   useEffect(() => {
@@ -115,7 +117,7 @@ export function useMeetingMinutes(
     setBusy(action);
     setProblem('');
     try {
-      const next = await webMinutesApi(company)[action](callId);
+      const next = await webMinutesApi(company)[action](callId, occurrenceId);
       sequence.current++; // a read on its way can still have the state from before
       setRead((old) => ({ key, minutes: next, turn: old.turn + 1 }));
       return true;

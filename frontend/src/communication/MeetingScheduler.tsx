@@ -237,7 +237,7 @@ export function MeetingAgenda({
   const [lobbyFor, setLobbyFor] = useState<MeetingOccurrence | null>(null);
   // T039: the occurrence whose host controls are open.
   const [controlsFor, setControlsFor] = useState<MeetingOccurrence | null>(null);
-  const [recap, setRecap] = useState<{ call: string; title?: string } | null>(null);
+  const [recap, setRecap] = useState<{ call: string; occurrence: string; title?: string } | null>(null);
   // Colleagues of other departments are not in the list of the workspace
   const directory = useCompanyPeople(company);
   const names = (id: string) => (people.some((person) => person.id === id) ? namesOf(id) : (directory.people.find((person) => person.id === id)?.name ?? namesOf(id)));
@@ -332,7 +332,7 @@ export function MeetingAgenda({
                 headingLevel={group.title ? 'h3' : 'h4'}
                 onAction={(action) => choose(o, action)}
                 onAnswer={(response) => answer(o, response)}
-                onRecap={(call) => setRecap({ call, title: o.title })}
+                onRecap={(call) => setRecap({ call, occurrence: o.id, title: o.title })}
               />
             ))}
           </ul>
@@ -402,7 +402,7 @@ export function MeetingAgenda({
       )}
       {recap && (
         <Suspense fallback={<p role="status">Loading meeting recap…</p>}>
-          <MeetingRecap key={recap.call} company={company} call={recap.call} ofMeeting title={recap.title} people={people} onClose={() => setRecap(null)} />
+          <MeetingRecap key={`${recap.call} ${recap.occurrence}`} company={company} call={recap.call} occurrenceId={recap.occurrence} ofMeeting title={recap.title} people={people} onClose={() => setRecap(null)} />
         </Suspense>
       )}
     </div>

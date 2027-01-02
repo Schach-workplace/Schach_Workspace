@@ -47,7 +47,7 @@ export default function MinutesOfMeeting({ company, meetingId, occurrenceId, peo
   }, [company, meetingId, occurrenceId, attempt]);
   const call = chosen || (found?.calls.length === 1 ? found.calls[0] : '');
   if (found && call) {
-    return <MeetingRecap key={call} company={company} call={call} ofMeeting title={found.title} people={people} onClose={chosen ? () => setChosen('') : onClose} />;
+    return <MeetingRecap key={call} company={company} call={call} occurrenceId={occurrenceId} ofMeeting title={found.title} people={people} onClose={chosen ? () => setChosen('') : onClose} />;
   }
   return (
     <Modal open onClose={onClose} title={found?.title ?? 'Minutes'} description={found ? 'This meeting had several parts. Choose one.' : undefined}>
@@ -60,7 +60,7 @@ export default function MinutesOfMeeting({ company, meetingId, occurrenceId, peo
           </>
         )}
         {found?.calls.map((id, index) => (
-          <MinutesOfCall key={id} company={company} call={id} part={index + 1} disabled={false} onOpen={() => setChosen(id)} />
+          <MinutesOfCall key={id} company={company} call={id} occurrenceId={occurrenceId} part={index + 1} disabled={false} onOpen={() => setChosen(id)} />
         ))}
       </div>
     </Modal>

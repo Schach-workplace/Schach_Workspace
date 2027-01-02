@@ -37,12 +37,17 @@ export interface MeetingMinutes {
 }
 
 const enc = encodeURIComponent;
-/** Under the company: both clients put "/companies/{id}" in front. `get` is read, the others are posted by the host. */
+const ofMeeting = (occurrenceId?: string) => (occurrenceId ? `?occurrence=${enc(occurrenceId)}` : "");
+/**
+ * Under the company: both clients put "/companies/{id}" in front. `get` is read, the others are posted by the host.
+ * A call can go on for the next meeting, and each of them has its own minutes: who shows a meeting that is over names
+ * it. Without a name the server takes the meeting that the call runs for now.
+ */
 export const minutesPaths = {
-  get: (callId: string) => `/calls/${enc(callId)}/minutes`,
-  stop: (callId: string) => `/calls/${enc(callId)}/minutes/stop`,
-  start: (callId: string) => `/calls/${enc(callId)}/minutes/start`,
-  retry: (callId: string) => `/calls/${enc(callId)}/minutes/retry`,
+  get: (callId: string, occurrenceId?: string) => `/calls/${enc(callId)}/minutes${ofMeeting(occurrenceId)}`,
+  stop: (callId: string, occurrenceId?: string) => `/calls/${enc(callId)}/minutes/stop${ofMeeting(occurrenceId)}`,
+  start: (callId: string, occurrenceId?: string) => `/calls/${enc(callId)}/minutes/start${ofMeeting(occurrenceId)}`,
+  retry: (callId: string, occurrenceId?: string) => `/calls/${enc(callId)}/minutes/retry${ofMeeting(occurrenceId)}`,
 };
 
 const record = (v: unknown): Record<string, unknown> =>
@@ -82,13 +87,13 @@ export function minutesApi(company: string, request: MinutesRequest) {
   const base = `/companies/${enc(company)}`;
   const post = async (path: string) => parseMinutes(await request(base + path, "POST"));
   return {
-    get: async (callId: string) => parseMinutes(await request(base + minutesPaths.get(callId))),
+    get: async (callId: string, occurrenceId?: string) => parseMinutes(await request(base + minutesPaths.get(callId, occurrenceId))),
     /** Host only (403). */
-    stop: (callId: string) => post(minutesPaths.stop(callId)),
+    stop: (callId: string, occurrenceId?: string) => post(minutesPaths.stop(callId, occurrenceId)),
     /** Host only (403). */
-    start: (callId: string) => post(minutesPaths.start(callId)),
+    start: (callId: string, occurrenceId?: string) => post(minutesPaths.start(callId, occurrenceId)),
     /** Host only (403). */
-    retry: (callId: string) => post(minutesPaths.retry(callId)),
+    retry: (callId: string, occurrenceId?: string) => post(minutesPaths.retry(callId, occurrenceId)),
   };
 }
 export type MinutesApi = ReturnType<typeof minutesApi>;

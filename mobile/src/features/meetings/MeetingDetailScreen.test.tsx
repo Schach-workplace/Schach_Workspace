@@ -429,7 +429,7 @@ describe("the state of the meeting", () => {
       expect(text()).toContain("Minutes not written, part 1");
       minutes = { ...minutes, call1: { state: "writing", canControl: true } };
       await press("Try again. Write the minutes");
-      expect(changes()).toEqual([["/companies/c/calls/call1/minutes/retry", "POST", undefined]]);
+      expect(changes()).toEqual([["/companies/c/calls/call1/minutes/retry?occurrence=o1", "POST", undefined]]);
       expect(text()).toContain("Writing the minutes, part 1");
     });
 

@@ -210,7 +210,7 @@ function MeetingDetails({ id, company, userId, meeting: o, title, zone, now, nam
         )}
         {status !== 'cancelled' && <Button type="button" size="workspace" className="button button-secondary" disabled={busy} onClick={() => onAction('chat')}><MessageSquare aria-hidden="true" /> Meeting chat</Button>}
         {status === 'ended' && calls.map((call, index) => (
-          <MinutesOfCall key={call} company={company} call={call} part={calls.length > 1 ? index + 1 : undefined} disabled={busy} onOpen={() => onRecap(call)} />
+          <MinutesOfCall key={call} company={company} call={call} occurrenceId={o.id} part={calls.length > 1 ? index + 1 : undefined} disabled={busy} onOpen={() => onRecap(call)} />
         ))}
         {status === 'ended' && calls.length > 0 && <Button type="button" size="workspace" className="button button-secondary" disabled={busy} onClick={() => onAction('recordings')}><Video aria-hidden="true" /> Recordings</Button>}
         <a

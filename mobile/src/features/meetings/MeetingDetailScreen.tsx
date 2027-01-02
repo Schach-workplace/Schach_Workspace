@@ -244,7 +244,7 @@ function MeetingPage({ page, view, meeting, date, now, otherDate, initialPanel, 
   const calls = date.callIds?.length ? date.callIds : date.callId ? [date.callId] : [];
   const parts = calls.length > 1;
   // Of the last part. The other parts read their own
-  const minutes = useMeetingMinutes(company, calls[0] ?? "", ended && !cancelled);
+  const minutes = useMeetingMinutes(company, calls[0] ?? "", ended && !cancelled, { occurrenceId: date.id });
   const minutesState = minutes.minutes?.state;
   const toRead = !!minutesState && ["listening", "writing", "ready", "failed"].includes(minutesState);
 
@@ -475,6 +475,7 @@ function MeetingPage({ page, view, meeting, date, now, otherDate, initialPanel, 
               key={id}
               company={company}
               call={id}
+              occurrenceId={date.id}
               part={calls.length - at - 1}
               first={false}
               onOpen={() => openRecap(id)}

@@ -1,6 +1,9 @@
 package platform
 
-import "time"
+import (
+	"cmp"
+	"time"
+)
 
 // The segmenter cuts one speaker's continuous audio into utterances by
 // energy: an utterance ends after captionSilence without speech, at
@@ -15,6 +18,10 @@ const (
 	captionMinSpeech    = 240 * time.Millisecond
 	captionMaxUtterance = 10 * time.Second
 	captionSkip         = 400 * time.Millisecond
+	// minutesSkip: chunks are timed by their arrival, so sound that comes late
+	// and in a burst looks like a pause. Nobody waits for the minutes, so they
+	// allow more of it before they cut a sentence in two.
+	minutesSkip = 1200 * time.Millisecond
 	// captionSpeechPower is the mean square of a frame that counts as speech
 	// (an RMS of 330, about -40 dBFS).
 	captionSpeechPower = 330 * 330
@@ -31,8 +38,9 @@ type captionSpeech struct {
 }
 
 type captionSegmenter struct {
-	at      time.Time // capture time of buffer[0]
-	end     time.Time // capture time after the last sample
+	skip    time.Duration // how long the stream may be silent within an utterance; 0: captionSkip
+	at      time.Time     // capture time of buffer[0]
+	end     time.Time     // capture time after the last sample
 	buffer  []int16
 	scanned int // samples already classified
 	speech  int // frames of speech in the buffer
@@ -46,7 +54,7 @@ func lengthOf(samples int) time.Duration {
 
 func (g *captionSegmenter) discard() {
 	clear(g.buffer[:cap(g.buffer)])
-	*g = captionSegmenter{}
+	*g = captionSegmenter{skip: g.skip}
 }
 
 // finish closes the utterance being spoken, if any.
@@ -64,7 +72,7 @@ func (g *captionSegmenter) push(chunk CaptionChunk) []captionSpeech {
 	if len(chunk.PCM) == 0 {
 		return out
 	}
-	if len(g.buffer) > 0 && chunk.At.Sub(g.end) > captionSkip {
+	if len(g.buffer) > 0 && chunk.At.Sub(g.end) > cmp.Or(g.skip, captionSkip) {
 		if u := g.finish(); u != nil {
 			out = append(out, *u)
 		}

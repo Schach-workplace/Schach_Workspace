@@ -227,7 +227,7 @@ export function Transcript({ id, api, revision, minutes = false, onClose, onChan
 }
 
 /** The company administrator's switches for captions and minutes, and the list; nobody else sees them (403). */
-function CompanyCaptions({ api, revision, onRecap }: { api: CaptionApi; revision: number; onRecap?: (callId: string) => void }) {
+function CompanyCaptions({ api, revision, onRecap }: { api: CaptionApi; revision: number; onRecap?: (of: TranscriptView) => void }) {
   const [all, setAll] = useState<TranscriptView[] | null>(null);
   const [open, setOpen] = useState('');
   const [settings, setSettings] = useState<CaptionSettings | null>(null);
@@ -307,7 +307,7 @@ function CompanyCaptions({ api, revision, onRecap }: { api: CaptionApi; revision
   );
 }
 
-function TranscriptRows({ label, rows, onOpen, onRecap }: { label: string; rows: TranscriptView[]; onOpen: (id: string) => void; onRecap?: (callId: string) => void }) {
+function TranscriptRows({ label, rows, onOpen, onRecap }: { label: string; rows: TranscriptView[]; onOpen: (id: string) => void; onRecap?: (of: TranscriptView) => void }) {
   return (
     <ul aria-label={label} className="connect-call-history">
       {rows.map((view) => {
@@ -323,7 +323,7 @@ function TranscriptRows({ label, rows, onOpen, onRecap }: { label: string; rows:
             <div className="connect-recording-actions">
               <Button className="button button-secondary button-small" aria-label={`Open ${name}`} onClick={() => onOpen(view.id)}>Open</Button>
               {onRecap && view.callId && view.occurrenceId && view.state !== 'expired' && view.state !== 'deleted' && (
-                <Button className="button button-secondary button-small" aria-label={`${minutes ? 'Minutes' : 'Meeting recap'}: ${name}`} onClick={() => onRecap(view.callId)}>{minutes ? 'Minutes' : 'Recap'}</Button>
+                <Button className="button button-secondary button-small" aria-label={`${minutes ? 'Minutes' : 'Meeting recap'}: ${name}`} onClick={() => onRecap(view)}>{minutes ? 'Minutes' : 'Recap'}</Button>
               )}
             </div>
           </li>
@@ -336,7 +336,7 @@ function TranscriptRows({ label, rows, onOpen, onRecap }: { label: string; rows:
 export default function CallTranscripts({ conversation, api, revision = 0, company, people = [] }: { conversation: string; api: CaptionApi; revision?: number; company?: string; people?: readonly RecapPerson[] }) {
   const [rows, setRows] = useState<TranscriptView[]>([]);
   const [open, setOpen] = useState('');
-  const [recapCall, setRecapCall] = useState('');
+  const [recapOf, setRecapOf] = useState<TranscriptView | null>(null);
   const sequence = useRef(0);
   const load = useCallback(async () => {
     const current = ++sequence.current;
@@ -348,15 +348,15 @@ export default function CallTranscripts({ conversation, api, revision = 0, compa
     void load();
     return () => void sequence.current++;
   }, [load, revision]);
-  useEffect(() => { setRecapCall(''); setOpen(''); }, [conversation, company]);
+  useEffect(() => { setRecapOf(null); setOpen(''); }, [conversation, company]);
   return (
     <div className="connect-call-recordings">
-      <CompanyCaptions api={api} revision={revision} onRecap={company ? setRecapCall : undefined} />
-      {!!rows.length && <TranscriptRows label="Call transcripts" rows={rows} onOpen={setOpen} onRecap={company ? setRecapCall : undefined} />}
+      <CompanyCaptions api={api} revision={revision} onRecap={company ? setRecapOf : undefined} />
+      {!!rows.length && <TranscriptRows label="Call transcripts" rows={rows} onOpen={setOpen} onRecap={company ? setRecapOf : undefined} />}
       {!!open && <Transcript id={open} api={api} revision={revision} onClose={() => setOpen('')} onChanged={() => void load()} />}
-      {company && recapCall && (
+      {company && recapOf && (
         <Suspense fallback={<p role="status">Loading meeting recap…</p>}>
-          <MeetingRecap key={recapCall} company={company} call={recapCall} people={people} onClose={() => setRecapCall('')} />
+          <MeetingRecap key={recapOf.id} company={company} call={recapOf.callId} occurrenceId={recapOf.occurrenceId} people={people} onClose={() => setRecapOf(null)} />
         </Suspense>
       )}
     </div>

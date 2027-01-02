@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -48,12 +49,13 @@ type liveKitCaptionAudio struct {
 
 	mu      sync.Mutex
 	waiting map[string]*liveKitCaptionStream
+	rooms   map[string]*captionRoomTracks
 }
 
 func newLiveKitCaptionAudio(options Options, base string, rate, channels int) *liveKitCaptionAudio {
 	provider := Options{LiveKitURL: options.LiveKitURL, LiveKitAPIKey: options.LiveKitAPIKey, LiveKitAPISecret: options.LiveKitAPISecret}
 	return &liveKitCaptionAudio{provider: &Server{opts: provider}, egress: &LiveKitRecordingEgress{URL: options.LiveKitURL, APIKey: options.LiveKitAPIKey, APISecret: options.LiveKitAPISecret},
-		base: base, rate: rate, channels: channels, waiting: map[string]*liveKitCaptionStream{}}
+		base: base, rate: rate, channels: channels, waiting: map[string]*liveKitCaptionStream{}, rooms: map[string]*captionRoomTracks{}}
 }
 
 // owns: the egress carries one single track, and only to this server's own
@@ -84,6 +86,35 @@ type liveKitCaptionStream struct {
 	egressID  string
 	connected bool
 	ended     bool
+	fault     string
+}
+
+// Fault is why the stream ended without our doing.
+func (s *liveKitCaptionStream) Fault() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.fault
+}
+
+// broke notes the first reason.
+func (s *liveKitCaptionStream) broke(class string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fault == "" && s.ctx.Err() == nil {
+		s.fault = class
+	}
+}
+
+// captionSocketFault is the class of a broken socket: the peer's close code, or
+// that it went away without one.
+func captionSocketFault(e error) string {
+	switch code := websocket.CloseStatus(e); {
+	case code == websocket.StatusNormalClosure || code == websocket.StatusGoingAway:
+		return "closed"
+	case code > 0:
+		return "closed_" + strconv.Itoa(int(code))
+	}
+	return "connection_lost"
 }
 
 func (s *liveKitCaptionStream) Chunks() <-chan CaptionChunk { return s.chunks }
@@ -136,11 +167,55 @@ func (a *liveKitCaptionAudio) stop(id string) {
 	}
 }
 
+// captionRoomLook is how long one list of a room's microphones counts. All
+// people of a session are opened in the same tick, and everybody without a
+// microphone is looked at again every few seconds, so one answer serves them
+// together.
+const captionRoomLook = time.Second
+
+// captionRoomTracks is one list: the microphone track id by identity. The
+// fields are ready when done is closed.
+type captionRoomTracks struct {
+	done   chan struct{}
+	asked  time.Time
+	tracks map[string]string
+	err    error
+}
+
 // microphoneTrack is the participant's live microphone track id, or "".
 func (a *liveKitCaptionAudio) microphoneTrack(ctx context.Context, room, identity string) (string, error) {
+	a.mu.Lock()
+	list := a.rooms[room]
+	if list == nil || time.Since(list.asked) > captionRoomLook {
+		for name, old := range a.rooms {
+			if time.Since(old.asked) > captionRoomLook {
+				delete(a.rooms, name)
+			}
+		}
+		list = &captionRoomTracks{done: make(chan struct{}), asked: time.Now()}
+		a.rooms[room] = list
+		// The answer is for everybody, so nobody's end stops the question.
+		asking, cancel := context.WithTimeout(context.WithoutCancel(ctx), captionTickTimeout)
+		go func() {
+			defer cancel()
+			defer close(list.done)
+			list.tracks, list.err = a.microphoneTracks(asking, room)
+		}()
+	}
+	a.mu.Unlock()
+	select {
+	case <-list.done:
+		return list.tracks[identity], list.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// microphoneTracks asks the provider for the microphones of a room.
+func (a *liveKitCaptionAudio) microphoneTracks(ctx context.Context, room string) (map[string]string, error) {
 	raw, e := a.provider.liveKitRoomService(ctx, "ListParticipants", map[string]any{"room": room})
 	if e != nil || len(raw) == 0 {
-		return "", e
+		return nil, e
 	}
 	var listed struct {
 		Participants []struct {
@@ -153,20 +228,18 @@ func (a *liveKitCaptionAudio) microphoneTrack(ctx context.Context, room, identit
 		} `json:"participants"`
 	}
 	if json.Unmarshal(raw, &listed) != nil {
-		return "", errors.New("call provider participants unreadable")
+		return nil, errors.New("call provider participants unreadable")
 	}
+	out := map[string]string{}
 	for _, p := range listed.Participants {
-		if p.Identity != identity {
-			continue
-		}
 		for _, track := range p.Tracks {
 			// protojson: enum names, or numbers (MICROPHONE is 2).
-			if (track.Source == "MICROPHONE" || track.Source == float64(2)) && track.SID != "" {
-				return track.SID, nil
+			if (track.Source == "MICROPHONE" || track.Source == float64(2)) && track.SID != "" && out[p.Identity] == "" {
+				out[p.Identity] = track.SID
 			}
 		}
 	}
-	return "", nil
+	return out, nil
 }
 
 func (a *liveKitCaptionAudio) Open(ctx context.Context, request CaptionAudioRequest) (CaptionAudioStream, error) {
@@ -206,6 +279,7 @@ func (a *liveKitCaptionAudio) Open(ctx context.Context, request CaptionAudioRequ
 		delete(a.waiting, stream.token)
 		a.mu.Unlock()
 		if unused {
+			stream.broke("never_connected")
 			stream.end()
 		}
 	})
@@ -246,6 +320,7 @@ func (s *Server) captionAudioStream(w http.ResponseWriter, r *http.Request) erro
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	ws, e := websocket.Accept(w, r, nil)
 	if e != nil {
+		stream.broke("handshake")
 		return nil
 	}
 	defer ws.CloseNow()
@@ -256,6 +331,7 @@ func (s *Server) captionAudioStream(w http.ResponseWriter, r *http.Request) erro
 		// closes the socket at once.
 		kind, data, e := ws.Read(stream.ctx)
 		if e != nil {
+			stream.broke(captionSocketFault(e))
 			return nil
 		}
 		if kind != websocket.MessageBinary {

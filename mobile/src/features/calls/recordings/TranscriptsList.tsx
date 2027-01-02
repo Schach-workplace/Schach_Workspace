@@ -127,7 +127,7 @@ function Transcripts({ company, conversationId }: TranscriptsListProps) {
                   label={minutes ? "Minutes" : "Recap"}
                   spokenLabel={minutes ? `Minutes of the meeting of ${title}` : `Recap of the call of ${title}`}
                   onPress={() =>
-                    router.push({ pathname: "/meeting/recap", params: { company, call: view.callId, chat: view.conversationId || conversationId } })
+                    router.push({ pathname: "/meeting/recap", params: { company, call: view.callId, chat: view.conversationId || conversationId, ...(view.occurrenceId ? { occurrence: view.occurrenceId } : {}) } })
                   }
                 />
               ) : undefined

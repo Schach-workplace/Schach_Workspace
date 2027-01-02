@@ -146,6 +146,10 @@ export function registerMeetingMinutesCases(it: any, expect: any, m: MinutesModu
     expect(m.minutesPaths.start("a&b=c")).toBe("/calls/a%26b%3Dc/minutes/start");
     expect(m.minutesPaths.retry("मीटिंग")).toBe("/calls/%E0%A4%AE%E0%A5%80%E0%A4%9F%E0%A4%BF%E0%A4%82%E0%A4%97/minutes/retry");
     expect(Object.keys(m.minutesPaths)).toEqual(["get", "stop", "start", "retry"]);
+    // One call for two meetings one after the other: each has its own minutes
+    expect(m.minutesPaths.get("call_1", "occ_1")).toBe("/calls/call_1/minutes?occurrence=occ_1");
+    expect(m.minutesPaths.retry("call_1", "a&b")).toBe("/calls/call_1/minutes/retry?occurrence=a%26b");
+    expect(m.minutesPaths.get("call_1", "")).toBe("/calls/call_1/minutes");
   });
 
   it("tells everybody what is written, who gets it and when it is deleted", () => {

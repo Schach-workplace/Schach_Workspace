@@ -1,9 +1,11 @@
--- Meeting minutes. Ten columns with constant defaults, so no table is
+-- Meeting minutes. Eleven columns with constant defaults, so no table is
 -- rewritten and the server from before still works on this schema.
 -- purpose: captions (a person switched captions on) or minutes (the server
 -- writes the meeting down). pending: sentences that still wait on disk.
 ALTER TABLE connect_caption_sessions ADD COLUMN purpose varchar(16) NOT NULL DEFAULT 'captions';
 ALTER TABLE connect_caption_sessions ADD COLUMN pending bigint NOT NULL DEFAULT 0;
+-- unheard: the minutes run, but no sound of anybody reaches the server.
+ALTER TABLE connect_caption_sessions ADD COLUMN unheard boolean NOT NULL DEFAULT false;
 -- The summary of a finished minutes session: '', writing, done or failed.
 ALTER TABLE connect_caption_sessions ADD COLUMN minutes_state varchar(16) NOT NULL DEFAULT '';
 ALTER TABLE connect_caption_sessions ADD COLUMN minutes_attempts bigint NOT NULL DEFAULT 0;
@@ -21,6 +23,8 @@ ALTER TABLE connect_meeting_recaps ADD COLUMN origin varchar(16) NOT NULL DEFAUL
 -- active session per call and purpose.
 DROP INDEX connect_caption_sessions_active;
 CREATE UNIQUE INDEX connect_caption_sessions_active ON connect_caption_sessions(call_id,purpose) WHERE state = 'active';
+-- The worker looks every few seconds for the meeting of each running call.
+CREATE INDEX connect_meeting_occurrences_call ON connect_meeting_occurrences(company_id,call_id) WHERE call_id <> '';
 -- Minutes write the consent of every connected person of the company with
 -- source policy: nobody is asked. NOT VALID is a brief lock; the check is
 -- validated online afterwards (migrations/online.go).

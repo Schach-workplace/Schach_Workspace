@@ -394,7 +394,7 @@ it("has Try again for the host when writing failed, and nobody spoke has its wor
   expect(host.textContent).toContain("The minutes could not be written.");
   env.minutes.mockResolvedValue({ ...MINUTES, state: "writing", transcriptId: "" });
   await press("Try again");
-  expect(env.minutes).toHaveBeenCalledWith("/companies/c/calls/one/minutes/retry", "POST", undefined);
+  expect(env.minutes).toHaveBeenCalledWith("/companies/c/calls/one/minutes/retry?occurrence=o", "POST", undefined);
   expect(host.textContent).toContain("The minutes are being written.");
   await settle(() => root.render(null));
   env.minutes.mockResolvedValue({ state: "none", reason: "nobody_spoke" });

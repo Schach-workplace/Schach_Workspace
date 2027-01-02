@@ -18,8 +18,10 @@ import (
 // sentences and differs in these points:
 //   - it starts by itself for the call of a meeting, and nobody is asked: the
 //     switch of the company and the switch of the meeting decide;
-//   - a call has one minutes session for ever. Stop ends it, start makes the
-//     same one active again;
+//   - a meeting has one minutes session in a call for ever. Stop ends it,
+//     start makes the same one active again. When the host moves the running
+//     call to another meeting, the session ends and the other meeting gets one
+//     of its own (minutesMoved);
 //   - a guest, a host who leaves or an engine that is away does not end it;
 //   - its sentences wait on disk (meeting_minutes_line.go), not in memory.
 
@@ -45,14 +47,21 @@ const (
 	minutesReasonMeeting  = "meeting_switch"
 	minutesReasonTooLong  = "too_long"
 	minutesReasonPolicy   = "policy"
+	minutesReasonMoved    = "next_meeting"
 	minutesAuditStarted   = "connect_meeting_minutes_started"
 	minutesAuditEnded     = "connect_meeting_minutes_ended"
 	minutesNoticeIDPrefix = "minutes:"
 )
 
-// minutesSwitchReasons are ends by a switch: when the switch is on again, the
-// session goes on by itself.
-var minutesSwitchReasons = []string{minutesReasonCompany, minutesReasonMeeting}
+// minutesSwitchReasons are ends that may be over: when the switch is on again,
+// or the call came back to the meeting, the session goes on by itself, unless
+// its summary was begun meanwhile.
+var minutesSwitchReasons = []string{minutesReasonCompany, minutesReasonMeeting, minutesReasonMoved}
+
+// minutesResumable: an ended session that goes on by itself.
+func minutesResumable(session ConnectCaptionSession) bool {
+	return session.State == captionEnded && session.MinutesState == "" && in(session.Reason, minutesSwitchReasons...)
+}
 
 // minutesNoticeBody is the one line in the room (%d: the retention in days).
 const minutesNoticeBody = "This meeting is being written down. What people of the company say is turned into text on the company's own servers. No sound is kept. Everybody who takes part gets the minutes after the meeting. The text is deleted after %d days."
@@ -84,32 +93,54 @@ func minutesEnabled(tx *gorm.DB, companyID string) (bool, error) {
 }
 
 // minutesMeeting is the meeting that a call belongs to: the one whose lobby
-// it is bound to now, else the occurrence its session was made for, else the
-// last one that used it.
-func minutesMeeting(tx *gorm.DB, call CommunicationCall, occurrenceID string) (ConnectMeeting, ConnectMeetingOccurrence, bool, error) {
+// it is bound to now, else the last one that used it.
+func minutesMeeting(tx *gorm.DB, call CommunicationCall) (ConnectMeeting, ConnectMeetingOccurrence, bool, error) {
 	m, o, ok, e := meetingOfCall(tx, call)
 	if e != nil || ok {
 		return m, o, ok, e
 	}
-	if occurrenceID == "" {
-		var used ConnectMeetingOccurrenceCall
-		if e := tx.Where("company_id=? AND call_id=?", call.CompanyID, call.ID).Order("bound_at DESC, occurrence_id").Limit(1).Find(&used).Error; e != nil {
-			return m, o, false, e
-		}
-		occurrenceID = used.OccurrenceID
-	}
-	if occurrenceID == "" {
-		if occurrenceID, e = captionOccurrence(tx, call.CompanyID, call.ID); e != nil || occurrenceID == "" {
-			return m, o, false, e
-		}
-	}
-	o = ConnectMeetingOccurrence{}
-	if e := tx.Where("company_id=? AND id=?", call.CompanyID, occurrenceID).Limit(1).Find(&o).Error; e != nil || o.ID == "" {
+	var used ConnectMeetingOccurrenceCall
+	if e := tx.Where("company_id=? AND call_id=?", call.CompanyID, call.ID).Order("bound_at DESC, occurrence_id").Limit(1).Find(&used).Error; e != nil {
 		return m, o, false, e
 	}
-	m = ConnectMeeting{}
-	e = tx.Where("company_id=? AND id=?", call.CompanyID, o.MeetingID).Limit(1).Find(&m).Error
+	occurrenceID := used.OccurrenceID
+	if occurrenceID == "" {
+		if occurrenceID, e = captionOccurrence(tx, call.CompanyID, call.ID); e != nil {
+			return m, o, false, e
+		}
+	}
+	return minutesOccurrence(tx, call.CompanyID, occurrenceID)
+}
+
+// minutesOccurrence is an occurrence with its meeting.
+func minutesOccurrence(tx *gorm.DB, companyID, occurrenceID string) (m ConnectMeeting, o ConnectMeetingOccurrence, ok bool, e error) {
+	if occurrenceID == "" {
+		return m, o, false, nil
+	}
+	if e := tx.Where("company_id=? AND id=?", companyID, occurrenceID).Limit(1).Find(&o).Error; e != nil || o.ID == "" {
+		return m, o, false, e
+	}
+	e = tx.Where("company_id=? AND id=?", companyID, o.MeetingID).Limit(1).Find(&m).Error
 	return m, o, e == nil && m.ID != "", e
+}
+
+// minutesMoved: the call runs for another meeting now, so this one is over
+// although the call is not.
+func minutesMoved(tx *gorm.DB, companyID, callID, occurrenceID string) (bool, error) {
+	bound, ok, e := meetingCallBinding(tx, companyID, callID)
+	return ok && bound.OccurrenceID != occurrenceID, e
+}
+
+// endMovedMinutes ends the minutes of a meeting whose running call goes to
+// another one, in the commit that moves it: nobody of the next meeting may
+// read what was said in this one, or the other way round.
+func endMovedMinutes(tx *gorm.DB, companyID, callID, occurrenceID string, now time.Time) error {
+	session, e := minutesSession(tx, companyID, callID, occurrenceID, true)
+	if e != nil || session.State != captionActive {
+		return e
+	}
+	_, e = endCaptionSession(tx, &session, minutesReasonMoved, "", now)
+	return e
 }
 
 // minutesHost is the host of the meeting now (after a transfer, the new one).
@@ -118,15 +149,15 @@ func minutesHost(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurrence) (str
 	return meetingHostOf(m, c), e
 }
 
-// minutesSession is the call's one minutes session, in whatever state
-// (no ID: none was made).
-func minutesSession(tx *gorm.DB, companyID, callID string, lock bool) (ConnectCaptionSession, error) {
+// minutesSession is the one minutes session of a meeting in a call, in
+// whatever state (no ID: none was made).
+func minutesSession(tx *gorm.DB, companyID, callID, occurrenceID string, lock bool) (ConnectCaptionSession, error) {
 	var session ConnectCaptionSession
 	q := tx
 	if lock {
 		q = lockCommunicationRow(tx, "UPDATE")
 	}
-	e := q.Where("company_id=? AND call_id=? AND purpose=?", companyID, callID, captionPurposeMinutes).Order("started_at, id").Limit(1).Find(&session).Error
+	e := q.Where("company_id=? AND call_id=? AND purpose=? AND occurrence_id=?", companyID, callID, captionPurposeMinutes, occurrenceID).Order("started_at, id").Limit(1).Find(&session).Error
 	return session, e
 }
 
@@ -134,6 +165,11 @@ func minutesSession(tx *gorm.DB, companyID, callID string, lock bool) (ConnectCa
 func minutesEndReason(tx *gorm.DB, call CommunicationCall, session ConnectCaptionSession, now time.Time) (string, error) {
 	if !meetingCallLive(call) {
 		return "call_ended", nil
+	}
+	if moved, e := minutesMoved(tx, session.CompanyID, session.CallID, session.OccurrenceID); e != nil {
+		return "", e
+	} else if moved {
+		return minutesReasonMoved, nil
 	}
 	if now.Sub(session.StartedAt) >= minutesLimit {
 		return minutesReasonTooLong, nil
@@ -146,15 +182,15 @@ func minutesEndReason(tx *gorm.DB, call CommunicationCall, session ConnectCaptio
 	if session.Reason == minutesReasonStarted {
 		return "", nil
 	}
-	m, _, ok, e := minutesMeeting(tx, call, session.OccurrenceID)
+	m, _, ok, e := minutesOccurrence(tx, session.CompanyID, session.OccurrenceID)
 	if e == nil && ok && !m.TakeMinutes {
 		return minutesReasonMeeting, nil
 	}
 	return "", e
 }
 
-// startMinutes makes the minutes session of every running meeting call that
-// has none. Only calls with somebody of the company in them count, so that
+// startMinutes makes the minutes session of every running meeting that has
+// none. Only calls with somebody of the company in them count, so that
 // the room gets no notice for an empty meeting.
 func (c *captionRuntime) startMinutes(ctx context.Context, now time.Time) error {
 	if !c.s.opts.MinutesEnabled {
@@ -172,9 +208,11 @@ func (c *captionRuntime) startMinutes(ctx context.Context, now time.Time) error 
 	var calls []CommunicationCall
 	if e := c.s.db.WithContext(ctx).Where("state=? AND mode=?", "active", "").
 		Where("company_id IN (SELECT company_id FROM connect_caption_settings WHERE minutes_enabled=?)", true).
-		Where("EXISTS (SELECT 1 FROM connect_meeting_occurrences o JOIN connect_meetings m ON m.company_id=o.company_id AND m.id=o.meeting_id WHERE o.company_id=communication_calls.company_id AND o.call_id=communication_calls.id AND m.take_minutes=?)", true).
 		Where("EXISTS (SELECT 1 FROM communication_call_participants p WHERE p.call_id=communication_calls.id AND p.state IN ?)", recordingSubjectStates).
-		Where("NOT EXISTS (SELECT 1 FROM connect_caption_sessions s WHERE s.call_id=communication_calls.id AND s.purpose=? AND NOT (s.state=? AND s.reason IN ?))", captionPurposeMinutes, captionEnded, minutesSwitchReasons).
+		Where("EXISTS (SELECT 1 FROM connect_meeting_occurrences o JOIN connect_meetings m ON m.company_id=o.company_id AND m.id=o.meeting_id WHERE o.company_id=communication_calls.company_id AND o.call_id<>'' AND o.call_id=communication_calls.id AND m.take_minutes=?"+
+			" AND NOT EXISTS (SELECT 1 FROM connect_meeting_lobbies l WHERE l.company_id=o.company_id AND l.call_id<>'' AND l.call_id=o.call_id AND l.occurrence_id<>o.id)"+
+			" AND NOT EXISTS (SELECT 1 FROM connect_caption_sessions s WHERE s.call_id=o.call_id AND s.purpose=? AND s.occurrence_id=o.id AND NOT (s.state=? AND s.minutes_state='' AND s.reason IN ?)))",
+			true, captionPurposeMinutes, captionEnded, minutesSwitchReasons).
 		Order("created_at,id").Limit(200).Find(&calls).Error; e != nil {
 		return e
 	}
@@ -211,12 +249,12 @@ func (s *Server) startMeetingMinutes(ctx context.Context, found CommunicationCal
 		if e := lockCommunicationRow(tx, "UPDATE").First(&call, "company_id=? AND id=?", found.CompanyID, found.ID).Error; e != nil {
 			return e
 		}
-		session, e := minutesSession(tx, call.CompanyID, call.ID, true)
-		if e != nil || session.ID != "" && !(session.State == captionEnded && in(session.Reason, minutesSwitchReasons...)) {
+		m, o, ok, e := minutesMeeting(tx, call)
+		if e != nil || !ok || !m.TakeMinutes || !meetingCallLive(call) {
 			return e
 		}
-		m, o, ok, e := minutesMeeting(tx, call, session.OccurrenceID)
-		if e != nil || !ok || !m.TakeMinutes || !meetingCallLive(call) || session.ID != "" && now.Sub(session.StartedAt) >= minutesLimit {
+		session, e := minutesSession(tx, call.CompanyID, call.ID, o.ID, true)
+		if e != nil || session.ID != "" && (!minutesResumable(session) || now.Sub(session.StartedAt) >= minutesLimit) {
 			return e
 		}
 		if on, e := minutesEnabled(tx, call.CompanyID); e != nil || !on {
@@ -228,7 +266,7 @@ func (s *Server) startMeetingMinutes(ctx context.Context, found CommunicationCal
 	})
 }
 
-// newMinutesSession is the row of a call's minutes. The host is the one who
+// newMinutesSession is the row of a meeting's minutes in a call. The host is the one who
 // asked for it, so the text counts for the host's storage.
 func (s *Server) newMinutesSession(tx *gorm.DB, room Conversation, call CommunicationCall, m ConnectMeeting, o ConnectMeetingOccurrence, now time.Time) (ConnectCaptionSession, error) {
 	host, e := minutesHost(tx, m, o)
@@ -239,11 +277,11 @@ func (s *Server) newMinutesSession(tx *gorm.DB, room Conversation, call Communic
 	if e != nil {
 		return ConnectCaptionSession{}, e
 	}
-	return ConnectCaptionSession{ID: newID("cap"), CompanyID: call.CompanyID, ConversationID: room.ID, CallID: call.ID, OccurrenceID: o.ID, RequestedBy: host, RetryKey: "minutes:" + call.ID,
+	return ConnectCaptionSession{ID: newID("cap"), CompanyID: call.CompanyID, ConversationID: room.ID, CallID: call.ID, OccurrenceID: o.ID, RequestedBy: host, RetryKey: "minutes:" + call.ID + ":" + o.ID,
 		Purpose: captionPurposeMinutes, Version: 1, Engine: s.opts.CaptionEngine.Identity(), RetentionDays: min(max(retention.Recordings.Days, 1), maxRecordingRetentionDays), HistorySequence: room.NextSequence, StartedAt: now, UpdatedAt: now}, nil
 }
 
-// activateMinutes makes the call's minutes session active: a new one
+// activateMinutes makes the meeting's minutes session active: a new one
 // (session without an ID) or the ended one again. The caller holds the room,
 // call and session locks and decided that minutes may be written. The room
 // gets its notice the first time only.

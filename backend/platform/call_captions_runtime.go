@@ -91,7 +91,9 @@ type captionRuntime struct {
 	work    sync.WaitGroup
 	// slots are the engine runs of this process, for live captions and minutes
 	// together, so the engine never gets more than concurrency at once.
-	slots chan struct{}
+	slots  chan struct{}
+	slotMu sync.Mutex   // whoever takes a run asks first whether there is one
+	due    atomic.Int32 // live captions that wait for a run
 	// line is the waiting line of the minutes. looked is when the runtime last
 	// looked for meetings to write down; fullSaid when it last logged that
 	// minutesMaxSessions is reached.
@@ -107,7 +109,11 @@ type captionRun struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	speakers map[string]*captionSpeaker // by user id; guarded by captionRuntime.mu
-	ending   bool
+	// ears are the audio lines by user id (call_captions_ears.go); guarded by
+	// captionRuntime.mu. claimed is when this process took the session.
+	ears    map[string]captionEar
+	claimed time.Time
+	ending  bool
 	// confirmed is until when (Unix ns) capture may run without another
 	// successful tick.
 	confirmed atomic.Int64
@@ -148,6 +154,9 @@ func newCaptionRuntime(s *Server) *captionRuntime {
 	return c
 }
 
+// captionSlotLook is how often a live caption looks for a free engine run.
+const captionSlotLook = 20 * time.Millisecond
+
 // concurrency is how many engine runs this process starts at once, for live
 // captions and minutes together.
 func (c *captionRuntime) concurrency() int {
@@ -157,24 +166,48 @@ func (c *captionRuntime) concurrency() int {
 	return defaultCaptionConcurrency
 }
 
+// takeSlot takes an engine run when more than kept are free. There are never
+// more runs than the engine has workers: what waits there could lose its place
+// to somebody who came later.
+func (c *captionRuntime) takeSlot(kept func(room int) int) bool {
+	c.slotMu.Lock()
+	defer c.slotMu.Unlock()
+	room := cap(c.slots)
+	if engine, ok := c.s.opts.CaptionEngine.(captionWorkersEngine); ok && engine.Workers() > 0 {
+		room = min(room, engine.Workers())
+	}
+	if len(c.slots) >= room-kept(room) {
+		return false
+	}
+	c.slots <- struct{}{}
+	return true
+}
+
 // slotForMinutes takes an engine run for a waiting sentence of the minutes
 // when live captions do not need it: they are read while people speak,
 // minutes are not. While live captions run here, one of several runs stays
 // free for them.
 func (c *captionRuntime) slotForMinutes() bool {
-	kept := 0
-	if cap(c.slots) > 1 && c.free(captionPurposeCaptions) < c.maxSessions() {
-		kept = 1
+	return len(c.queue) == 0 && c.due.Load() == 0 && c.takeSlot(func(room int) int {
+		if room > 1 && c.free(captionPurposeCaptions) < c.maxSessions() {
+			return 1
+		}
+		return 0
+	})
+}
+
+// slotForCaptions waits for an engine run; false when the session ends before.
+func (c *captionRuntime) slotForCaptions(ctx context.Context) bool {
+	c.due.Add(1)
+	defer c.due.Add(-1)
+	for !c.takeSlot(func(int) int { return 0 }) {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(captionSlotLook):
+		}
 	}
-	if len(c.queue) > 0 || len(c.slots) >= cap(c.slots)-kept {
-		return false
-	}
-	select {
-	case c.slots <- struct{}{}:
-		return true
-	default:
-		return false
-	}
+	return true
 }
 
 func (c *captionRuntime) maxSessions() int {
@@ -361,6 +394,7 @@ func (c *captionRuntime) reconcile(ctx context.Context, now time.Time) error {
 				failures = append(failures, e)
 				continue
 			} else if reason == "" {
+				failures = append(failures, c.noteUnclaimed(ctx, row, now))
 				continue
 			}
 		}
@@ -448,7 +482,7 @@ func (c *captionRuntime) claim(ctx context.Context, now time.Time, purpose strin
 			return e
 		}
 		row.LeaseToken = token
-		run := &captionRun{session: row, room: call.Room, token: token, speakers: map[string]*captionSpeaker{}}
+		run := &captionRun{session: row, room: call.Room, token: token, speakers: map[string]*captionSpeaker{}, ears: map[string]captionEar{}, claimed: time.Now()}
 		run.ctx, run.cancel = context.WithCancel(context.Background())
 		run.confirm()
 		c.mu.Lock()
@@ -582,6 +616,12 @@ func (c *captionRuntime) sync(ctx context.Context, run *captionRun, now time.Tim
 		return e
 	}
 	run.confirm()
+	c.forgetEars(run, targets)
+	if run.minutes() {
+		if e := c.noteHearing(ctx, run, session); e != nil {
+			slog.Warn("minutes: not noted whether a meeting is heard", "session", session.ID, "error_class", workerErrorClass(e, "database"))
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.runs[run.session.ID] != run || run.ending {
@@ -697,13 +737,14 @@ func (c *captionRuntime) finish(sessionID string, drain bool) {
 // release gives the lease back. For an ended session this completes the
 // transcript, so its readers are told.
 func (c *captionRuntime) release(run *captionRun) {
+	c.forgetEars(run, nil)
 	ctx, cancel := workerFinishContext(context.Background())
 	defer cancel()
 	e := c.s.withCaptionsLocked(ctx, run.session.ID, func(tx *gorm.DB, scope *conversationScope, _ CommunicationCall, session *ConnectCaptionSession) error {
 		if session.LeaseToken != run.token {
 			return nil
 		}
-		if e := tx.Model(&ConnectCaptionSession{}).Where("id=?", session.ID).Updates(map[string]any{"lease_token": "", "lease_until": nil}).Error; e != nil {
+		if e := tx.Model(&ConnectCaptionSession{}).Where("id=?", session.ID).Updates(map[string]any{"lease_token": "", "lease_until": nil, "updated_at": time.Now().UTC()}).Error; e != nil {
 			return e
 		}
 		if session.State != captionEnded {
@@ -720,73 +761,6 @@ func (c *captionRuntime) release(run *captionRun) {
 		delete(c.runs, run.session.ID)
 	}
 	c.mu.Unlock()
-}
-
-// capture reads one speaker's stream until it ends, is flushed or revoked.
-func (c *captionRuntime) capture(run *captionRun, sp *captionSpeaker) {
-	defer run.pending.Done()
-	defer close(sp.done)
-	defer func() {
-		c.mu.Lock()
-		sp.endedAt = time.Now().UTC()
-		c.mu.Unlock()
-	}()
-	// A stop while the source still opens ends the opening too.
-	opening, cancel := context.WithCancel(sp.ctx)
-	defer cancel()
-	go func() {
-		select {
-		case <-sp.flush:
-			cancel()
-		case <-opening.Done():
-		}
-	}()
-	stream, e := c.s.opts.CaptionAudio.Open(opening, CaptionAudioRequest{Room: run.room, Identity: sp.identity, SessionID: run.session.ID})
-	if e != nil {
-		if !errors.Is(e, errCaptionNoTrack) && opening.Err() == nil {
-			slog.Warn("caption audio unavailable", "session", run.session.ID)
-		}
-		return
-	}
-	defer stream.Close()
-	segmenter := &captionSegmenter{}
-	defer segmenter.discard()
-	// A muted microphone delivers nothing: the sentence before it is closed
-	// by the clock.
-	idle := time.NewTicker(captionSilence)
-	defer idle.Stop()
-	heard := time.Now()
-	for {
-		select {
-		case <-sp.ctx.Done():
-			return
-		case <-sp.flush:
-			c.enqueue(run, sp, segmenter.finish())
-			return
-		case chunk, open := <-stream.Chunks():
-			if sp.ctx.Err() != nil || !run.supervised() {
-				clear(chunk.PCM)
-				return
-			}
-			if !open {
-				c.enqueue(run, sp, segmenter.finish())
-				return
-			}
-			heard = time.Now()
-			for _, utterance := range segmenter.push(chunk) {
-				c.enqueue(run, sp, &utterance)
-			}
-			clear(chunk.PCM)
-		case <-idle.C:
-			if !run.supervised() {
-				slog.Warn("caption capture stopped: its session was not confirmed", "session", run.session.ID)
-				return
-			}
-			if time.Since(heard) > captionSilence {
-				c.enqueue(run, sp, segmenter.finish())
-			}
-		}
-	}
 }
 
 func (c *captionRuntime) enqueue(run *captionRun, sp *captionSpeaker, audio *captionSpeech) {
@@ -817,9 +791,11 @@ func (c *captionRuntime) gap(run *captionRun) {
 }
 
 func (c *captionRuntime) transcribe(u *captionUtterance) {
-	c.slots <- struct{}{}
-	defer func() { <-c.slots }()
 	defer u.settle()
+	if !c.slotForCaptions(u.run.ctx) {
+		return
+	}
+	defer func() { <-c.slots }()
 	ctx, cancel := context.WithTimeout(u.run.ctx, captionTranscribeTimeout)
 	defer cancel()
 	// Not even the local engine hears audio that may not be stored.

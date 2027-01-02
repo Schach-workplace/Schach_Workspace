@@ -319,7 +319,7 @@ export class NativeClient {
     // is off. Keep the rest of the conversation open in that case. An older
     // server has no minutes of a meeting and answers 404 too.
     const optional = method === "GET" &&
-      /^\/companies\/[^/?]+\/(conversations\/[^/?]+\/external-guests|calls\/[^/?]+\/minutes)$/.test(path);
+      /^\/companies\/[^/?]+\/(conversations\/[^/?]+\/external-guests|calls\/[^/?]+\/minutes(\?occurrence=[^&#]+)?)$/.test(path);
     return this.send<T>(path, method, body, optional, signal);
   }
   /**

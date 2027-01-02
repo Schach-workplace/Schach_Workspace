@@ -144,7 +144,7 @@ func (f *minutesFixture) turn(at time.Time) {
 // minutes is the call's minutes session.
 func (f *minutesFixture) minutes() ConnectCaptionSession {
 	f.t.Helper()
-	row, e := minutesSession(f.s.db, f.cid, f.call, false)
+	row, e := minutesSession(f.s.db, f.cid, f.call, f.occurrence, false)
 	if e != nil {
 		f.t.Fatal(e)
 	}
@@ -241,7 +241,7 @@ func TestMinutesStartByThemselves(t *testing.T) {
 	f := newMinutesFixture(t)
 	id := f.running()
 	row := f.minutes()
-	if row.State != captionActive || row.Reason != minutesReasonPolicy || row.RequestedBy != f.owner || row.RetryKey != "minutes:"+f.call || row.OccurrenceID != f.occurrence || row.RetentionDays != 10 || row.LeaseToken == "" {
+	if row.State != captionActive || row.Reason != minutesReasonPolicy || row.RequestedBy != f.owner || row.RetryKey != "minutes:"+f.call+":"+f.occurrence || row.OccurrenceID != f.occurrence || row.RetentionDays != 10 || row.LeaseToken == "" {
 		t.Fatalf("session %+v", row)
 	}
 	var consents []ConnectCaptionConsent
@@ -391,8 +391,8 @@ func TestMinutesIgnoreGuests(t *testing.T) {
 		if e := g.s.captions.tick(t.Context(), time.Now().UTC()); e != nil {
 			t.Fatal(e)
 		}
-		row, e := minutesSession(g.s.db, g.cid, call, false)
-		if e != nil {
+		var row ConnectCaptionSession
+		if e := g.s.db.Limit(1).Find(&row, "call_id=? AND purpose=?", call, captionPurposeMinutes).Error; e != nil {
 			t.Fatal(e)
 		}
 		return row

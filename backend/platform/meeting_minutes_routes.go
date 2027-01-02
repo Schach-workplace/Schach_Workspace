@@ -44,7 +44,6 @@ const (
 	minutesWhySilence = "nobody_spoke"
 	minutesWhySpeech  = "speech"
 	minutesWhySummary = "summary"
-
 )
 
 func minutesRefused(code, text string) error { return &apiError{409, code, text, nil} }
@@ -53,18 +52,21 @@ func minutesUnavailableError() error {
 	return minutesRefused("minutes_unavailable", "Minutes are not available for this meeting.")
 }
 
-// minutesSubject is a call with what decides about its minutes.
+// minutesSubject is one meeting in a call with what decides about its minutes.
 type minutesSubject struct {
 	call    CommunicationCall
 	session ConnectCaptionSession // no ID: none was made
 	meeting ConnectMeeting
 	occ     ConnectMeetingOccurrence
 	bound   bool   // the call belongs to a meeting
+	running bool   // the meeting still runs in the call
 	host    string // of the meeting, now
 	enabled bool   // the company's switch
 }
 
-func readMinutesSubject(tx *gorm.DB, call CommunicationCall, lock bool) (minutesSubject, error) {
+// readMinutesSubject reads the meeting that was asked about (occurrenceID), or
+// without one the meeting that the call runs for now, or ran for last.
+func readMinutesSubject(tx *gorm.DB, call CommunicationCall, occurrenceID string, lock bool) (minutesSubject, error) {
 	x := minutesSubject{}
 	q := tx
 	if lock {
@@ -74,13 +76,24 @@ func readMinutesSubject(tx *gorm.DB, call CommunicationCall, lock bool) (minutes
 		return x, missing()
 	}
 	var e error
-	if x.session, e = minutesSession(tx, call.CompanyID, call.ID, lock); e != nil {
+	if occurrenceID == "" {
+		x.meeting, x.occ, x.bound, e = minutesMeeting(tx, x.call)
+	} else {
+		x.meeting, x.occ, x.bound, e = askedOccurrence(tx, x.call, occurrenceID)
+	}
+	if e != nil {
 		return x, e
 	}
-	if x.meeting, x.occ, x.bound, e = minutesMeeting(tx, x.call, x.session.OccurrenceID); e != nil {
-		return x, e
-	}
+	x.running = meetingCallLive(x.call)
 	if x.bound {
+		if x.session, e = minutesSession(tx, call.CompanyID, call.ID, x.occ.ID, lock); e != nil {
+			return x, e
+		}
+		moved, e := minutesMoved(tx, call.CompanyID, call.ID, x.occ.ID)
+		if e != nil {
+			return x, e
+		}
+		x.running = x.running && !moved
 		if x.host, e = minutesHost(tx, x.meeting, x.occ); e != nil {
 			return x, e
 		}
@@ -89,6 +102,30 @@ func readMinutesSubject(tx *gorm.DB, call CommunicationCall, lock bool) (minutes
 	return x, e
 }
 
+// askedOccurrence is an occurrence that used the call, now or before. Any other
+// one is not found.
+func askedOccurrence(tx *gorm.DB, call CommunicationCall, occurrenceID string) (ConnectMeeting, ConnectMeetingOccurrence, bool, error) {
+	m, o, ok, e := minutesOccurrence(tx, call.CompanyID, occurrenceID)
+	if e != nil {
+		return m, o, false, e
+	}
+	if ok && o.CallID != call.ID {
+		var used int64
+		if e := tx.Model(&ConnectMeetingOccurrenceCall{}).Where("company_id=? AND call_id=? AND occurrence_id=?", call.CompanyID, call.ID, o.ID).Count(&used).Error; e != nil {
+			return m, o, false, e
+		}
+		ok = used > 0
+	}
+	if !ok {
+		return m, o, false, missing()
+	}
+	return m, o, true, nil
+}
+
+// askedMinutes is the optional ?occurrence= of every route of the minutes. A
+// call that moved from one meeting to the next has minutes for each of them.
+func askedMinutes(r *http.Request) string { return r.URL.Query().Get("occurrence") }
+
 // deleted: the text is gone, by the host or because its time was over.
 func (x minutesSubject) deleted() bool {
 	return x.session.ID != "" && !in(x.session.State, captionActive, captionEnded)
@@ -96,7 +133,7 @@ func (x minutesSubject) deleted() bool {
 
 // minutesState is the state of the read model and its reason.
 func (s *Server) minutesState(x minutesSubject) (state, reason string) {
-	if !meetingCallLive(x.call) && x.session.ID != "" {
+	if x.session.ID != "" && (!x.running || x.session.MinutesState != "") {
 		return minutesStateAfter(x)
 	}
 	switch {
@@ -106,6 +143,8 @@ func (s *Server) minutesState(x minutesSubject) (state, reason string) {
 		return minutesOff, ""
 	case !x.enabled:
 		return minutesOff, minutesWhyCompany
+	case x.session.State == captionActive && x.session.Unheard:
+		return minutesUnavailable, ""
 	case x.session.State == captionActive:
 		return minutesListening, ""
 	case x.session.Reason == minutesReasonTooLong:
@@ -114,7 +153,7 @@ func (s *Server) minutesState(x minutesSubject) (state, reason string) {
 		return minutesOff, ""
 	case !x.meeting.TakeMinutes:
 		return minutesOff, minutesWhyMeeting
-	case !meetingCallLive(x.call):
+	case !x.running:
 		return minutesOff, "" // The meeting is over and was never written down.
 	}
 	return minutesListening, "" // It starts, or goes on, in a moment.
@@ -131,7 +170,7 @@ func minutesStateAfter(x minutesSubject) (state, reason string) {
 	switch {
 	case x.session.State == captionActive || x.session.LeaseToken != "" || x.session.Pending > 0:
 		return minutesWriting, reason
-	case x.session.LastSequence == 0 && x.session.Gaps > 0:
+	case x.session.LastSequence == 0 && (x.session.Gaps > 0 || x.session.Unheard):
 		return minutesFailed, minutesWhySpeech
 	case x.session.LastSequence == 0:
 		return minutesNone, minutesWhySilence
@@ -171,7 +210,7 @@ func (s *Server) viewMinutes(tx *gorm.DB, a *conversationScope, x minutesSubject
 		}
 		view.RetentionDays = retention.Recordings.Days
 	}
-	over := !meetingCallLive(x.call)
+	over := !x.running
 	view.CanControl = !x.deleted() && view.State != minutesUnavailable && (a.UserID == x.host || over && session.ID != "" && a.UserID == session.RequestedBy)
 	if !over || session.ID == "" || x.deleted() {
 		return view, nil
@@ -212,7 +251,7 @@ func (s *Server) meetingMinutes(w http.ResponseWriter, r *http.Request) error {
 		if a.previewOnly() {
 			return missing()
 		}
-		x, e := readMinutesSubject(tx, call, false)
+		x, e := readMinutesSubject(tx, call, askedMinutes(r), false)
 		if e != nil {
 			return e
 		}
@@ -242,7 +281,7 @@ func (s *Server) controlMinutes(w http.ResponseWriter, r *http.Request, change f
 			return missing()
 		}
 		inside = true
-		x, e := readMinutesSubject(tx, call, true)
+		x, e := readMinutesSubject(tx, call, askedMinutes(r), true)
 		if e != nil {
 			return e
 		}
@@ -282,7 +321,7 @@ func (s *Server) stopMinutes(w http.ResponseWriter, r *http.Request) error {
 			if _, e := endCaptionSession(tx, &session, minutesReasonStopped, a.UserID, now); e != nil {
 				return session, e
 			}
-		case !meetingCallLive(x.call) || session.Reason == minutesReasonTooLong:
+		case !x.running || session.MinutesState != "" || session.Reason == minutesReasonTooLong:
 			return session, nil
 		case !s.minutesReady(x.call.CompanyID):
 			return session, minutesUnavailableError()
@@ -330,7 +369,7 @@ func (s *Server) keepMinutesStopped(tx *gorm.DB, a *conversationScope, x minutes
 func (s *Server) restartMinutes(w http.ResponseWriter, r *http.Request) error {
 	_, e := s.controlMinutes(w, r, func(tx *gorm.DB, a *conversationScope, x minutesSubject, now time.Time) (ConnectCaptionSession, error) {
 		switch {
-		case !meetingCallLive(x.call):
+		case !x.running:
 			return x.session, callEnded()
 		case !s.minutesReady(x.call.CompanyID):
 			return x.session, minutesUnavailableError()
@@ -340,6 +379,8 @@ func (s *Server) restartMinutes(w http.ResponseWriter, r *http.Request) error {
 			return x.session, nil
 		case x.deleted():
 			return x.session, minutesRefused("minutes_deleted", "The minutes of this meeting were deleted.")
+		case x.session.MinutesState != "":
+			return x.session, minutesRefused("minutes_written", "The minutes of this meeting are written already.")
 		case x.session.ID != "" && now.Sub(x.session.StartedAt) >= minutesLimit:
 			return x.session, minutesRefused("minutes_too_long", "Only the first 4 hours of a meeting are written down.")
 		}

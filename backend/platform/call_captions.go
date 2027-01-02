@@ -58,7 +58,7 @@ var captionDrainReasons = []string{"call_ended", "host_stopped", "guest_joined"}
 
 // minutesDrainReasons: a switch that goes off, or the time limit, ends minutes
 // at a moment; what was said before it is written down.
-var minutesDrainReasons = append([]string{minutesReasonCompany, minutesReasonMeeting, minutesReasonTooLong}, captionDrainReasons...)
+var minutesDrainReasons = append([]string{minutesReasonCompany, minutesReasonMeeting, minutesReasonTooLong, minutesReasonMoved}, captionDrainReasons...)
 
 // captionDrains: the session ended for an ordinary reason.
 func captionDrains(session ConnectCaptionSession) bool {

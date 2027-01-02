@@ -49,6 +49,6 @@ export function MinutesRow({ tools, part, first, onOpen }: MinutesRowProps) {
 }
 
 /** A part that the page does not read by itself. */
-export function MinutesOfPart({ company, call, ...row }: Omit<MinutesRowProps, "tools"> & { company: string; call: string }) {
-  return <MinutesRow {...row} tools={useMeetingMinutes(company, call, true)} />;
+export function MinutesOfPart({ company, call, occurrenceId, ...row }: Omit<MinutesRowProps, "tools"> & { company: string; call: string; occurrenceId: string }) {
+  return <MinutesRow {...row} tools={useMeetingMinutes(company, call, true, { occurrenceId })} />;
 }

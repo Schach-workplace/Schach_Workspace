@@ -91,6 +91,7 @@ const finished = ({ origin, state }: Recap) => origin !== 'auto' || state === 'a
 export default function MeetingRecap({
   company,
   call,
+  occurrenceId,
   ofMeeting = false,
   title = '',
   people,
@@ -98,6 +99,8 @@ export default function MeetingRecap({
 }: {
   company: string;
   call: string;
+  /** The meeting, when it is known: its call can have been used by the next one too. */
+  occurrenceId?: string;
   /** false: only the call is known. It can still be the call of a meeting. */
   ofMeeting?: boolean;
   /** The name of the meeting, for the file of the minutes. */
@@ -118,7 +121,7 @@ export default function MeetingRecap({
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [find, setFind] = useState('');
-  const tools = useMeetingMinutes(company, call, true);
+  const tools = useMeetingMinutes(company, call, true, { occurrenceId });
   const minutes = tools.minutes && minutesShown(tools.minutes, ofMeeting) ? tools.minutes : null;
   const ready = minutes?.state === 'ready';
   const minutesId = ready ? minutes.recapId : '';

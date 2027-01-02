@@ -71,7 +71,7 @@ export function MeetingRecapScreen({ meetingId, occurrenceId = "", call = "", co
         <ScreenState icon={icons.meetings} title={nothing} detail="Open the meeting again from the list." />
       </PageFrame>
     );
-  return <OfCall key={call} call={call} title="After the call" conversationId={conversationId} occurrenceId="" />;
+  return <OfCall key={`${call} ${occurrenceId}`} call={call} title="After the call" conversationId={conversationId} occurrenceId={occurrenceId} />;
 }
 
 function OfMeeting({ meetingId, occurrenceId, call }: { meetingId: string; occurrenceId: string; call: string }) {
@@ -162,7 +162,7 @@ function OfCall({ call, title, subtitle, conversationId, occurrenceId, ofMeeting
   const say = useMessage();
   const [now] = useState(() => Date.now());
   const zone = deviceTimeZone(work?.company.timezone ?? "UTC");
-  const tools = useMeetingMinutes(company, call, true);
+  const tools = useMeetingMinutes(company, call, true, { occurrenceId });
   const minutes = tools.minutes && minutesShown(tools.minutes, ofMeeting) ? tools.minutes : null;
   const ready = minutes?.state === "ready";
   const minutesId = ready ? minutes.recapId : "";

@@ -13,6 +13,8 @@ import { useWorkspace } from "../../shell/WorkspaceProvider";
 export type MinutesAction = "stop" | "start" | "retry";
 
 export interface MinutesOptions {
+  /** The meeting, when it may be over: its call can run for the next meeting now. Not needed in the meeting itself. */
+  occurrenceId?: string;
   /** The meeting runs: the host can start the minutes again on another device, and everybody must see that. */
   live?: boolean;
   /** The chat of the meeting, to hear only its events. */
@@ -36,10 +38,10 @@ export function useMeetingMinutes(
   companyId: string,
   callId: string,
   enabled: boolean,
-  { live = false, conversationId }: MinutesOptions = {},
+  { occurrenceId = "", live = false, conversationId }: MinutesOptions = {},
 ) {
   const { foreground } = useWorkspace();
-  const key = enabled && companyId && callId ? `${companyId}|${callId}` : "";
+  const key = enabled && companyId && callId ? `${companyId}|${callId}|${occurrenceId}` : "";
   // turn: one more after each answer, so that the next wait begins only then
   const [read, setRead] = useState<{ key: string; minutes: MeetingMinutes | null; turn: number }>({ key: "", minutes: null, turn: 0 });
   const minutes = key && read.key === key ? read.minutes : null;
@@ -54,13 +56,13 @@ export function useMeetingMinutes(
     const { generation } = client;
     let next: MeetingMinutes | null = null;
     try {
-      next = await nativeMinutesApi(companyId).get(callId);
+      next = await nativeMinutesApi(companyId).get(callId, occurrenceId);
     } catch (error) {
       if (isRefused(error)) next = parseMinutes(null);
     }
     if (mine !== sequence.current || generation !== client.generation) return;
     setRead((old) => ({ key, minutes: next ?? (old.key === key ? old.minutes : null), turn: old.turn + 1 }));
-  }, [key, companyId, callId]);
+  }, [key, companyId, callId, occurrenceId]);
 
   const active = !!key && foreground;
   useEffect(() => {
@@ -111,7 +113,7 @@ export function useMeetingMinutes(
     setBusy(action);
     setProblem("");
     try {
-      const next = await nativeMinutesApi(companyId)[action](callId);
+      const next = await nativeMinutesApi(companyId)[action](callId, occurrenceId);
       sequence.current++; // a read on its way can still have the state from before
       setRead((old) => ({ key, minutes: next, turn: old.turn + 1 }));
       return true;

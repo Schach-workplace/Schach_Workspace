@@ -318,11 +318,13 @@ func (s *Server) postMinutesReady(tx *gorm.DB, session ConnectCaptionSession) er
 	return e
 }
 
-// isMinutesReadyLine: m is the line of postMinutesReady. It sends no alert of
-// its own: everybody who took part has one from the update. The mark counts
-// and not the client id alone, which a person could choose.
-func isMinutesReadyLine(tx *gorm.DB, m Message) (bool, error) {
-	if !strings.HasPrefix(m.ClientMessageID, minutesReadyPrefix) {
+// isMinutesLine: m is a line that the server wrote about minutes, at their
+// start (postMinutesNotice) or when they are ready (postMinutesReady). It sends
+// no alert: who is in the meeting sees the sign there, and everybody who took
+// part gets the update. The mark counts and not the client id alone, which a
+// person could choose.
+func isMinutesLine(tx *gorm.DB, m Message) (bool, error) {
+	if !strings.HasPrefix(m.ClientMessageID, minutesReadyPrefix) && !strings.HasPrefix(m.ClientMessageID, minutesNoticeIDPrefix) {
 		return false, nil
 	}
 	marked, e := noticeIDs(tx, []string{m.ID})
