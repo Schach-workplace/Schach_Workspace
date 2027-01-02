@@ -8,7 +8,7 @@ it.each(names as string[])('%s.html is the page that the script makes', (name) =
 
 it('says how meetings are written down', () => {
   const page = render('privacy');
-  for (const words of ['every meeting is written down by itself', 'What guests say is not written down', 'No sound is kept', 'administrators of the company', 'as long as recordings'])
+  for (const words of ['every meeting is written down by itself', 'What guests say is not written down', 'No sound is kept', 'administrators of the company', 'the text is kept until the host deletes it'])
     expect(page).toContain(words);
 });
 

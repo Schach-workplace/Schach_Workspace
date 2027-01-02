@@ -43,7 +43,7 @@ ${list(
   "<b>What is written:</b> what people of the company say. What guests say is not written down",
   "<b>How:</b> the text is made on the company's own servers. No sound is kept: it is deleted as soon as it is text, at the latest after 24 hours",
   "<b>Who can read it:</b> the people of the company who took part, and administrators of the company",
-  "<b>How long:</b> as long as recordings. The notice in the meeting says after how many days the text is deleted. The host can delete it earlier, then it is gone for everybody",
+  "<b>How long:</b> the text is kept until the host deletes it. Then it is gone for everybody. It is not deleted by itself",
 )}
 <h2>What the app asks on your phone</h2>
 ${list(
