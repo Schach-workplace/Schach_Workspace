@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -190,7 +191,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	mux.Handle("/", spa(absFrontend, secure))
+	mux.Handle("/", spa(absFrontend, secure, options.LiveKitURL))
 	server := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 40 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 1 << 20}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -245,7 +246,14 @@ func schedule(ctx context.Context, app *platform.Server) {
 		}
 	}
 }
-func spa(root string, secure bool) http.Handler {
+
+// spa serves the website. recording.html, the page that only the recorder
+// opens, may also talk to the call server at its private address.
+func spa(root string, secure bool, callServer string) http.Handler {
+	recorder := ""
+	if u, e := url.Parse(callServer); e == nil && u.Host != "" {
+		recorder = " ws://" + u.Host + " wss://" + u.Host + " http://" + u.Host + " https://" + u.Host
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" && r.Method != "HEAD" {
 			http.Error(w, "Method not allowed", 405)
@@ -264,7 +272,11 @@ func spa(root string, secure bool) http.Handler {
 			// back to plain HTTP for this host.
 			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 		}
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
+		connect := "'self'"
+		if name == string(filepath.Separator)+"recording.html" {
+			connect += recorder
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src "+connect+"; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
 		if info, e := os.Stat(path); e == nil && !info.IsDir() {
 			// Installed web apps must notice a new service worker or manifest
 			// on the next launch.

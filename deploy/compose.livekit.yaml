@@ -14,8 +14,14 @@ services:
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Configure a unique provider secret}
       RECORDING_STAGING_ROOT: ${RECORDING_STAGING_ROOT:-/app/recording-staging}
       RECORDING_EGRESS_OUTPUT_DIR: ${RECORDING_EGRESS_OUTPUT_DIR:-/out}
+      # The page that shows everybody in a recording. The recorder opens it over the private network.
+      RECORDING_VIEW_URL: ${RECORDING_VIEW_URL-http://workspace-app:8080/recording.html}
     volumes:
       - recording_staging:/app/recording-staging
+    networks:
+      default:
+        # For the recorder: its Chrome opens every address named "app" with https only, because .app is a web ending.
+        aliases: [workspace-app]
   livekit:
     image: livekit/livekit-server@sha256:d0c04791bf63ca8dcea123571827d56ba9504bd57c8d5de60ee03b5408cc3154
     command: ["--config", "/etc/livekit.yaml"]

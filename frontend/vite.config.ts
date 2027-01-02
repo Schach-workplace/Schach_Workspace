@@ -48,6 +48,11 @@ export default defineConfig(({ mode }) => ({
     chunkSizeWarningLimit: 900,
     ...(mode === 'demo'
       ? { cssCodeSplit: false, rolldownOptions: { output: { codeSplitting: false } } }
-      : {}),
+      : {
+          // recording.html: the picture of a recorded call, opened only by the recorder
+          rolldownOptions: {
+            input: ['index.html', 'recording.html'].map((page) => fileURLToPath(new URL(page, import.meta.url))),
+          },
+        }),
   },
 }));
