@@ -274,7 +274,7 @@ it('reads again after an event of this call, not of another chat', async () => {
 
 const result = (part?: number) => {
   const onOpen = vi.fn();
-  render(<MinutesOfCall company="c1" call="call" part={part} disabled={false} onOpen={onOpen} />);
+  render(<MinutesOfCall company="c1" call="call" occurrenceId="" part={part} disabled={false} onOpen={onOpen} />);
   return onOpen;
 };
 
@@ -308,4 +308,10 @@ it('lets the host try again in the details, and keeps the old button on an older
   await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
   expect(screen.getByRole('button', { name: 'Meeting recap' })).toBeTruthy();
   expect(screen.queryByRole('status')).toBeNull();
+});
+
+it('asks for the minutes of this meeting, because its call can go on for the next one', async () => {
+  routes[`GET ${MINUTES}?occurrence=occ_1`] = () => answer({ state: 'ready' });
+  render(<MinutesOfCall company="c1" call="call" occurrenceId="occ_1" disabled={false} onOpen={vi.fn()} />);
+  expect((await screen.findByRole('status')).textContent).toContain('The minutes are ready.');
 });
