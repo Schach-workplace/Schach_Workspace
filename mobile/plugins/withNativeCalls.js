@@ -38,6 +38,7 @@ const PERMISSIONS = [
 const TEMPLATES = [
   "NativeCallStore.kt",
   "NativeCallEngine.kt",
+  "SchachRinger.kt",
   "SchachTelecomCallService.kt",
   "SchachCallMessagingService.kt",
   "SchachIncomingCallActivity.kt",

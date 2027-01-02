@@ -104,6 +104,7 @@ export const callsHelp: readonly HelpArticle[] = [
     },
     tips: [
       "The phone also rings when the app is closed, if the calls are set up on this phone.",
+      "On Android the power key makes a ringing call quiet. The call still waits for your answer.",
       "The back button of the phone does not decline a call.",
       "You can be in one call at a time. Leave the running call before you answer another one on the website.",
     ],
