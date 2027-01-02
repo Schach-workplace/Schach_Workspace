@@ -15,6 +15,7 @@ import type { CallCaptions } from "./useCallCaptions";
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => "key" }));
 vi.mock("../../../callCaptionsClient", () => ({ loadCaptionDisplay: async () => {}, nativeCaptionApi: () => ({}) }));
+vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => ({ session: { user: { id: "me" } } }) }));
 vi.mock("../../../realtime", () => ({ acquireRealtime: () => null }));
 vi.mock("../../../ui/Sheet", () => ({
   Sheet: (props: { open: boolean; title: string; error?: string; onClose: () => void; children: ReactNode; actions?: ReactNode }) =>
@@ -123,6 +124,41 @@ it("lets me stop being captioned, and only the host turns captions off for all",
   await render(<CaptionSheets captions={host_} open onClose={onClose} />);
   await press("Turn off captions for all");
   expect(host_.stop).toHaveBeenCalledOnce();
+});
+
+it("tells everybody once that all words are written down, and offers no way out of it", async () => {
+  const one = captions(session({ myConsent: "granted", everyone: true }));
+  await render(<CaptionSheets captions={one} open={false} onClose={onClose} />);
+  expect(host.textContent).toContain("Captions are on");
+  expect(host.textContent).toContain("What everyone in the call says is written down");
+  expect(host.textContent).toContain("It is deleted after 30 days.");
+  await press("OK");
+  expect(host.innerHTML).toBe("");
+  await render(<CaptionSheets captions={one} open onClose={onClose} />);
+  expect(host.textContent).toContain("Captions are on. What everyone says is written down.");
+  expect(button("Stop captioning me")).toBeUndefined();
+  expect(button("Caption me")).toBeUndefined();
+  expect(button("Turn off captions for all")).toBeUndefined();
+  expect(one.decide).not.toHaveBeenCalled();
+});
+
+it("does not tell the person who turned captions on, and waits for another notice", async () => {
+  const mine = captions(session({ myConsent: "granted", everyone: true, requestedBy: "me", canStop: true }));
+  await render(<CaptionSheets captions={mine} open={false} onClose={onClose} />);
+  expect(host.innerHTML).toBe("");
+  await render(<CaptionSheets captions={mine} open onClose={onClose} />);
+  expect(button("Turn off captions for all")).toBeDefined();
+  const other = captions(session({ id: "s2", everyone: true, myConsent: "granted" }));
+  await render(<CaptionSheets captions={other} open={false} onClose={onClose} wait />);
+  expect(host.innerHTML).toBe("");
+});
+
+it("says before the start that it is for everyone", async () => {
+  const one = captions(null, { canStart: true, everyone: true });
+  await render(<CaptionSheets captions={one} open onClose={onClose} />);
+  expect(host.textContent).toContain("Everyone in the call is told. Only the host can turn captions off.");
+  await press("Turn on");
+  expect(one.start).toHaveBeenCalledExactlyOnceWith("");
 });
 
 it("keeps how captions look", async () => {

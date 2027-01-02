@@ -1,7 +1,7 @@
 // T045: live captions and transcripts, shared by web and mobile.
 //
 // The server is the authority: it decides who may start captions, whose
-// speech is captured (only people who agreed), who reads the live captions
+// speech is captured (everybody in the call, or only people who agreed when the server asks), who reads the live captions
 // (people connected to the call) and who reads a transcript (the host and the
 // people who agreed and joined, and company admins). Speech is recognised on the company's own
 // servers. Clients render the server's view, send each person's decision and
@@ -31,6 +31,8 @@ export interface CaptionSessionView {
   gaps: number;
   retentionDays: number;
   canStop: boolean;
+  /** Everybody in the call is captioned: nobody is asked, and only the host turns captions off. */
+  everyone?: boolean;
 }
 
 export interface CaptionLine {
@@ -50,6 +52,8 @@ export interface CaptionStatus {
   /** Captions work on this server and the company allows them. */
   available: boolean;
   canStart: boolean;
+  /** This server captions everybody in the call without asking each person. */
+  everyone?: boolean;
   /** The viewer is connected to the call and receives its captions. */
   live: boolean;
   /** The languages the server's speech engine supports. */
@@ -154,8 +158,11 @@ function readCaptionLine(value: unknown): CaptionLine | null {
 
 export function readCaptionStatus(value: unknown): CaptionStatus {
   const v = record(value);
+  const session = readCaptionSession(v.session);
+  const everyone = v.everyone === true && { everyone: true };
   return {
-    session: readCaptionSession(v.session),
+    session: session && { ...session, ...everyone },
+    ...everyone,
     available: v.available === true,
     canStart: v.canStart === true,
     live: v.live === true,
@@ -233,8 +240,16 @@ export const captionsActive = (view: CaptionSessionView | null | undefined): vie
 export const captionsNeedConsent = (view: CaptionSessionView | null | undefined): view is CaptionSessionView =>
   captionsActive(view) && view.myConsent === "pending";
 
-/** What a person agrees to, the same words on every client. */
-export const captionTerms = (retentionDays: number): string[] => [
+/** Captions run for everybody, and somebody else turned them on: this person is told once. */
+export const captionsToTell = (view: CaptionSessionView | null | undefined, viewer: string): view is CaptionSessionView =>
+  captionsActive(view) && !!view.everyone && view.requestedBy !== viewer;
+
+/** What people are told, the same words on every client. */
+export const captionTerms = (retentionDays: number, everyone = false): string[] => everyone ? [
+  "What everyone in the call says is written down, also the words of people who join later.",
+  "This happens on the company's own servers. No audio or text goes to an outside service.",
+  `The text can be read by the host, the people in the call, and company admins. It is deleted after ${retentionDays} days.`,
+] : [
   "If you agree, what you say is turned into text on the company's own servers. No audio or text goes to an outside service.",
   "If you decline, you stay in the call and your speech is not captioned or stored.",
   `The transcript can be read by the host, the people who agreed, and company admins. It is deleted after ${retentionDays} days.`,
@@ -244,6 +259,7 @@ export const captionTerms = (retentionDays: number): string[] => [
 /** One line for the call screen while captions are on. */
 export function captionBanner(view: CaptionSessionView | null | undefined): string {
   if (!captionsActive(view)) return "";
+  if (view.everyone) return "Captions are on. What everyone says is written down.";
   switch (view.myConsent) {
     case "granted":
       return "Live captions are on. Your speech is captioned and kept in the transcript.";
@@ -260,6 +276,7 @@ const errorText: Record<string, string> = {
   captions_not_active: "Live captions are no longer on.",
   captions_host_absent: "Join the call before you turn on captions.",
   captions_guest_present: "Captions cannot run while a guest is in the call or has just left it.",
+  captions_for_everyone: "Captions are for everyone in the call. Only the host can turn them off.",
   consent_withdrawn: "This person withdrew their consent, so the text is hidden.",
   version_conflict: "Someone changed this line first. Check the new text and try again.",
   forbidden: "You cannot do this.",

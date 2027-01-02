@@ -3,7 +3,7 @@
 // recording and of the minutes, the question of captions, and the notes before leaving. One sheet at a time; MeetingRoom.tsx holds which one.
 import { useEffect, useEffectEvent, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { captionsNeedConsent } from "../../../../../shared/communication/callCaptions";
+import { captionsNeedConsent, captionsToTell } from "../../../../../shared/communication/callCaptions";
 import { minutesTitle } from "../../../../../shared/communication/meetingMinutes";
 import { icons } from "../../../ui/icons";
 import { MenuRow } from "../../../ui/MenuRow";
@@ -120,8 +120,9 @@ export function MeetingToolSheets({
   const { strip } = useConnection();
   const { meeting, occurrence, problem, load } = about;
 
-  // The question of captions opens by itself, and two sheets at once do not work on an iPhone
-  const captionsAsk = captionsNeedConsent(captions.session) ? captions.session.id : "";
+  // The question or the notice of captions opens by itself, and two sheets at once do not work on an iPhone
+  const captionsAsk =
+    captionsNeedConsent(captions.session) || captionsToTell(captions.session, w.session?.user.id ?? "") ? captions.session.id : "";
   const [captionsLater, setCaptionsLater] = useState("");
   const makeRoom = useEffectEvent(() => onSheet(""));
   useEffect(() => {

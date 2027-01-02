@@ -1104,6 +1104,12 @@ func TestLiveKitRecordingEgressContract(t *testing.T) {
 	recording := "rec_" + hex.EncodeToString(bytes.Repeat([]byte{7}, 16))
 	calls := map[string]map[string]any{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			if r.URL.Path != "/recording.html" {
+				http.NotFound(w, r)
+			}
+			return
+		}
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		calls[r.URL.Path] = body
@@ -1130,6 +1136,20 @@ func TestLiveKitRecordingEgressContract(t *testing.T) {
 	if start["room_name"] != "room_1" || start["audio_only"] != true || output["filepath"] != "/out/"+recording+".mp4" {
 		t.Fatalf("%v", start)
 	}
+	if start["custom_base_url"] != nil {
+		t.Fatalf("a voice recording needs no page: %v", start)
+	}
+	// A video recording uses our own page, and LiveKit's page when ours does not answer.
+	request.AudioOnly, l.ViewURL = false, server.URL+"/recording.html"
+	for _, view := range []any{l.ViewURL, nil} {
+		if _, e := l.Start(t.Context(), request); e != nil {
+			t.Fatal(e)
+		}
+		if got := calls["/twirp/livekit.Egress/StartRoomCompositeEgress"]["custom_base_url"]; got != view {
+			t.Fatalf("page %v, want %v", got, view)
+		}
+		l.ViewURL = server.URL + "/gone.html"
+	}
 	if found, e := l.Find(t.Context(), request); e != nil || len(found) != 1 || found[0] != (RecordingEgressMatch{ID: "EG_1", State: egressComplete}) {
 		t.Fatal(found, e)
 	}
@@ -1151,7 +1171,7 @@ func TestLiveKitRecordingEgressContract(t *testing.T) {
 func TestRecordingConfiguration(t *testing.T) {
 	base := Options{LiveKitURL: "http://livekit:7880", LiveKitAPIKey: testLiveKitKey, LiveKitAPISecret: testLiveKitSecret, MediaStore: smallObjects{}, MediaScanner: cleanTestScanner{}}
 	set := func(t *testing.T, env map[string]string) (Options, error) {
-		for _, name := range []string{"RECORDING_EGRESS", "RECORDING_STAGING_ROOT", "RECORDING_EGRESS_OUTPUT_DIR", "RECORDING_COMPANY_IDS", "RECORDING_RETENTION_DAYS", "RECORDING_MAX_BYTES", "RECORDING_KEEP_PART_BEFORE_WITHDRAWAL"} {
+		for _, name := range []string{"RECORDING_EGRESS", "RECORDING_STAGING_ROOT", "RECORDING_EGRESS_OUTPUT_DIR", "RECORDING_COMPANY_IDS", "RECORDING_RETENTION_DAYS", "RECORDING_MAX_BYTES", "RECORDING_KEEP_PART_BEFORE_WITHDRAWAL", "RECORDING_VIEW_URL"} {
 			t.Setenv(name, env[name])
 		}
 		o := base
@@ -1167,6 +1187,7 @@ func TestRecordingConfiguration(t *testing.T) {
 		"no staging":     {"RECORDING_EGRESS": "livekit", "RECORDING_COMPANY_IDS": "*"},
 		"no companies":   {"RECORDING_EGRESS": "livekit", "RECORDING_STAGING_ROOT": root},
 		"unknown":        {"RECORDING_EGRESS": "cloud"},
+		"public page":    {"RECORDING_EGRESS": "livekit", "RECORDING_STAGING_ROOT": root, "RECORDING_COMPANY_IDS": "*", "RECORDING_VIEW_URL": "https://example.com/recording.html"},
 		"long retention": {"RECORDING_RETENTION_DAYS": "91"},
 	} {
 		t.Run(name, func(t *testing.T) {

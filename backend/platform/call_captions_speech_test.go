@@ -224,6 +224,36 @@ func TestSpeechCaptionEngineSendsRawSound(t *testing.T) {
 	}
 }
 
+// Several sentences in one sound: each may have its own language. A service
+// that names only one language for all of them still works.
+func TestSpeechCaptionEngineLanguageOfEachSentence(t *testing.T) {
+	stub := newSpeechStub(t)
+	engine := speechEngine(t, stub.server.URL, "")
+	speechWait(t, "ready", engine.Ready)
+	audio := CaptionAudio{PCM: tone(1000, 3*time.Second), Before: "mr"}
+	clips := []CaptionClip{{End: 16000}, {Start: 32000, End: 48000}}
+	for answer, want := range map[string][]string{
+		`{"language":"en","clips":[{"text":"ek","endMs":900,"language":"hi"},{"text":"one","endMs":900,"language":"en"}]}`: {"hi", "en"},
+		`{"language":"hi","clips":[{"text":"ek","endMs":900},{"text":"do","endMs":900}]}`:                                  {"hi", "hi"},
+	} {
+		stub.set(func(s *speechStub) { s.transcribe = speechAnswer(200, answer) })
+		texts, e := engine.TranscribeClips(t.Context(), audio, clips)
+		if e != nil || len(texts) != 2 || texts[0].Language != want[0] || texts[1].Language != want[1] {
+			t.Errorf("%+v %v, want %v", texts, e, want)
+		}
+	}
+	if _, e := engine.Transcribe(t.Context(), CaptionAudio{PCM: audio.PCM}); e != nil {
+		t.Fatal(e)
+	}
+	calls := stub.seen("/transcribe")
+	if first := calls[0].header; first.Get("X-Speech-Before") != "mr" || first.Get("X-Speech-Clips") != "0-16000,32000-48000" {
+		t.Errorf("header %v", first)
+	}
+	if _, sent := calls[2].header["X-Speech-Before"]; sent {
+		t.Error("an unknown language was sent")
+	}
+}
+
 func TestSpeechCaptionEngineSendsTheToken(t *testing.T) {
 	stub := newSpeechStub(t)
 	stub.token = "shared-secret"

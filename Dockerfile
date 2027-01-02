@@ -54,7 +54,7 @@ CMD ["--addr", ":8080", "--frontend", "/app/web"]
 # The speech service of the meeting minutes (docs/deploy/SPEECH_SERVICE.md). The same Python and the same
 # packages as `intelligence`, without the Go server and the website. It loads the model once.
 FROM speech-base AS speech
-COPY --chmod=0644 backend/tools/whisper_transcribe.py backend/tools/speech_server.py /app/tools/
+COPY --chmod=0644 backend/tools/whisper_transcribe.py backend/tools/speech_server.py backend/tools/speech_indian.py /app/tools/
 # The copy gives its mode to the new folder too, and nobody can open a folder with 0644.
 RUN chmod 0755 /app /app/tools
 # MALLOC_MMAP_THRESHOLD_: large blocks go back to the computer as soon as they are free. The turbo model then needs

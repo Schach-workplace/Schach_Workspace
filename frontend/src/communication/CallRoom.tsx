@@ -64,6 +64,8 @@ import {
   useCallRecording,
   type CallRecordingSupport,
 } from './CallRecordingControls';
+import { CallMarks } from './CallOverlay';
+import './CallOverlay.css';
 import { CallCaptionsActions, CallCaptionsPanel, useCallCaptions, type CallCaptionsSupport } from './CallCaptions';
 import { MinutesActions, MinutesNotice, MinutesSign, minutesChange, StopMinutes } from './MeetingMinutes';
 import { useMeetingMinutes, useMinutesNotice } from './useMeetingMinutes';
@@ -836,6 +838,10 @@ export default function CallRoom({
   const [ending, setEnding] = useState(false);
   const [error, setError] = useState('');
   const [moreOpen, setMoreOpen] = useState(false);
+  // What was started from the menu is now on the video, so the menu leaves it free.
+  const captionsId = captions.session?.id, recordingId = recording.recording?.id;
+  useEffect(() => { if (captionsId) setMoreOpen(false); }, [captionsId]);
+  useEffect(() => { if (recordingId) setMoreOpen(false); }, [recordingId]);
   const moreId = useId();
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The view buttons of the stage stand in the top bar
@@ -978,7 +984,9 @@ export default function CallRoom({
   const notices = (
     <>
       {!!(connection.prejoin?.warning || mediaState.notice) && !failed && (
-        <p aria-live="polite" className="connect-hint">{mediaState.notice || connection.prejoin?.warning}</p>
+        <p aria-live="polite" className={compact && video && mediaState.notice?.startsWith('Your connection is weak') ? 'sr-only' : 'connect-hint'}>
+          {mediaState.notice || connection.prejoin?.warning}
+        </p>
       )}
       {minutesStopped && minutes.minutes?.state !== 'listening' && <p role="status" className="connect-hint">Minutes stopped</p>}
       {!!(mediaState.failure || error) && (
@@ -1048,6 +1056,28 @@ export default function CallRoom({
       )}
     </div>
   );
+  const minutesOn = minutes.minutes?.state === 'listening' ? minutes.minutes : undefined;
+  // T044, T045: what everybody must know, the questions about it and the
+  // captions. In a call they stand on the video and never make it smaller.
+  const about = (
+    <>
+      <CallRecordingBanner state={recording} floating={compact} beside={!compact && minutesOn ? <MinutesSign minutes={minutesOn} /> : undefined} />
+      {minutesNotice && (
+        <MinutesNotice
+          minutes={minutesNotice}
+          onOk={minutesTold.noticeRead}
+          onLeave={() => {
+            minutesTold.noticeRead();
+            requestLeave();
+          }}
+        />
+      )}
+      <CallCaptionsPanel state={captions} floating={compact} />
+    </>
+  );
+  const over = compact && <div className="call-over">{about}</div>;
+  const marks = compact && (captions.session || recording.recording || minutesOn)
+    ? <CallMarks recording={recording.recording} captions={captions.session} minutes={minutesOn} /> : null;
   // LiveKitRoom connects again for a new handler, and that stops a repair of
   // the link that is under way. So it gets one function for the whole call.
   const latestError = useRef<(e: Error) => void>(() => {});
@@ -1088,7 +1118,7 @@ export default function CallRoom({
       ) : undefined}
       headerTrailing={compact ? (
         <>
-          {video && <div className="call-head-status">{compactStatus}</div>}
+          {(video || marks) && <div className="call-head-status">{video && compactStatus}{marks}</div>}
           <div ref={setBarSlot} className="call-head-tools" />
         </>
       ) : undefined}
@@ -1116,20 +1146,7 @@ export default function CallRoom({
           occurrenceId={meeting.occurrenceId}
         />
       )}
-      {/* T044: always visible while a recording is pending or running. */}
-      <CallRecordingBanner state={recording} beside={minutes.minutes?.state === 'listening' ? <MinutesSign minutes={minutes.minutes} /> : undefined} />
-      {minutesNotice && (
-        <MinutesNotice
-          minutes={minutesNotice}
-          onOk={minutesTold.noticeRead}
-          onLeave={() => {
-            minutesTold.noticeRead();
-            requestLeave();
-          }}
-        />
-      )}
-      {/* T045: the captions notice, consent and the captions themselves. */}
-      <CallCaptionsPanel state={captions} />
+      {!compact && about}
       <LiveKitRoom
         token={grant.token}
         serverUrl={grant.url}
@@ -1237,7 +1254,7 @@ export default function CallRoom({
         {connected && onMedia && <LocalMedia onChange={onLocalMedia} />}
         {company && meeting && meetingPresentation ? (
           <div className="meeting-room-workspace">
-            <div className="connect-direct-stage meeting-room-main">{stageView}{panel}</div>
+            <div className="connect-direct-stage meeting-room-main">{stageView}{panel}{over}</div>
             <MeetingRoomPanel id={meetingPanelId} company={company} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} meetingNotes={meetingNotes}
               userId={userId} name={name} tab={meetingTab} onTab={setMeetingTab} onClose={closeMeetingPanel}
               canInvite={!!meetingInvite} onInvite={openInvite} breakoutTools={breakoutTools} />
@@ -1245,7 +1262,7 @@ export default function CallRoom({
         ) : connectTools && company && scopedConversation ? (
           <div className="connect-call-workspace">
             <div className="connect-direct-stage connect-call-main" inert={narrowConnect && connectTab !== null}>
-              {stageView}{panel}
+              {stageView}{panel}{over}
             </div>
             <ConnectCallPanel id={connectPanelId} company={company} conversationId={scopedConversation} userId={userId}
               callId={connection.call.id} name={name} tab={connectTab} onTab={setConnectTab} onClose={closeConnectPanel} />
@@ -1254,6 +1271,7 @@ export default function CallRoom({
           <div className="connect-direct-stage">
             {stageView}
             {panel}
+            {over}
             {breakoutTools && <details><summary>Breakout rooms</summary>{breakoutTools}</details>}
           </div>
         ) : stageView}

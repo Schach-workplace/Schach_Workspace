@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Speech service of the meeting minutes: the model is loaded once. It stays in memory, or rests after a quiet moment
+"""Speech service of the live captions and the meeting minutes: the model is loaded once. It stays in memory, or rests after a quiet moment
 (--idle) and comes back with the next sentence.
 
 Contract: docs/meeting-minutes/DECISIONS.md, section "Speech service". Plain HTTP on a private
@@ -33,6 +33,8 @@ if _HERE not in sys.path:
 # One list of package versions and one set of checksums of the tiny model for both programs.
 from whisper_transcribe import PINS as TINY_PINS, VERSIONS  # noqa: E402
 
+INDIAN_LANGUAGES = ('hi', 'mr')
+
 PYTHON_VERSION = (3, 14, 7)  # the same check as in whisper_transcribe.py
 SAMPLE_RATE = 16000
 MAX_AUDIO_BYTES = 960_000  # 30 s of 16 kHz mono signed 16 bit
@@ -46,6 +48,23 @@ SOCKET_TIMEOUT_SECONDS = 60
 DRAIN_SECONDS = 2
 # Hindi and Marathi need far more tokens than English; fast speech in them stays under this
 TOKENS_PER_SECOND = 40
+# A small model that only tells speech from noise looks first. Whisper writes words for noise too, in any language.
+# Careful values: a quiet voice must pass, because a lost sentence is worse than a line of nonsense.
+VOICE_THRESHOLD = 0.35
+VOICE_MIN_MS = 150
+# Which language a sentence has (measured, docs/meeting-minutes/MODEL.md). The models for Hindi and Marathi
+# (speech_indian.py) hear every sentence. When one of them is this sure, and fits better than the other, it is right:
+# English gives at most 0.78. Else Whisper is asked about that sentence.
+INDIAN_SURE = 0.85
+INDIAN_CLEAR = 0.05
+INDIAN_NOISE = 0.3  # less than this is no language at all
+# English gives 0.90 to 1.00 for 'en'. Short pieces of Marathi reach 0.92. What the person spoke just before helps.
+ENGLISH = {'': 0.93, 'en': 0.5, 'hi': 0.95, 'mr': 0.95}
+# Spoken Hindi sounds like Urdu to Whisper, Marathi never does. Without Urdu it is Marathi, unless the Hindi model
+# fits better by this much.
+URDU = 0.06
+HINDI_LEAD = {'': 0.12, 'en': 0.12, 'hi': 0.0, 'mr': 0.15}
+INDIAN_FOLDER = 'indian'
 ROUTES = {'/health': 'GET', '/languages': 'GET', '/transcribe': 'POST', '/rest': 'POST'}
 _LANGUAGE = re.compile(r'^[a-z]{2,3}$')
 _NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
@@ -127,7 +146,7 @@ def verify_model(root, pins, ignore=()):
                     raise Refused('model identity: ' + name)
         except OSError:
             raise Refused('model path: ' + name) from None
-    return pins['model.bin']
+    return pins.get('model.bin', '')
 
 
 def build_identity(version, name, model_sha256):
@@ -145,13 +164,57 @@ def create_model(root, threads, workers):
     """The only place that touches faster-whisper. Tests replace it with a fake."""
     set_offline()
     from faster_whisper import WhisperModel
-    return WhisperModel(str(root), device='cpu', compute_type='int8', local_files_only=True,
-                        cpu_threads=threads, num_workers=workers)
+
+    class OneLook(WhisperModel):
+        """Most of the work on a short sentence is the first look at its sound. The library looks once to find the
+        language and again to write the words. Here the second look takes the result of the first one."""
+        _looks = threading.local()
+
+        def detect_language(self, *args, **kwargs):
+            self._looks.keep, self._looks.kept = True, None
+            try:
+                return super().detect_language(*args, **kwargs)
+            finally:
+                self._looks.keep = False
+
+        def encode(self, features):
+            kept, self._looks.kept = getattr(self._looks, 'kept', None), None
+            if kept is None:
+                kept = super().encode(features)
+            if getattr(self._looks, 'keep', False):
+                self._looks.keep, self._looks.kept = False, kept
+            return kept
+
+        def language_chances(self, samples):
+            """How likely each language is. Looks only at the length of the sentence in place of 30 s."""
+            from faster_whisper.audio import pad_or_trim
+            features = self.feature_extractor(samples)
+            steps = min(3000, (len(samples) // 160 + 199) // 100 * 100)
+            return {code[2:-2]: chance for code, chance in
+                    self.model.detect_language(super().encode(pad_or_trim(features, steps)))[0]}
+
+        def forget(self):
+            self._looks.kept = None
+
+    return OneLook(str(root), device='cpu', compute_type='int8', local_files_only=True,
+                   cpu_threads=threads, num_workers=workers)
 
 
 def pcm_to_samples(pcm):
     import numpy
     return numpy.frombuffer(pcm, dtype='<i2').astype(numpy.float32) / 32768.0
+
+
+def hears_voice(samples):
+    """Whether somebody speaks in the sound. The model is part of the faster-whisper package."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    return bool(get_speech_timestamps(samples, VadOptions(
+        threshold=VOICE_THRESHOLD, min_speech_duration_ms=VOICE_MIN_MS, min_silence_duration_ms=100)))
+
+
+def has_words(text):
+    """Dots and dashes alone are no words."""
+    return any(unicodedata.category(c)[0] in 'LN' for c in text)
 
 
 def clean_hints(raw):
@@ -348,11 +411,13 @@ def _stderr_log(line):
 
 class SpeechService:
     def __init__(self, token='', workers=2, busy_wait=BUSY_WAIT_SECONDS, max_waiting=MAX_WAITING,
-                 log=None, to_samples=None, only=(), idle=0):
+                 log=None, to_samples=None, only=(), idle=0, voice=None, indian=None):
         self.token = (token or '').encode('utf-8')
         self.busy_wait = busy_wait
         self.log = log or _stderr_log
         self.to_samples = to_samples or pcm_to_samples
+        self.voice = voice or (lambda samples: True)
+        self.indian = indian  # speech_indian.IndianModels, or None: Whisper hears every language
         self.on_load_failure = lambda: os._exit(2)
         self.identity = ''
         self.only = tuple(only)  # empty: every language of the model
@@ -407,41 +472,138 @@ class SpeechService:
         chances = {str(code): chance for code, chance in chances}
         return max(self.languages, key=lambda code: chances.get(code, 0.0))
 
-    def transcribe(self, pcm, language, hints, clips=None, gone=lambda: False):
+    @staticmethod
+    def _clear(heard):
+        return heard[0].sure >= INDIAN_SURE and (len(heard) < 2 or heard[0].fit - heard[1].fit >= INDIAN_CLEAR)
+
+    @staticmethod
+    def _choose(model, samples, heard, before):
+        """The right one of the answers of the Indian models, or None: it is English."""
+        ask = getattr(model, 'language_chances', None)
+        chances = ask(samples) if ask else {str(code): chance for code, chance in model.detect_language(audio=samples)[2]}
+        if chances.get('en', 0.0) >= ENGLISH[before]:
+            return None
+        answers = {one.language: one for one in heard}
+        hindi, marathi = answers['hi'], answers['mr']
+        if chances.get('ur', 0.0) >= URDU or hindi.fit - marathi.fit > HINDI_LEAD[before]:
+            return hindi
+        return marathi
+
+    def _hear_mixed(self, samples, language, hints, clips, gone, before):
+        """Hindi and Marathi from their own models, English from Whisper, each sentence in its own language."""
+        whole = clips or [(0, len(samples))]
+        answers, unclear, english = [None] * len(whole), [], []
+        for index, (start, end) in enumerate(whole):
+            if gone():
+                raise CallerGone()
+            if language == 'en':
+                english.append(index)
+                continue
+            heard = self.indian.hear(samples[start:end], (language,) if language else INDIAN_LANGUAGES)
+            answers[index] = heard[0]
+            if not language and not self._clear(heard):
+                unclear.append((index, heard))
+        if not unclear and not english:
+            return whole, answers, []
+
+        def only(indexes):  # one window for all of them, with silence in the place of the others
+            quiet = samples * 0
+            for index in indexes:
+                start, end = whole[index]
+                quiet[start:end] = samples[start:end]
+            return quiet
+        model = self._rest.wake()
+        try:
+            for index, heard in unclear:
+                if gone():
+                    raise CallerGone()
+                start, end = whole[index]
+                if index:
+                    before = answers[index - 1].language if answers[index - 1] else 'en'
+                answers[index] = self._choose(model, samples[start:end], heard, before)
+                if answers[index] is None:
+                    english.append(index)
+            if gone():
+                raise CallerGone()
+            for index in english:
+                answers[index] = None
+            parts, _ = self._whisper(model, only(english), 'en', hints, gone) if english else ([], '')
+        finally:
+            getattr(model, 'forget', lambda: None)()  # the first look belongs to this sentence only
+            model = None
+            self._rest.done()
+        return whole, answers, parts
+
+    def _whisper(self, model, samples, language, hints, gone):
+        limit = math.ceil(len(samples) * 1000 / SAMPLE_RATE)
+        # Without these two limits one unclear sentence of ten seconds can keep a worker busy for a minute:
+        # the model tries again five times and each time writes until its own limit.
+        segments, info = model.transcribe(
+            samples, beam_size=5, vad_filter=False, condition_on_previous_text=False,
+            temperature=[0.0, 0.4], max_new_tokens=_token_limit(limit, hints),
+            language=language, hotwords=hints)
+        parts = []
+        for segment in segments:  # the model runs while this loop reads
+            text = str(segment.text).strip()
+            if has_words(text):
+                start = _milliseconds(segment.start, 0, limit)
+                parts.append((start, max(_milliseconds(segment.end, limit, limit), start), text))
+            if gone():
+                raise CallerGone()
+        return parts, str(getattr(info, 'language', '') or '')
+
+    def _mixed_answer(self, samples, language, hints, clips, gone, before):
+        whole, answers, parts = self._hear_mixed(samples, language, hints, clips, gone, before)
+        places = [index for index, answer in enumerate(answers) if answer is None]
+        written = [None] * len(whole)
+        for index, text in zip(places, split_segments(parts, [whole[i] for i in places]) if places else []):
+            written[index] = {**text, 'language': 'en'}
+        for index, heard in enumerate(answers):
+            if heard is not None:
+                length = math.ceil((whole[index][1] - whole[index][0]) * 1000 / SAMPLE_RATE)
+                known = has_words(heard.text) and heard.sure >= INDIAN_NOISE
+                written[index] = {'text': heard.text if known else '', 'startMs': min(heard.start, length) if known else 0,
+                                  'endMs': min(heard.end, length) if known else 0, 'language': heard.language}
+        said = [(one, whole[index][0] * 1000 // SAMPLE_RATE) for index, one in enumerate(written) if one['text']]
+        answer = {'language': said[-1][0]['language'] if said else (language or ''),
+                  'text': ' '.join(one['text'] for one, _ in said),
+                  'startMs': said[0][1] + said[0][0]['startMs'] if said else 0,
+                  'endMs': said[-1][1] + said[-1][0]['endMs'] if said else 0}
+        if clips:
+            answer['clips'] = written
+        return answer
+
+    def transcribe(self, pcm, language, hints, clips=None, gone=lambda: False, before=''):
         """The text of the sound. gone says that the caller went away: the work then ends before the next run of the
         model. One run cannot be stopped; it takes one window of 30 s."""
         self._workers.take(self.busy_wait, gone)
         model = None
+        parts, heard = [], ''
         try:
             if gone():
                 raise CallerGone()
-            model = self._rest.wake()
             limit = math.ceil(len(pcm) // 2 * 1000 / SAMPLE_RATE)
             samples = self.to_samples(pcm)
+            if not self.voice(samples):
+                return self._answer(parts, heard, language, clips)
+            if self.indian is not None:
+                return self._mixed_answer(samples, language, hints, clips, gone, before)
+            model = self._rest.wake()
             if not language and self.only:
                 language = self._hear_language(model, samples)
                 if gone():
                     raise CallerGone()
-            # Without these two limits one unclear sentence of ten seconds can keep a worker busy for a minute:
-            # the model tries again five times and each time writes until its own limit.
-            segments, info = model.transcribe(
-                samples, beam_size=5, vad_filter=False, condition_on_previous_text=False,
-                temperature=[0.0, 0.4], max_new_tokens=_token_limit(limit, hints),
-                language=language, hotwords=hints)
-            parts = []
-            for segment in segments:  # the model runs while this loop reads
-                text = str(segment.text).strip()
-                if text:
-                    start = _milliseconds(segment.start, 0, limit)
-                    parts.append((start, max(_milliseconds(segment.end, limit, limit), start), text))
-                if gone():
-                    raise CallerGone()
-            heard = str(getattr(info, 'language', '') or '')
+            parts, heard = self._whisper(model, samples, language, hints, gone)
         finally:
             if model is not None:
-                model = segments = None  # a rest right after this must find no one who holds the model
+                getattr(model, 'forget', lambda: None)()
+                model = None  # a rest right after this must find no one who holds the model
                 self._rest.done()
             self._workers.give_back()
+        return self._answer(parts, heard, language, clips)
+
+    @staticmethod
+    def _answer(parts, heard, language, clips):
         answer = {'language': heard if _LANGUAGE.match(heard) else (language or ''),
                   'text': ' '.join(text for _, _, text in parts),
                   'startMs': parts[0][0] if parts else 0, 'endMs': parts[-1][1] if parts else 0}
@@ -572,6 +734,8 @@ def make_handler(service):
                 return self._send(400, {'error': 'invalid_language'})
             language = values[0] or None
             hints = clean_hints(self.headers.get('X-Speech-Hints'))
+            before = self.headers.get('X-Speech-Before', '')
+            before = before if before in service.languages else ''
             named = self.headers.get_all('X-Speech-Clips') or [None]
             try:
                 clips = read_clips(named[0] if len(named) == 1 else '', length // 2)
@@ -587,7 +751,7 @@ def make_handler(service):
                     return self._send(400, {'error': 'invalid_audio'})
                 self._seconds = length / 2 / SAMPLE_RATE
                 try:
-                    result = service.transcribe(pcm, language, hints, clips, self._caller_gone)
+                    result = service.transcribe(pcm, language, hints, clips, self._caller_gone, before)
                 except Busy:
                     return self._send(429, {'error': 'busy'})
                 except NoRoom:
@@ -667,6 +831,12 @@ def main(argv=None):
         ignore = ()
         if given and Path(args.pins).is_absolute() and Path(args.pins).parent == root:
             ignore = (Path(args.pins).name,)  # the checksum file may lie in the folder itself
+        indian = None
+        if (root / INDIAN_FOLDER).is_dir() and all(code in args.languages for code in ('en', *INDIAN_LANGUAGES)):
+            import speech_indian
+            verify_model(root / INDIAN_FOLDER, {**speech_indian.PINS})
+            indian = speech_indian.IndianModels(root / INDIAN_FOLDER, args.threads)
+        ignore += (INDIAN_FOLDER,)
         digest = verify_model(root, pins, ignore)
         name = args.name or ('whisper-tiny' if not given else root.name)
         if not _NAME.match(name):
@@ -678,14 +848,14 @@ def main(argv=None):
     if not token:
         log('speech warning: SPEECH_TOKEN is empty, every caller on the network is accepted')
     service = SpeechService(token=token, workers=args.workers, log=log, only=args.languages,
-                            idle=args.idle)
+                            idle=args.idle, voice=hears_voice, indian=indian)
     try:
         httpd = make_server(service, *args.listen)
     except OSError:
         log('speech refused to start: listen address')
         return 2
     service.start_loading(lambda: create_model(root, args.threads, args.workers),
-                          build_identity(VERSIONS['faster-whisper'], name, digest))
+                          build_identity(VERSIONS['faster-whisper'], name, digest) + ('+indic-conformer' if indian else ''))
 
     def stop(*_):  # as process 1 of a container there is no standard action for SIGTERM
         raise SystemExit(0)

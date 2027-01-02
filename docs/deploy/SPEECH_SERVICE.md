@@ -1,10 +1,12 @@
 # Speech service
 
-The speech service turns spoken sentences of a meeting into text for the minutes. It is one container, named `speech`. It loads the speech model when it starts and keeps it in memory while people speak. After a quiet moment, or when a summary begins, the model leaves the memory, and the next sentence brings it back in about 15 seconds. The old way started a new program for every sentence and loaded the model again each time.
+The speech service turns spoken sentences into text, for live captions and the transcript of a call, and for the minutes of a meeting. It is one container, named `speech`. It loads the speech model when it starts and keeps it in memory while people speak. After a quiet moment, or when a summary begins, the model leaves the memory, and the next sentence brings it back in about 15 seconds. The old way started a new program for every sentence and loaded the model again each time.
 
 Only the app talks to it, over a private Docker network. It has no port on the server and no way to the internet.
 
-The contract (routes, fields, error codes) is in `docs/meeting-minutes/DECISIONS.md`. The program is `backend/tools/speech_server.py`.
+The program is `backend/tools/speech_server.py`. Its routes, fields and error codes are described there.
+
+> Meeting minutes are not in every release. Without them this service writes live captions only, and the `MINUTES_*` settings and the part "Where sentences wait" have no effect.
 
 ## What you need
 
@@ -25,7 +27,8 @@ The contract (routes, fields, error codes) is in `docs/meeting-minutes/DECISIONS
 | `SPEECH_WORKERS` | Requests worked on at the same time. The app asks for this number and never sends more | `2` |
 | `SPEECH_LANGUAGES` | Languages that people speak in meetings. Empty: every language of the model | `en,hi,mr` |
 | `SPEECH_THREADS` | CPU threads for one sentence. Workers times threads should not be more than `SPEECH_CPUS` | `2` |
-| `MINUTES_ENABLED` | Minutes exist on this server. While it is `false`, live captions stay with the old speech engine if the server has one. With `true` they use this service too | `false` |
+| `MINUTES_ENABLED` | Minutes exist on this server. Live captions use this service in any case | `false` |
+| `CAPTIONS_ASK_EACH_PERSON` | `true`: each person in a call is asked, and only who agrees is written down. `false`: everybody is written down and told so | `false` |
 | `MINUTES_COMPANY_IDS` | Companies that may use minutes. Empty means all | empty |
 | `MINUTES_SPOOL_MAX_BYTES` | The most sound that may wait on the disk, in bytes | `4294967296` (4 GiB) |
 
@@ -66,7 +69,10 @@ The folder holds the files of one faster-whisper (CTranslate2) model, directly i
 Rules:
 
 - No links. Every file must be a real file.
-- No other files or folders in it, except names that start with a dot and the checksum file.
+- No other files or folders in it, except names that start with a dot, the checksum file and the folder `indian`.
+- The folder `indian` holds the models for Hindi and Marathi: `hi.onnx`, `hi.txt`, `mr.onnx`, `mr.txt`. They write these two languages far better
+  than Whisper. Their checksums are fixed in `speech_indian.py`; `docs/meeting-minutes/MODEL.md` says where the files come from. The service uses them
+  when `SPEECH_LANGUAGES` has `en`, `hi` and `mr`, and then its name ends with `+indic-conformer`. Without the folder Whisper writes every language.
 - The container runs as user 100, group 101 (the same as the app). It must be able to read the folder: `chmod -R a+rX /opt/schach/speech/model`.
 - On a server with SELinux, Docker sets the right label on the folder by itself (`:ro,z` in the overlay). So use a folder of its own. Never point `SPEECH_MODEL_DIR` at a system folder such as `/usr` or `/home`.
 
@@ -163,7 +169,7 @@ If Docker says that the range of CPUs is too small, lower `SPEECH_CPUS` to the n
 - One request is one piece of sound of at most 30 seconds (960,000 bytes: 16 kHz, one channel, 16 bit).
 - One request holds at most 40 sentences (`X-Speech-Clips`).
 - `SPEECH_WORKERS` requests are worked on at the same time. Up to 32 more wait, the oldest goes first. A request that waits more than 90 seconds gets the answer `busy`. This is longer than one slow pass.
-- One request has one language. When a person speaks Hindi and English in the same 28 seconds, the language that is heard most counts for all of it.
+- With the folder `indian` each sentence of a request has its own language. Without it, one request has one language: the one that is heard most. Inside one sentence there is always one language, and English words in a Hindi sentence are written in Hindi letters.
 - Hints (names of people and projects) are at most 1,000 characters. Longer hints are cut.
 - The container may use `SPEECH_CPUS` CPUs and `SPEECH_MEMORY` memory. A larger model needs more memory and more time for each sentence.
 

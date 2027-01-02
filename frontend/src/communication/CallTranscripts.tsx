@@ -1,5 +1,5 @@
 // T045: the room's caption transcripts the viewer may read (the host,
-// the people who agreed and joined, and company admins), with corrections and deletion.
+// the people in the call and joined, and company admins), with corrections and deletion.
 // Nothing is cached: the server re-checks access on every read.
 import { Button } from '@/components/ui/button';
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -187,7 +187,7 @@ export function Transcript({ id, api, revision, minutes = false, onClose, onChan
           <p className="connect-hint">
             {written
               ? 'Written by the computer, so it can be wrong. The people of the company who took part and company admins can read it.'
-              : 'Written by speech recognition, so it can be wrong. The host, the people who agreed and company admins can read it.'}{' '}
+              : 'Written by speech recognition, so it can be wrong. The host, the people in the call and company admins can read it.'}{' '}
             {expiryText(view) && `${expiryText(view)}.`}{!view.complete && ' The last words are still being written.'}
             {view.adminAccess && ' You read this as a company admin, and that is recorded.'}
             {view.gaps > 0 && (written ? ' Some parts could not be written down and are missing here.' : ' Some speech could not be captioned and is missing here.')}

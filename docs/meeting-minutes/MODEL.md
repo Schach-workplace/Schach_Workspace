@@ -14,7 +14,22 @@ Words that were wrong, in a small test of a few sentences for each language:
 | **turbo** | 9 % | **32 %** | 100 % of the words, 19 % of the letters | 1.9 GB, now 1.0 GB (see below) |
 | medium | 9 % | 53 % | 73 % of the words, 15 % of the letters | about 2.0 GB |
 
-- `turbo` is the choice: best in Hindi, as good as `medium` in English. Marathi is readable and not reliable with either.
+| large-v3 (4 sentences each) | 9 % | 25 % | 78 % of the words, 27 % of the letters | 3.8 GB, 2 to 3 times as slow |
+| **IndicConformer** (`indian/`, 19 Hindi and 17 Marathi sentences) | does not know it | **9 %**, 3 % of the letters | **21 %**, 5 % of the letters | see below |
+
+- **In use: both.** `turbo` writes English, the two IndicConformer models write Hindi and Marathi
+  (`backend/tools/speech_indian.py`). `turbo` alone was best of the Whisper models, and its Marathi was not reliable.
+- Which language: the models for Hindi and Marathi hear every sentence. When one of them is sure and fits clearly better, it is
+  right. Else Whisper is asked about that sentence alone: English gets 0.90 or more for English, and Hindi sounds like Urdu to
+  it, Marathi does not. 105 pieces of 1.5 to 10 s (FLEURS): 5 wrong when nothing is known about the person, 1 wrong when the
+  service knows what the person spoke just before (`X-Speech-Before`). The limits were set with 62 of them; of the other 43,
+  3 and 1 were wrong. Short pieces are the hardest, so the app cuts at pauses and not inside a sentence (10 to 20 s).
+- IndicConformer writes no commas and no full stops, and English words in a Hindi sentence in Hindi letters.
+- The sentences are read aloud (FLEURS test set). A real call with noise and talk in between is harder.
+- Files of IndicConformer: `OpenVoiceOS-Model-Exports/ai4bharat-indicconformer-hi-onnx` (revision `8960b861…`) and `-mr-onnx`
+  (`b738dbf8…`) on Hugging Face, `model.int8.onnx` and `vocab.txt`, made from the models of AI4Bharat (IIT Madras), MIT
+  licence. In the model folder they are `indian/hi.onnx`, `indian/hi.txt`, `indian/mr.onnx`, `indian/mr.txt`; the checksums
+  are in `speech_indian.py`. Without the folder `indian` the service uses Whisper for every language, as before.
 - A few sentences are not enough for a final word. Repeat with more sentences and with real voices before the release to all.
 - One pass takes the same time for 1 second and for 28 seconds of sound, because the model always works through a window of
   30 seconds. With 4 threads: one sentence of 1.4 s took 17.2 s, one of 4.3 s took 17.7 s, and **six sentences together

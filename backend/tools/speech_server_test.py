@@ -703,6 +703,148 @@ class NoAllowedLanguage(ServiceCase):
         self.assertFalse(self.service.ready)
 
 
+class NoiseTest(ServiceCase):
+    """Noise gives no words, and the model is not even asked."""
+
+    def test_sound_without_a_voice_gives_no_text(self):
+        self.service.voice = lambda samples: False
+        status, body, _ = self.call('POST', '/transcribe', pcm())
+        self.assertEqual((status, body['text'], body['startMs'], body['endMs']), (200, '', 0, 0))
+        self.assertEqual(self.model.calls, [])
+        self.service.voice = lambda samples: True
+        self.assertNotEqual(self.call('POST', '/transcribe', pcm())[1]['text'], '')
+
+    def test_dots_are_no_words(self):
+        for text, words in (('. . .', False), ('-', False), ('', False), ('नमस्ते', True), ('ok', True), ('5', True)):
+            self.assertEqual(speech_server.has_words(text), words, text)
+
+
+class FakeIndian:
+    """Answers by the loudness of the clip: its first sample is the key of the answers."""
+
+    def __init__(self, answers):
+        self.answers, self.asked = answers, []
+
+    def hear(self, samples, languages=('hi', 'mr')):
+        import speech_indian
+        key = round(float(samples[len(samples) // 2]) * 10)
+        self.asked.append((key, tuple(languages)))
+        heard = [speech_indian.Heard(language, text, 40, 400, sure, fit)
+                 for language, text, sure, fit in self.answers[key] if language in languages]
+        return sorted(heard, key=lambda one: -one.fit)
+
+
+def tone(tenth, seconds):
+    return int(tenth * 3276.8).to_bytes(2, 'little', signed=True) * int(seconds * speech_server.SAMPLE_RATE)
+
+
+@unittest.skipIf(numpy is None, 'numpy is only in the image')
+class IndianTest(ServiceCase):
+    only = ('en', 'hi', 'mr')
+    HINDI, MARATHI, ENGLISH, SHORT, NOISE = 1, 2, 3, 4, 5
+    ANSWERS = {
+        HINDI: [('hi', 'काम हो गया', 0.96, -0.02), ('mr', 'काम ह गय', 0.8, -0.07)],
+        MARATHI: [('hi', 'काम झल', 0.7, -0.1), ('mr', 'काम झाले', 0.95, -0.03)],
+        ENGLISH: [('hi', 'द वर्क', 0.6, -0.25), ('mr', 'द वॉ', 0.5, -0.3)],
+        SHORT: [('hi', 'हां', 0.7, -0.10), ('mr', 'हो', 0.7, -0.13)],
+        NOISE: [('hi', 'क', 0.1, -0.5), ('mr', 'क', 0.1, -0.6)],
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.service.indian = FakeIndian(self.ANSWERS)
+        self.model.chances = [('en', 0.97), ('ur', 0.01), ('hi', 0.02)]
+        self.model.segments = [Segment(0.0, 1.0, 'The work is done.')]
+
+    def hear(self, sound, path='/transcribe', **headers):
+        status, answer, _ = self.call('POST', path, sound, {name.replace('_', '-'): value for name, value in headers.items()})
+        self.assertEqual(status, 200)
+        return answer
+
+    def test_hindi_and_marathi_do_not_need_whisper(self):
+        for key, language, text in ((self.HINDI, 'hi', 'काम हो गया'), (self.MARATHI, 'mr', 'काम झाले')):
+            self.assertEqual(self.hear(tone(key, 2)), {'language': language, 'text': text, 'startMs': 40, 'endMs': 400})
+        self.assertEqual(self.model.calls, [])
+
+    def test_english_comes_from_whisper(self):
+        answer = self.hear(tone(self.ENGLISH, 2))
+        self.assertEqual((answer['language'], answer['text']), ('en', 'The work is done.'))
+        self.assertEqual(self.model.calls[0][1]['language'], 'en')
+
+    def test_hindi_sounds_like_urdu_and_marathi_does_not(self):
+        for chances, language in (([('ur', 0.3), ('hi', 0.6), ('en', 0.1)], 'hi'), ([('hi', 0.8), ('en', 0.2)], 'mr')):
+            self.model.chances = chances
+            self.assertEqual(self.hear(tone(self.SHORT, 2))['language'], language)
+        self.assertEqual(self.model.calls, [])  # no words of Whisper are needed
+
+    def test_a_short_answer_goes_on_in_the_language_before(self):
+        self.model.chances = [('en', 0.94), ('hi', 0.05)]
+        self.assertEqual(self.hear(tone(self.SHORT, 1))['language'], 'en')
+        self.assertEqual(self.hear(tone(self.SHORT, 1), X_Speech_Before='hi')['text'], 'हां')
+        self.assertEqual(self.hear(tone(self.SHORT, 1), X_Speech_Before='mr')['text'], 'हो')
+        self.assertEqual(self.hear(tone(self.SHORT, 1), X_Speech_Before='xx')['language'], 'en')
+        self.model.chances = [('en', 0.6), ('hi', 0.3)]
+        self.assertEqual(self.hear(tone(self.SHORT, 1))['language'], 'mr')
+        self.assertEqual(self.hear(tone(self.SHORT, 1), X_Speech_Before='en')['language'], 'en')
+
+    def test_whisper_is_asked_about_each_sentence_alone(self):
+        """One English sentence once took the Hindi ones beside it along: they came out empty."""
+        asked = []
+
+        def detect_language(audio=None):
+            asked.append(len(audio))
+            return 'en', 1.0, [('en', 1.0)] if float(audio[0]) > 0.25 and float(audio[0]) < 0.35 else [('ur', 0.4), ('hi', 0.6)]
+        self.model.detect_language = detect_language
+        rate = speech_server.SAMPLE_RATE
+        answer = self.hear(tone(self.SHORT, 2) + tone(self.ENGLISH, 3) + tone(self.SHORT, 1),
+                           X_Speech_Clips='0-%d,%d-%d,%d-%d' % (2 * rate, 2 * rate, 5 * rate, 5 * rate, 6 * rate))
+        self.assertEqual([clip['language'] for clip in answer['clips']], ['hi', 'en', 'hi'])
+        self.assertEqual((answer['clips'][0]['text'], answer['clips'][2]['text'], asked), ('हां', 'हां', [2 * rate, 3 * rate, rate]))
+
+    def test_each_sentence_of_a_pack_has_its_own_language(self):
+        gap, rate = tone(0, 1), speech_server.SAMPLE_RATE
+        sound = tone(self.HINDI, 1) + gap + tone(self.ENGLISH, 2) + gap + tone(self.MARATHI, 1)
+        self.model.segments = [Segment(2.1, 3.9, 'The work is done.')]
+        answer = self.hear(sound, X_Speech_Clips='0-%d,%d-%d,%d-%d' % (rate, 2 * rate, 4 * rate, 5 * rate, 6 * rate))
+        self.assertEqual([(clip['language'], clip['text']) for clip in answer['clips']],
+                         [('hi', 'काम हो गया'), ('en', 'The work is done.'), ('mr', 'काम झाले')])
+        self.assertEqual((answer['clips'][1]['startMs'], answer['clips'][2]['endMs']), (100, 400))
+        given = self.model.calls[0][0]  # Whisper hears only the English sentence
+        self.assertEqual((float(given[0]), float(given[-1])), (0.0, 0.0))
+        self.assertGreater(float(given[3 * rate]), 0.2)
+
+    def test_a_named_language_is_kept(self):
+        self.assertEqual(self.hear(tone(self.ENGLISH, 2), '/transcribe?language=mr')['language'], 'mr')
+        self.assertEqual(self.service.indian.asked, [(self.ENGLISH, ('mr',))])
+        self.assertEqual(self.hear(tone(self.HINDI, 2), '/transcribe?language=en')['language'], 'en')
+
+    def test_a_sound_that_fits_no_language_gives_no_text(self):
+        self.model.chances = [('hi', 0.9)]
+        self.assertEqual(self.hear(tone(self.NOISE, 2))['text'], '')
+
+
+@unittest.skipIf(numpy is None, 'numpy is only in the image')
+class SignsTest(unittest.TestCase):
+    def test_repeated_signs_count_once_and_nothing_parts_them(self):
+        import speech_indian
+        signs = ['\u2581घ', 'र', '\u2581है', '<blk>']
+        steps = [3, 0, 0, 1, 3, 1, 2, 3]
+        chances = numpy.log(numpy.full((len(steps), 4), 0.01, numpy.float32))
+        for step, sign in enumerate(steps):
+            chances[step, sign] = numpy.log(0.97)
+        heard = speech_indian.read_signs(chances, signs, 'hi')
+        self.assertEqual((heard.text, heard.start, heard.end), ('घरर है', 40, 280))
+        self.assertAlmostEqual(heard.sure, 0.97, places=3)
+        self.assertEqual(speech_indian.read_signs(chances[:1], signs, 'hi').text, '')
+
+    def test_the_picture_of_the_sound(self):
+        import speech_indian
+        for count in (1, 200, 16000, 16001):
+            picture = speech_indian.features(numpy.ones(count, numpy.float32) * 0.1)
+            self.assertEqual(picture.shape, (80, max(count // 160, 1)))
+            self.assertTrue(numpy.isfinite(picture).all())
+
+
 class WorkLimit(ServiceCase):
     def test_one_sentence_has_a_limit_and_one_second_try(self):
         self.call('POST', '/transcribe', pcm(5))

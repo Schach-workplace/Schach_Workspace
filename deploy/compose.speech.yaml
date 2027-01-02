@@ -1,4 +1,4 @@
-# Speech service of the meeting minutes. Combine with compose.yaml. See docs/deploy/SPEECH_SERVICE.md.
+# Speech service of live captions and of the meeting minutes. Combine with compose.yaml. See docs/deploy/SPEECH_SERVICE.md.
 # It has no port on the host. Only `app` reaches it, on a network that has no way to the outside.
 services:
   speech:

@@ -197,7 +197,7 @@ func (c *captionRuntime) listen(opening context.Context, run *captionRun, sp *ca
 		return false
 	}
 	defer stream.Close()
-	segmenter, pause := &captionSegmenter{}, captionSilence
+	segmenter, pause := &captionSegmenter{}, captionSkip
 	if run.minutes() {
 		segmenter.skip, pause = minutesSkip, minutesSkip
 	}

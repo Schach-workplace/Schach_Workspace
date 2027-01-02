@@ -342,6 +342,8 @@ type speechHeard struct {
 	Text    string  `json:"text"`
 	StartMS float64 `json:"startMs"`
 	EndMS   float64 `json:"endMs"`
+	// Language of this clip; an older service names only one for all.
+	Language string `json:"language"`
 }
 
 // within is the text with times that lie within its sound, the same bounds as
@@ -349,14 +351,16 @@ type speechHeard struct {
 func (s speechHeard) within(samples int, language string) CaptionText {
 	duration := float64(lengthOf(samples).Milliseconds())
 	start := min(max(s.StartMS, 0), duration)
+	if s.Language != "" {
+		language = s.Language
+	}
 	return CaptionText{Text: s.Text, Language: language, StartMS: int64(start), EndMS: int64(min(max(s.EndMS, start), duration))}
 }
 
 // speechResult is the whole answer of /transcribe.
 type speechResult struct {
 	speechHeard
-	Language string        `json:"language"`
-	Clips    []speechHeard `json:"clips"`
+	Clips []speechHeard `json:"clips"`
 }
 
 // speechAway: the service is there but does not do its work for this server.
@@ -432,6 +436,9 @@ func (h *httpCaptionEngine) transcribe(ctx context.Context, audio CaptionAudio, 
 	}
 	if len(clips) > 0 {
 		request.Header.Set("X-Speech-Clips", speechClips(clips))
+	}
+	if audio.Before != "" {
+		request.Header.Set("X-Speech-Before", audio.Before)
 	}
 	// CaptionAudio has no hint words yet: the X-Speech-Hints header is added by the minutes task.
 	response, e := h.client.Do(request)

@@ -649,6 +649,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
     },
     tips: [
       "It can be played by the host, the people who were in the meeting and company admins.",
+      "The video shows everybody with their name, also who has the camera off. A shared screen is large, with the people small beside it.",
       "Only the main room is recorded, not the small groups.",
       "A recording is kept 10 days, unless your company chose another time. You get a notice three days before it is deleted.",
     ],

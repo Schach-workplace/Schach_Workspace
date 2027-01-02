@@ -560,7 +560,7 @@ func TestMinutesAllowLateSound(t *testing.T) {
 	for _, c := range []struct {
 		skip, late time.Duration
 		want       int
-	}{{0, 500 * time.Millisecond, 1}, {minutesSkip, 1100 * time.Millisecond, 0}, {minutesSkip, 1300 * time.Millisecond, 1}} {
+	}{{0, 900 * time.Millisecond, 0}, {0, 1100 * time.Millisecond, 1}, {minutesSkip, 1100 * time.Millisecond, 0}, {minutesSkip, 1300 * time.Millisecond, 1}} {
 		g := &captionSegmenter{skip: c.skip}
 		g.push(CaptionChunk{At: at, PCM: tone(1000, time.Second)})
 		if out := g.push(CaptionChunk{At: at.Add(time.Second + c.late), PCM: tone(1000, time.Second)}); len(out) != c.want {

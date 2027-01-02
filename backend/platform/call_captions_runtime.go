@@ -44,7 +44,7 @@ const (
 	captionLease              = 15 * time.Second
 	captionUnclaimedLimit     = time.Minute
 	captionReopenDelay        = 3 * time.Second
-	captionTranscribeTimeout  = 45 * time.Second
+	captionTranscribeTimeout  = 90 * time.Second
 	captionTickTimeout        = 10 * time.Second
 	captionShutdownWait       = 5 * time.Second
 	captionMaxSpeakers        = 32
@@ -87,6 +87,7 @@ type captionRuntime struct {
 	mu      sync.Mutex
 	runs    map[string]*captionRun
 	queue   chan *captionUtterance
+	lineMu  sync.Mutex // held while the queue is filled or sorted
 	started bool
 	work    sync.WaitGroup
 	// slots are the engine runs of this process, for live captions and minutes
@@ -130,6 +131,7 @@ type captionSpeaker struct {
 	flushed        bool
 	done           chan struct{}
 	endedAt        time.Time // when the capture goroutine ended
+	spoke          string    // the language of the last words; guarded by captionRuntime.lineMu
 }
 
 // captionUtterance was captured from at until end.
@@ -502,6 +504,46 @@ type captionTarget struct {
 	version        int64
 }
 
+// includeEveryone takes in who is in the call and was not decided on yet: the
+// people there at the start, and everybody who joins later. Their row says
+// "requester", because the person who turned captions on decided it. A person
+// who declined while people were still asked stays out.
+func (s *Server) includeEveryone(tx *gorm.DB, session ConnectCaptionSession, now time.Time) error {
+	if s.opts.CaptionAsk {
+		return nil
+	}
+	missing := func(tx *gorm.DB) ([]string, error) {
+		var users []string
+		e := tx.Model(&CommunicationCallParticipant{}).Where("call_id=? AND state IN ?", session.CallID, recordingSubjectStates).
+			Where("user_id IN (?)", tx.Model(&Membership{}).Select("user_id").Where("company_id=? AND active=?", session.CompanyID, true)).
+			Where("user_id NOT IN (?)", tx.Model(&ConnectCaptionConsent{}).Select("user_id").Where("session_id=?", session.ID)).
+			Distinct().Order("user_id").Pluck("user_id", &users).Error
+		return users, e
+	}
+	if users, e := missing(tx); e != nil || len(users) == 0 {
+		return e
+	}
+	return tx.Transaction(func(tx *gorm.DB) error {
+		var locked ConnectCaptionSession
+		if e := lockCommunicationRow(tx, "UPDATE").First(&locked, "id=?", session.ID).Error; e != nil || locked.State != captionActive {
+			return e
+		}
+		users, e := missing(tx)
+		if e != nil {
+			return e
+		}
+		for _, user := range users {
+			if e := tx.Create(&ConnectCaptionConsent{SessionID: session.ID, UserID: user, CompanyID: session.CompanyID, Decision: transcriptConsentGranted, Source: "requester", Version: 1, DecidedAt: now}).Error; e != nil {
+				return e
+			}
+			if e := captionAudit(tx, session, session.RequestedBy, "connect_call_captions_consent", map[string]any{"decision": ""}, map[string]any{"decision": transcriptConsentGranted, "source": "requester", "userId": user}); e != nil {
+				return e
+			}
+		}
+		return nil
+	})
+}
+
 // captionTargets are the people who consented and are connected to the call,
 // with the identity of their active join grant.
 func captionTargets(tx *gorm.DB, session ConnectCaptionSession) (map[string]captionTarget, map[string]int64, error) {
@@ -599,6 +641,9 @@ func (c *captionRuntime) sync(ctx context.Context, run *captionRun, now time.Tim
 		if e := admitMinutesPeople(c.s.db.WithContext(ctx), session, now); e != nil {
 			return e
 		}
+	} else if e := c.s.includeEveryone(c.s.db.WithContext(ctx), session, now.UTC()); e != nil {
+		c.stopSpeakers(run, false)
+		return e
 	}
 	targets, granted, e := captionTargets(c.s.db.WithContext(ctx), session)
 	if e != nil {
@@ -773,12 +818,84 @@ func (c *captionRuntime) enqueue(run *captionRun, sp *captionSpeaker, audio *cap
 		c.line.take(u)
 		return
 	}
+	c.lineMu.Lock()
+	queued := false
 	select {
 	case c.queue <- u:
+		queued = true
 	default:
+	}
+	c.lineMu.Unlock()
+	if !queued {
 		u.settle()
 		c.gap(run)
 	}
+}
+
+// captionPackLimit and captionPackSilence: the model works through a window of
+// 30 s in any case, so what one person said meanwhile goes together.
+const (
+	captionPackLimit   = 28 * time.Second
+	captionPackSilence = time.Second
+)
+
+// companions takes what the same person said after u and still waits, in
+// order, as long as it fits into one window. So a person who speaks fast does
+// not fill the queue, and the model hears whole thoughts.
+func (c *captionRuntime) companions(u *captionUtterance) []*captionUtterance {
+	if _, ok := c.s.opts.CaptionEngine.(captionPackEngine); !ok {
+		return nil
+	}
+	c.lineMu.Lock()
+	defer c.lineMu.Unlock()
+	var mine, rest []*captionUtterance
+	size, full := len(u.pcm), false
+	for n := len(c.queue); n > 0; n-- {
+		select {
+		case w := <-c.queue:
+			more := samplesOf(captionPackSilence) + len(w.pcm)
+			if w.speaker != u.speaker || full || size+more > samplesOf(captionPackLimit) {
+				full = full || w.speaker == u.speaker
+				rest = append(rest, w)
+				continue
+			}
+			size += more
+			mine = append(mine, w)
+		default: // another worker took it
+		}
+	}
+	for _, w := range rest {
+		c.queue <- w // there is room: nobody adds while lineMu is held
+	}
+	return mine
+}
+
+// hear gives one text for each utterance of one person.
+func (c *captionRuntime) hear(ctx context.Context, pack []*captionUtterance) ([]CaptionText, error) {
+	audio := CaptionAudio{PCM: pack[0].pcm, Language: pack[0].run.session.Language}
+	if audio.Language == "" {
+		c.lineMu.Lock()
+		audio.Before = pack[0].speaker.spoke
+		c.lineMu.Unlock()
+	}
+	if len(pack) == 1 {
+		text, e := c.s.opts.CaptionEngine.Transcribe(ctx, audio)
+		return []CaptionText{text}, e
+	}
+	pcm, clips := []int16{}, []CaptionClip{}
+	for i, u := range pack {
+		if i > 0 {
+			pcm = append(pcm, make([]int16, samplesOf(captionPackSilence))...)
+		}
+		clips = append(clips, CaptionClip{Start: len(pcm), End: len(pcm) + len(u.pcm)})
+		pcm = append(pcm, u.pcm...)
+	}
+	audio.PCM = pcm
+	texts, e := c.s.opts.CaptionEngine.(captionPackEngine).TranscribeClips(ctx, audio, clips)
+	if e == nil && len(texts) != len(pack) {
+		e = errors.New("the speech engine answered another number of sentences")
+	}
+	return texts, e
 }
 
 // gap counts an utterance that was heard but not transcribed.
@@ -790,39 +907,65 @@ func (c *captionRuntime) gap(run *captionRun) {
 	}
 }
 
-func (c *captionRuntime) transcribe(u *captionUtterance) {
-	defer u.settle()
-	if !c.slotForCaptions(u.run.ctx) {
+func (c *captionRuntime) transcribe(first *captionUtterance) {
+	pack := []*captionUtterance{first}
+	defer func() {
+		for _, u := range pack {
+			u.settle()
+		}
+	}()
+	run := first.run
+	if !c.slotForCaptions(run.ctx) {
 		return
 	}
 	defer func() { <-c.slots }()
-	ctx, cancel := context.WithTimeout(u.run.ctx, captionTranscribeTimeout)
+	// Sentences that came while this one waited for its turn go along.
+	pack = append(pack, c.companions(first)...)
+	ctx, cancel := context.WithTimeout(run.ctx, captionTranscribeTimeout)
 	defer cancel()
 	// Not even the local engine hears audio that may not be stored.
-	admitted, e := false, error(nil)
-	if ctx.Err() == nil {
-		_, admitted, e = captionAdmitted(c.s.db.WithContext(ctx), u, time.Now().UTC(), false)
+	heard := make([]*captionUtterance, 0, len(pack))
+	for _, u := range pack {
+		admitted, e := false, error(nil)
+		if ctx.Err() == nil {
+			_, admitted, e = captionAdmitted(c.s.db.WithContext(ctx), u, time.Now().UTC(), false)
+		}
+		if e != nil && ctx.Err() == nil {
+			slog.Warn("caption not checked", "session", run.session.ID, "error_class", workerErrorClass(e, "database"))
+			c.gap(run)
+		}
+		if e == nil && admitted {
+			heard = append(heard, u)
+		}
 	}
-	if e != nil && ctx.Err() == nil {
-		slog.Warn("caption not checked", "session", u.run.session.ID, "error_class", workerErrorClass(e, "database"))
-		c.gap(u.run)
-	}
-	if e != nil || !admitted {
+	if len(heard) == 0 {
 		return
 	}
-	text, e := c.s.opts.CaptionEngine.Transcribe(ctx, CaptionAudio{PCM: u.pcm, Language: u.run.session.Language})
-	if u.run.ctx.Err() != nil {
+	texts, e := c.hear(ctx, heard)
+	if run.ctx.Err() != nil {
 		return
 	}
 	if e != nil {
-		slog.Warn("caption transcription failed", "session", u.run.session.ID)
-		c.gap(u.run)
+		slog.Warn("caption transcription failed", "session", run.session.ID)
+		for range heard {
+			c.gap(run)
+		}
 		return
 	}
+	for i, u := range heard {
+		c.keep(u, texts[i])
+	}
+}
+
+// keep stores the text of one utterance and tells the people in the call.
+func (c *captionRuntime) keep(u *captionUtterance, text CaptionText) {
 	text, spoken := boundedCaptionText(text)
 	if !spoken {
 		return
 	}
+	c.lineMu.Lock()
+	u.speaker.spoke = text.Language
+	c.lineMu.Unlock()
 	sequence, e := c.store(u, text, time.Now().UTC())
 	if e != nil {
 		slog.Warn("caption not stored", "session", u.run.session.ID, "error_class", workerErrorClass(e, "database"))

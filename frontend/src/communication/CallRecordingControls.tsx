@@ -14,6 +14,7 @@ import {
   recordingPollMs,
   type CallRecordingView,
 } from '../../../shared/communication/callRecording';
+import { useBriefly } from './CallOverlay';
 import { recordingErrorText, type RecordingApi, type RecordingDecision } from './callRecordingClient';
 
 /** Recording support of a call screen (absent: the screen is as before). */
@@ -142,8 +143,9 @@ export function RecordingConsentContent({
  * The prominent banner (always visible while the server reports a recording),
  * the in-call consent sheet and the withdraw action.
  */
-export function CallRecordingBanner({ state, beside }: {
+export function CallRecordingBanner({ state, floating, beside }: {
   state: CallRecordingState;
+  floating?: boolean;
   /** The sign of the minutes: in the same line, so a second sign takes no more room. */
   beside?: ReactNode;
 }) {
@@ -153,16 +155,19 @@ export function CallRecordingBanner({ state, beside }: {
   const banner = recordingBanner(recording);
   const needsConsent = recordingNeedsConsent(recording);
   const canWithdraw = state.supported && recordingCanWithdraw(recording);
-  if (!banner && !needsConsent && !beside) return null;
-  const sign = banner && (
+  // Over the video the sentence leaves after a moment; CallMarks stays (T044).
+  const brief = useBriefly(banner ? `${banner.title} ${banner.detail}` : '');
+  const shown = banner && (!floating || brief || banner.tone !== 'live' || canWithdraw) ? banner : null;
+  if (!shown && !needsConsent && !beside) return null;
+  const sign = shown && (
     <div
       role="status"
-      aria-label={`${banner.title}. ${banner.detail}`}
-      className={`connect-recording-banner connect-recording-${banner.tone}`}
+      aria-label={`${shown.title}. ${shown.detail}`}
+      className={`connect-recording-banner connect-recording-${shown.tone}`}
     >
-      {banner.tone === 'live' && <span className="connect-recording-dot" aria-hidden="true" />}
-      <strong>{banner.title}</strong>
-      <span>{banner.detail}</span>
+      {shown.tone === 'live' && <span className="connect-recording-dot" aria-hidden="true" />}
+      <strong>{shown.title}</strong>
+      <span>{shown.detail}</span>
       {canWithdraw && (
         <Button
           className="button button-secondary button-small"

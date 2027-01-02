@@ -6,21 +6,26 @@ import (
 )
 
 // The segmenter cuts one speaker's continuous audio into utterances by
-// energy: an utterance ends after captionSilence without speech, at
-// captionMaxUtterance, or when the stream skips. Stretches without speech
+// energy: an utterance ends after captionSilence without speech, when it is
+// long already after a shorter pause (captionLong, captionBreath), at
+// captionMaxUtterance, or when the stream skips. The engine understands whole
+// sentences much better than pieces, so nothing is cut early. Stretches without speech
 // never reach the engine (it would invent words for them). It holds at most
 // one utterance of audio.
 const (
 	captionRate         = 16000
 	captionFrame        = captionRate * 30 / 1000 // 30 ms
 	captionSilence      = 600 * time.Millisecond
-	captionLeadIn       = 240 * time.Millisecond
+	captionLeadIn       = 300 * time.Millisecond
 	captionMinSpeech    = 240 * time.Millisecond
-	captionMaxUtterance = 10 * time.Second
-	captionSkip         = 400 * time.Millisecond
-	// minutesSkip: chunks are timed by their arrival, so sound that comes late
-	// and in a burst looks like a pause. Nobody waits for the minutes, so they
-	// allow more of it before they cut a sentence in two.
+	captionLong         = 10 * time.Second
+	captionBreath       = 240 * time.Millisecond
+	captionMaxUtterance = 20 * time.Second
+	// captionSkip: chunks are timed by their arrival, so sound that comes late
+	// and in a burst looks like a pause.
+	captionSkip = time.Second
+	// minutesSkip: nobody waits for the minutes, so they allow more of it before
+	// they cut a sentence in two.
 	minutesSkip = 1200 * time.Millisecond
 	// captionSpeechPower is the mean square of a frame that counts as speech
 	// (an RMS of 330, about -40 dBFS).
@@ -111,7 +116,8 @@ func (g *captionSegmenter) push(chunk CaptionChunk) []captionSpeech {
 			g.buffer = append(g.buffer[:0], g.buffer[drop:]...)
 			g.scanned = len(g.buffer)
 			g.at = g.at.Add(lengthOf(drop))
-		case g.speech > 0 && (g.quiet*captionFrame >= samplesOf(captionSilence) || len(g.buffer) >= samplesOf(captionMaxUtterance)):
+		case g.speech > 0 && (g.quiet*captionFrame >= samplesOf(captionSilence) || len(g.buffer) >= samplesOf(captionMaxUtterance) ||
+			len(g.buffer) >= samplesOf(captionLong) && g.quiet*captionFrame >= samplesOf(captionBreath)):
 			if u := g.finish(); u != nil {
 				out = append(out, *u)
 			}

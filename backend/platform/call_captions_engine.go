@@ -24,10 +24,12 @@ import (
 // cloud engine and no setting to name one.
 
 // CaptionAudio is one utterance: 16 kHz mono PCM. Language "" lets the engine
-// detect it.
+// detect it. Before is the language that this person spoke just now ("": not
+// known): a short sentence alone says little about its language.
 type CaptionAudio struct {
 	PCM      []int16
 	Language string
+	Before   string
 }
 
 // CaptionText is what the engine heard; times count from the utterance start.
@@ -205,6 +207,7 @@ func captionSetting(name string, fallback, low, high int) (int, error) {
 // reaches this server process), CAPTIONS_AUDIO_RATE and
 // CAPTIONS_AUDIO_CHANNELS (the PCM format of track egress), and the bounds
 // CAPTIONS_CONCURRENCY and CAPTIONS_MAX_SESSIONS.
+// CAPTIONS_ASK_EACH_PERSON=true asks each person before they are captioned.
 //
 // With SPEECH_URL the engine is the speech service at that private http://
 // or https:// address (SPEECH_TOKEN: the secret shared with it). Without it
@@ -298,13 +301,7 @@ func configureCaptions(options *Options) error {
 		}
 	}
 	var engine CaptionEngine
-	if speech != "" && !minutes {
-		// Without minutes live captions stay as they were.
-		engine = newLocalCaptionEngine()
-	}
-	if engine != nil {
-		slog.Info("live captions use the local speech engine, because minutes are off")
-	} else if speech != "" {
+	if speech != "" {
 		if engine, e = newSpeechCaptionEngine(speech, token); e != nil {
 			return e
 		}
@@ -314,6 +311,7 @@ func configureCaptions(options *Options) error {
 	}
 	options.CaptionEngine = engine
 	options.CaptionAudio = newLiveKitCaptionAudio(*options, strings.TrimSuffix(base.String(), "/"), rate, channels)
+	options.CaptionAsk = os.Getenv("CAPTIONS_ASK_EACH_PERSON") == "true"
 	options.CaptionCompanies, options.CaptionConcurrency, options.CaptionMaxSessions = companies, concurrency, sessions
 	return nil
 }
