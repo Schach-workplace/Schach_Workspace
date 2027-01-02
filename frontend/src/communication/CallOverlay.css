@@ -1,0 +1,74 @@
+/* The video has the whole place between the top line and the buttons. What
+   people must know stands on it for a moment, and captions stand on it like
+   subtitles. Nothing here takes room away from the video. */
+.call-marks { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; list-style: none; color: var(--call-ink); font-size: 13px; }
+.call-marks li { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.call-mark-dot { fill: #f4473a; color: #f4473a; }
+.connect-call-compact .dialog-header > .call-head-status { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; }
+@media (prefers-reduced-motion: no-preference) {
+  .call-mark-dot { animation: connect-recording-pulse 1.6s ease-in-out infinite; }
+}
+
+.connect-call-compact .connect-direct-stage { position: relative; }
+/* The open More menu lies over the captions */
+.connect-call-compact .connect-direct-dock { z-index: 4; }
+.call-over { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 20px 20px 22px; pointer-events: none; }
+.call-over > .connect-call-recording { display: contents; }
+.call-over > .connect-call-recording > * { pointer-events: auto; }
+.call-over .connect-recording-banner { max-width: min(520px, 100%); border: 0; border-radius: 10px; background: #222527f2; color: #fff; box-shadow: 0 2px 10px rgb(0 0 0 / 35%); }
+.call-over .connect-recording-error { box-shadow: inset 0 0 0 2px #f4473a; }
+.call-over .connect-recording-consent { max-width: min(480px, 100%); max-height: 100%; overflow: auto; }
+.call-over .connect-caption-line { display: flex; align-items: flex-end; justify-content: center; gap: 8px; width: min(760px, 100%); margin: auto auto 0; pointer-events: none; }
+.call-over .connect-caption-line > * { pointer-events: auto; }
+.call-over .connect-caption-settings { margin: auto auto 0; border-color: var(--call-border); background: var(--call-surface); color: var(--call-ink); }
+.call-over .connect-caption-settings ~ .connect-caption-line { margin-top: 0; }
+.call-over .connect-captions { flex: 0 1 auto; min-width: 0; max-height: min(5.9em, 34dvh); box-shadow: 0 2px 10px rgb(0 0 0 / 35%); }
+.call-over .connect-captions p:last-child { margin-bottom: 0; }
+.call-over .connect-caption-tools { flex: none; flex-wrap: nowrap; gap: 6px; }
+.call-over .connect-caption-tools .button { display: grid; place-items: center; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: #222527e6; color: #fff; }
+.call-over .connect-caption-tools .button:hover { background: #3a4043; }
+.call-over .connect-caption-tools .button:focus-visible { outline: 2px solid var(--call-focus); outline-offset: 2px; }
+.call-over .connect-caption-tools .button > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* The own small picture stands at the bottom right of a call of two */
+@media (min-width: 761px) {
+  .connect-direct-call .call-over .connect-caption-line { max-width: calc(100% - 440px); }
+}
+.connect-call-compact .connect-call-video > :is(.connect-call-degraded, .connect-hint) { position: absolute; z-index: 2; top: 12px; left: 50%; width: max-content; max-width: calc(100% - 24px); margin: 0; transform: translateX(-50%); }
+.connect-call-compact .connect-call-video { position: relative; }
+/* The top line and the picture of the person go on saying it */
+.connect-call-compact .connect-call-video > .connect-call-degraded { animation: call-notice-leaves 0.3s 8s forwards; }
+/* The orange button "Stop sharing" stays */
+.connect-call-compact .connect-direct-share-notice { animation: call-notice-leaves 0.3s 8s forwards; }
+@keyframes call-notice-leaves { to { opacity: 0; visibility: hidden; } }
+.connect-call-compact .connect-call-video > .connect-hint { padding: 4px 12px; border-radius: 999px; background: #222527f2; color: #fff; }
+.connect-call-compact .connect-direct-notices { position: absolute; z-index: 4; bottom: calc(100% + 8px); left: 50%; width: max-content; max-width: min(560px, 100% - 24px); padding: 6px 12px; border-radius: 10px; background: #222527f2; box-shadow: 0 2px 10px rgb(0 0 0 / 35%); transform: translateX(-50%); }
+.connect-call-compact .connect-direct-notices > p { margin: 0; }
+.connect-call-compact .connect-direct-notices:not(:has(> :not(.sr-only))) { padding: 0; background: none; box-shadow: none; }
+
+/* More of the window for the picture */
+.connect-conversation-call .connect-call-main.connect-direct-stage { padding: 6px 10px; }
+.connect-meeting-call .connect-call-video-meeting.connect-call-video { padding: 6px 10px; }
+.connect-call-compact .connect-call-video .connect-call-stage-main { padding: 4px; }
+.connect-call-compact .connect-call-video-pair .connect-call-stage-main { padding: 0; }
+.connect-call-compact .connect-call-video .connect-call-pin { min-height: 44px; padding: 0; border-radius: 50%; }
+.connect-call-compact .connect-call-video .connect-call-pin:not([aria-pressed='true']) { border-color: transparent; background: rgb(34 37 39 / 75%); color: #fff; }
+.connect-call-compact .connect-call-video .connect-call-pin:hover:not([aria-pressed='true']) { background: #3a4043; }
+
+/* A meeting: the names stand on the pictures, and with one other person the
+   own picture floats, as in a call of two */
+.connect-call-compact.connect-meeting-call .connect-call-video-meeting .connect-call-tile { position: relative; }
+.connect-call-compact.connect-meeting-call .connect-call-video-meeting .connect-call-tile figcaption { position: absolute; z-index: 1; inset: auto 0 0; padding: 4px 8px; border-radius: 0 0 12px 12px; background: linear-gradient(transparent, rgb(0 0 0 / 70%)); color: #fff; }
+.connect-call-compact.connect-meeting-call .connect-call-speaker:has(> .connect-call-strip > .connect-call-tile:only-child) { position: relative; }
+.connect-call-compact.connect-meeting-call .connect-call-speaker > .connect-call-strip:has(> .connect-call-tile:only-child) { position: absolute; z-index: 2; inset: auto 12px 52px auto; flex: none; width: min(clamp(104px, 17vw, 220px), 34%); height: auto; overflow: visible; }
+.connect-call-compact.connect-meeting-call .connect-call-speaker > .connect-call-strip > .connect-call-tile:only-child { width: 100%; border-radius: 12px; box-shadow: 0 0 0 1px #737d72, 0 8px 20px rgb(0 0 0 / 32%); }
+@media (min-width: 761px) {
+  .connect-call-compact.connect-meeting-call .connect-direct-stage:has(.connect-call-strip > .connect-call-tile:only-child) .call-over .connect-caption-line { max-width: calc(100% - 500px); }
+}
+@media (max-width: 380px) {
+  .connect-call-compact .connect-direct-dock .connect-direct-actions { gap: 1px; }
+}
+@media (max-width: 760px) {
+  .call-over { padding: 46px 12px 14px; }
+  .connect-conversation-call .connect-call-main.connect-direct-stage,
+  .connect-call-compact.connect-meeting-call .connect-call-video-meeting.connect-call-video { padding: 4px; }
+}

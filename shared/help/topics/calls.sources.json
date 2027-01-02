@@ -128,7 +128,9 @@
   "turn-on-live-captions": {
     "web": [
       "frontend/src/communication/Calls.tsx",
-      "frontend/src/communication/CallCaptions.tsx"
+      "frontend/src/communication/CallCaptions.tsx",
+      "frontend/src/communication/CallOverlay.tsx",
+      "frontend/src/communication/CallDock.tsx"
     ],
     "app": [
       "mobile/src/features/chat/ConversationTopBar.tsx",
