@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import weakref
 from unittest import mock
 from urllib.parse import quote
 
@@ -351,6 +352,90 @@ class BlockedCase(ServiceCase):
         thread.start()
         self.assertTrue(self.model.entered.wait(5))
         return first, thread
+
+
+class ModelRestTest(BlockedCase):
+    load = False
+
+    def begin(self, seconds):
+        """Each load is a new holder of the model, so that the test sees whether the service still keeps one."""
+        self.made = []
+
+        class Loaded(FakeModel):
+            pass
+
+        def make():
+            if self.broken:
+                raise MemoryError('provider text')
+            one = Loaded()
+            one.gate, one.entered = self.model.gate, self.model.entered
+            self.made.append(weakref.ref(one))
+            return one
+        self.broken = False
+        self.service._rest.seconds = seconds
+        self.service.start_loading(make, IDENTITY).join(5)
+
+    def until(self, check):
+        for _ in range(500):
+            if check():
+                return True
+            threading.Event().wait(0.01)
+        return False
+
+    def asleep(self):
+        return all(one() is None for one in self.made)
+
+    def rest(self):
+        return self.call('POST', '/rest')[:2]
+
+    def test_rests_after_a_quiet_moment_and_comes_back(self):
+        self.begin(0.05)
+        self.assertTrue(self.until(self.asleep))  # also when nobody ever spoke
+        self.assertEqual(self.call('GET', '/health')[0], 200)  # it is ready all the same, and health does not wake it
+        self.assertEqual(len(self.made), 1)
+        self.assertEqual(self.call('POST', '/transcribe', pcm(1))[0], 200)
+        self.assertEqual(len(self.made), 2)
+        self.assertTrue(self.until(self.asleep))
+
+    def test_rests_at_once_when_the_app_asks(self):
+        self.begin(60)
+        self.assertEqual(self.call('POST', '/transcribe', pcm(1))[0], 200)
+        self.assertFalse(self.asleep())
+        self.assertTrue(self.until(lambda: self.rest() == (200, {'resting': True})))
+        self.assertTrue(self.asleep())
+        self.assertEqual(self.rest(), (200, {'resting': True}))
+        self.assertEqual(self.call('POST', '/transcribe', pcm(1))[0], 200)
+        self.assertEqual(self.call('GET', '/rest')[0], 405)
+
+    def test_never_rests_while_somebody_is_heard(self):
+        self.model.gate = threading.Event()
+        self.begin(0.05)
+        first = {}
+        thread = threading.Thread(target=lambda: first.update(answer=self.call('POST', '/transcribe', pcm(1))[:2]))
+        thread.start()
+        self.assertTrue(self.model.entered.wait(5))
+        self.assertEqual(self.rest(), (200, {'resting': False}))
+        threading.Event().wait(0.2)
+        self.assertFalse(self.asleep())
+        self.model.gate.set()
+        thread.join(10)
+        self.assertEqual(first['answer'][0], 200)
+        self.assertTrue(self.until(self.asleep))
+
+    def test_stays_without_the_setting(self):
+        self.begin(0)
+        self.assertEqual(self.call('POST', '/transcribe', pcm(1))[0], 200)
+        self.assertEqual(self.rest(), (200, {'resting': False}))
+        self.assertEqual(len(self.made), 1)
+
+    def test_no_memory_to_come_back_is_a_failure_that_passes(self):
+        self.begin(60)
+        self.assertEqual(self.rest(), (200, {'resting': True}))
+        self.broken = True
+        self.assertEqual(self.call('POST', '/transcribe', pcm(1))[:2], (500, {'error': 'failed'}))
+        self.broken = False
+        self.assertEqual(self.call('POST', '/transcribe', pcm(1))[0], 200)
+        self.assertNotIn('provider text', ' '.join(self.lines))
 
 
 class BusyTest(BlockedCase):

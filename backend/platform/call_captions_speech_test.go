@@ -75,14 +75,16 @@ func (s *speechStub) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case token != "" && r.Header.Get("Authorization") != "Bearer "+token:
 		speechAnswer(401, `{"error":"unauthorized"}`)(w, r)
-	case !in(r.URL.Path, "/health", "/languages", "/transcribe"):
+	case !in(r.URL.Path, "/health", "/languages", "/transcribe", "/rest"):
 		speechAnswer(404, `{"error":"not_found"}`)(w, r)
-	case (r.URL.Path == "/transcribe") != (r.Method == http.MethodPost):
+	case in(r.URL.Path, "/transcribe", "/rest") != (r.Method == http.MethodPost):
 		speechAnswer(405, `{"error":"method_not_allowed"}`)(w, r)
 	case loading:
 		speechAnswer(503, `{"error":"not_ready"}`)(w, r)
 	case r.URL.Path == "/health":
 		speechAnswer(200, `{"ok":true,"identity":`+string(identity)+`,"workers":3}`)(w, r)
+	case r.URL.Path == "/rest":
+		speechAnswer(200, `{"resting":true}`)(w, r)
 	case r.URL.Path == "/languages":
 		speechAnswer(200, `{"languages":`+languages+`}`)(w, r)
 	case transcribe != nil:

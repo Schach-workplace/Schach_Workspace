@@ -176,10 +176,24 @@ func (f *summaryFixture) written(c *http.Cookie) map[string]any {
 func (f *summaryFixture) told() []Notification {
 	f.t.Helper()
 	var rows []Notification
-	if e := f.s.db.Where("company_id=? AND kind=?", f.cid, minutesReadyKind).Order("user_id").Find(&rows).Error; e != nil {
+	if e := f.s.db.Where("company_id=? AND kind=? AND title=?", f.cid, minutesReadyKind, minutesReadyTitle).Order("user_id").Find(&rows).Error; e != nil {
 		f.t.Fatal(e)
 	}
 	return rows
+}
+
+// toldText: how many updates each person has about a text without a summary.
+func (f *summaryFixture) toldText() map[string]int {
+	f.t.Helper()
+	var rows []Notification
+	if e := f.s.db.Where("company_id=? AND kind=? AND title=?", f.cid, minutesReadyKind, minutesTextTitle).Find(&rows).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	people := map[string]int{}
+	for _, n := range rows {
+		people[n.UserID]++
+	}
+	return people
 }
 
 func (f *summaryFixture) roomLines() []Message {
@@ -438,7 +452,7 @@ func TestMinutesSummaryModelDownAndBack(t *testing.T) {
 	f.toldOnce()
 }
 
-func TestMinutesSummaryFailsAfterThreeTriesAndTheHostRetries(t *testing.T) {
+func TestMinutesSummaryFailsAfterTheLastTryAndTheHostRetries(t *testing.T) {
 	f := newSummaryFixture(t)
 	addPerson(t, f.s, f.ownerC, f.cid, "minutes-admin@example.com", "admin")
 	adminC := login(t, f.s, "minutes-admin@example.com")
@@ -467,6 +481,10 @@ func TestMinutesSummaryFailsAfterThreeTriesAndTheHostRetries(t *testing.T) {
 	if len(f.told())+len(f.recapRows())+len(f.roomLines()) != 0 {
 		t.Fatal("told about minutes that are not there")
 	}
+	// The text is there, and everybody who took part is told once.
+	if got := f.toldText(); len(got) != 2 || got[f.owner] != 1 || got[f.member] != 1 {
+		t.Fatal("told about the text", got)
+	}
 	for name, c := range map[string]*http.Cookie{"member": f.memberC, "peer": f.peerC} {
 		if st, b := f.retry(c); st != 403 {
 			t.Fatal(name, st, b)
@@ -478,6 +496,16 @@ func TestMinutesSummaryFailsAfterThreeTriesAndTheHostRetries(t *testing.T) {
 		}
 	}
 	f.state(summaryFailed, summaryTries, "internal")
+	// The host tries again and it fails again: nobody hears the same twice.
+	f.retry(f.ownerC)
+	for range summaryTries {
+		f.write(true)
+		f.due()
+	}
+	f.state(summaryFailed, summaryTries, "internal")
+	if got := f.toldText(); len(got) != 2 || got[f.owner] != 1 || got[f.member] != 1 {
+		t.Fatal("told twice about the text", got)
+	}
 	f.model.answer = shortMinutes
 	for range 2 {
 		st, b := f.retry(f.ownerC)
@@ -591,7 +619,7 @@ func TestMinutesSummaryLosesItsClaimWhileTheModelWorks(t *testing.T) {
 	}
 }
 
-func TestMinutesSummaryEndsAfterThreeCrashes(t *testing.T) {
+func TestMinutesSummaryEndsAfterTheLastCrash(t *testing.T) {
 	f := newSummaryFixture(t)
 	for range summaryTries {
 		if job, e := f.s.claimSummary(t.Context()); e != nil || job == nil {
@@ -817,4 +845,43 @@ func TestMinutesTextHelpers(t *testing.T) {
 	if n := len(text.claims[0].SourceKeys); n != 5 {
 		t.Fatalf("%d sentences for an entry", n)
 	}
+}
+
+// Both models at once do not fit on a small server, so the speech model rests
+// before the summary begins. A service that is away changes nothing.
+func TestMinutesSummaryLetsTheSpeechModelRest(t *testing.T) {
+	stub := newSpeechStub(t)
+	stub.set(func(s *speechStub) { s.token = "secret" })
+	engine := speechEngine(t, stub.server.URL, "secret")
+	t.Run("it rests", func(t *testing.T) { summaryAfterRest(t, stub, engine) })
+	stub.server.Close()
+	t.Run("the service is away", func(t *testing.T) {
+		f := newSummaryFixture(t)
+		f.s.opts.CaptionEngine = engine
+		f.write(true)
+		f.state(summaryDone, 1, "")
+	})
+}
+
+func summaryAfterRest(t *testing.T, stub *speechStub, engine CaptionEngine) {
+	f := newSummaryFixture(t)
+	f.s.opts.CaptionEngine = engine
+	rests := func() (n int) {
+		stub.set(func(s *speechStub) {
+			for _, c := range s.calls {
+				if c.path == "/rest" && c.method == "POST" && c.header.Get("Authorization") == "Bearer secret" {
+					n++
+				}
+			}
+		})
+		return n
+	}
+	f.model.answer = func(in GroundedInput) (string, error) {
+		if rests() != 1 {
+			t.Error("the summary began before the speech model was asked to rest")
+		}
+		return shortMinutes(in)
+	}
+	f.write(true)
+	f.state(summaryDone, 1, "")
 }

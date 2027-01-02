@@ -55,7 +55,9 @@ CMD ["--addr", ":8080", "--frontend", "/app/web"]
 # packages as `intelligence`, without the Go server and the website. It loads the model once.
 FROM speech-base AS speech
 COPY --chmod=0644 backend/tools/whisper_transcribe.py backend/tools/speech_server.py /app/tools/
-ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# MALLOC_MMAP_THRESHOLD_: large blocks go back to the computer as soon as they are free. The turbo model then needs
+# 1.0 GB in place of 1.9 GB, and is about a fifth slower (docs/meeting-minutes/MODEL.md).
+ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 MALLOC_MMAP_THRESHOLD_=1048576
 WORKDIR /app/tools
 # Not root. The same UID/GID as the app, so that the model folder of the app can be read as it is.
 USER 100:101

@@ -1,6 +1,6 @@
 # Speech service
 
-The speech service turns spoken sentences of a meeting into text for the minutes. It is one container, named `speech`. It loads the speech model once when it starts and keeps it in memory. The old way started a new program for every sentence and loaded the model again each time.
+The speech service turns spoken sentences of a meeting into text for the minutes. It is one container, named `speech`. It loads the speech model when it starts and keeps it in memory while people speak. After a quiet moment, or when a summary begins, the model leaves the memory, and the next sentence brings it back in about 15 seconds. The old way started a new program for every sentence and loaded the model again each time.
 
 Only the app talks to it, over a private Docker network. It has no port on the server and no way to the internet.
 
@@ -21,6 +21,7 @@ The contract (routes, fields, error codes) is in `docs/meeting-minutes/DECISIONS
 | `SPEECH_CPUS` | CPUs the container may use. Not more than the server has, or Docker refuses to start it | `4` |
 | `SPEECH_CPU_SHARES` | Its part of the CPU when the computer has too much to do. Everything else has 1024 | `256` |
 | `SPEECH_MEMORY` | Memory limit | `4g` |
+| `SPEECH_IDLE` | Seconds without speech after which the model leaves the memory. `0`: it always stays | `120` |
 | `SPEECH_WORKERS` | Requests worked on at the same time. The app asks for this number and never sends more | `2` |
 | `SPEECH_LANGUAGES` | Languages that people speak in meetings. Empty: every language of the model | `en,hi,mr` |
 | `SPEECH_THREADS` | CPU threads for one sentence. Workers times threads should not be more than `SPEECH_CPUS` | `2` |
@@ -53,7 +54,7 @@ The model always works through a window of 30 seconds. So the app sends several 
 
 - **The website goes first.** In a test with a full meeting the service took every CPU. The database got none, and the website did not answer for minutes. So the container has `cpu_shares: 256`, a quarter of the usual share. This only counts while there is too little CPU. On a quiet computer the service still gets all of `SPEECH_CPUS`.
 - **The app does not wait for the service** (`service_started`, not `service_healthy`). Before, a missing model or a wrong checksum kept the whole website down. Now only the minutes wait: the sentences stay on the disk until the service is there.
-- **Memory.** The speech model takes about 1.8 GB. The model that writes the summary (`deploy/compose.intelligence.yaml`) takes about 2.6 GB more while it works. On a computer with 6 GB for everything the summary model was killed. Plan 8 GB or more when both run on one server.
+- **Memory.** The speech model takes about 1.0 GB, and 1.7 GB for a moment while it is loaded. The model that writes the summary (`deploy/compose.intelligence.yaml`) takes about 3.7 GB while it works. On a computer with 6 GB for everything the summary model was killed while both were loaded. So the app asks the speech model to rest (`POST /rest`) before it writes a summary. When another meeting speaks at that time, both are needed at once: plan 8 GB or more for a server with many meetings. A summary that fails is tried again 7 times within about 8 hours.
 - **A busy computer.** One pass can take up to 60 seconds then. The app waits up to 4 minutes for an answer, and when answers are slow it sends one request at a time. When the app gives up or stops, the service drops the request before the next pass of the model. A pass that runs already cannot be stopped.
 
 ## The model folder

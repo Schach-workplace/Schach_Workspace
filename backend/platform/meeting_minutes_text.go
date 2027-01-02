@@ -98,7 +98,7 @@ func clipBytes(text string, max int) string {
 // call, so a lost one stops the work. Other users of the model come in turn
 // between two calls.
 func (s *Server) minutesModel(ctx context.Context, job *summaryJob, operation IntelligenceOperation) askRecapModel {
-	timeout := recapCallTimeout
+	timeout := summaryCallTimeout
 	if c := s.opts.Intelligence; c.SummaryTimeout > 0 && c.SummaryTimeout < timeout {
 		timeout = c.SummaryTimeout
 	}

@@ -44,7 +44,9 @@ func newLocalOllama(address, model string) (*LocalOllama, error) {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
-	transport.ResponseHeaderTimeout = 120 * time.Second
+	// The answer comes in one piece, so this is the longest that any call may
+	// take. Every caller sets its own shorter limit.
+	transport.ResponseHeaderTimeout = summaryCallTimeout + time.Minute
 	configHash, _ := intelligenceHash([]any{"selected-grounding-prompt-v1-three-items", "intelligence-schema-v1", 8192, 6144, 1024, 0, 1, false, false, false, false, meetingRecapPromptVersion})
 	identity := ProviderIdentity{ConfigHash: configHash}
 	switch model {

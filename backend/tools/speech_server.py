@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Speech service of the meeting minutes: the model is loaded once and stays in memory.
+"""Speech service of the meeting minutes: the model is loaded once. It stays in memory, or rests after a quiet moment
+(--idle) and comes back with the next sentence.
 
 Contract: docs/meeting-minutes/DECISIONS.md, section "Speech service". Plain HTTP on a private
 network. No model-name resolution, no URL, no download, no file of the sound, and no log of the
@@ -7,6 +8,8 @@ sound, the text or the hints.
 """
 import argparse
 import collections
+import ctypes
+import gc
 import hashlib
 import hmac
 import json
@@ -43,7 +46,7 @@ SOCKET_TIMEOUT_SECONDS = 60
 DRAIN_SECONDS = 2
 # Hindi and Marathi need far more tokens than English; fast speech in them stays under this
 TOKENS_PER_SECOND = 40
-ROUTES = {'/health': 'GET', '/languages': 'GET', '/transcribe': 'POST'}
+ROUTES = {'/health': 'GET', '/languages': 'GET', '/transcribe': 'POST', '/rest': 'POST'}
 _LANGUAGE = re.compile(r'^[a-z]{2,3}$')
 _NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
 _SHA256 = re.compile(r'^[0-9a-f]{64}$')
@@ -251,24 +254,104 @@ class WorkerLine:
             self._changed.notify_all()
 
 
+def give_memory_back():
+    """Python and the C library keep what the model used. This returns it to the computer."""
+    gc.collect()
+    try:
+        ctypes.CDLL('libc.so.6').malloc_trim(0)
+    except (OSError, AttributeError):  # not glibc
+        pass
+
+
+class ModelRest:
+    """Takes the model out of the memory when nobody speaks: after a quiet moment, or when the app asks because the
+    model that writes the summary needs the room. The next sentence makes it again, which needs no new check of the
+    files: the folder is mounted read-only. The unload_model of the library is not used: on a processor it freed
+    almost nothing. seconds 0: the model always stays."""
+
+    def __init__(self, seconds, log):
+        self.seconds = seconds
+        self.log = log
+        self.model = None
+        self._make = None
+        self._users = 0
+        self._timer = None
+        self._lock = threading.Lock()
+
+    def begin(self, make, model):
+        """The model is loaded for the first time, and nobody speaks yet."""
+        with self._lock:
+            self._make, self.model = make, model
+            self._arm()
+
+    def wake(self):
+        """The model. It stays at least until done is called."""
+        with self._lock:
+            self._stop_timer()
+            if self.model is None:
+                started = time.monotonic()
+                self.model = self._make()
+                self.log('speech model=awake ms=%d' % round((time.monotonic() - started) * 1000))
+            self._users += 1
+            return self.model
+
+    def done(self):
+        with self._lock:
+            self._users -= 1
+            self._arm()
+
+    def rest(self):
+        """Rest now, unless somebody is heard. Returns whether the model is out of the memory."""
+        with self._lock:
+            if self.seconds and not self._users:
+                self._stop_timer()
+                self._drop()
+            return self._make is not None and self.model is None
+
+    def _stop_timer(self):
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+
+    def _arm(self):
+        if not self.seconds or self._users or self._timer is not None or self.model is None:
+            return
+        timer = threading.Timer(self.seconds, lambda: self._quiet(timer))
+        timer.daemon = True
+        self._timer = timer
+        timer.start()
+
+    def _quiet(self, timer):
+        with self._lock:
+            if self._timer is timer and not self._users:  # else somebody spoke meanwhile
+                self._timer = None
+                self._drop()
+
+    def _drop(self):
+        if self.model is not None:
+            self.model = None
+            give_memory_back()
+            self.log('speech model=asleep')
+
+
 def _stderr_log(line):
     print(line, file=sys.stderr, flush=True)
 
 
 class SpeechService:
     def __init__(self, token='', workers=2, busy_wait=BUSY_WAIT_SECONDS, max_waiting=MAX_WAITING,
-                 log=None, to_samples=None, only=()):
+                 log=None, to_samples=None, only=(), idle=0):
         self.token = (token or '').encode('utf-8')
         self.busy_wait = busy_wait
         self.log = log or _stderr_log
         self.to_samples = to_samples or pcm_to_samples
         self.on_load_failure = lambda: os._exit(2)
-        self.model = None
         self.identity = ''
         self.only = tuple(only)  # empty: every language of the model
         self.languages = []
         self._ready = threading.Event()
         self.workers = workers
+        self._rest = ModelRest(idle, self.log)
         self._workers = WorkerLine(workers)
         self._slots = threading.BoundedSemaphore(workers + max_waiting)
 
@@ -290,7 +373,8 @@ class SpeechService:
                 self.log('speech model=failed error=' + type(error).__name__)
                 self.on_load_failure()
                 return
-            self.model, self.languages, self.identity = model, languages, identity
+            self.languages, self.identity = languages, identity
+            self._rest.begin(factory, model)
             self._ready.set()
             self.log('speech model=ready identity=' + identity)
         thread = threading.Thread(target=run, name='speech-model', daemon=True)
@@ -304,11 +388,14 @@ class SpeechService:
     def leave(self):
         self._slots.release()
 
-    def _hear_language(self, samples):
+    def rest(self):
+        return self._rest.rest()
+
+    def _hear_language(self, model, samples):
         """The most likely one of the allowed languages. Marathi is otherwise often taken for Sinhala or Kannada."""
         if len(self.languages) == 1:
             return self.languages[0]
-        _, _, chances = self.model.detect_language(audio=samples)
+        _, _, chances = model.detect_language(audio=samples)
         chances = {str(code): chance for code, chance in chances}
         return max(self.languages, key=lambda code: chances.get(code, 0.0))
 
@@ -316,18 +403,20 @@ class SpeechService:
         """The text of the sound. gone says that the caller went away: the work then ends before the next run of the
         model. One run cannot be stopped; it takes one window of 30 s."""
         self._workers.take(self.busy_wait, gone)
+        model = None
         try:
             if gone():
                 raise CallerGone()
+            model = self._rest.wake()
             limit = math.ceil(len(pcm) // 2 * 1000 / SAMPLE_RATE)
             samples = self.to_samples(pcm)
             if not language and self.only:
-                language = self._hear_language(samples)
+                language = self._hear_language(model, samples)
                 if gone():
                     raise CallerGone()
             # Without these two limits one unclear sentence of ten seconds can keep a worker busy for a minute:
             # the model tries again five times and each time writes until its own limit.
-            segments, info = self.model.transcribe(
+            segments, info = model.transcribe(
                 samples, beam_size=5, vad_filter=False, condition_on_previous_text=False,
                 temperature=[0.0, 0.4], max_new_tokens=_token_limit(limit, hints),
                 language=language, hotwords=hints)
@@ -341,6 +430,9 @@ class SpeechService:
                     raise CallerGone()
             heard = str(getattr(info, 'language', '') or '')
         finally:
+            if model is not None:
+                model = segments = None  # a rest right after this must find no one who holds the model
+                self._rest.done()
             self._workers.give_back()
         answer = {'language': heard if _LANGUAGE.match(heard) else (language or ''),
                   'text': ' '.join(text for _, _, text in parts),
@@ -444,6 +536,8 @@ def make_handler(service):
                 return self._send(503, {'error': 'not_ready'})
             if route == '/health':
                 return self._send(200, {'ok': True, 'identity': service.identity, 'workers': service.workers})
+            if route == '/rest':
+                return self._send(200, {'resting': service.rest()})
             if route == '/languages':
                 return self._send(200, {'languages': service.languages})
             return self._transcribe()
@@ -551,6 +645,8 @@ def main(argv=None):
     p.add_argument('--threads', default=4, type=_bounded(1, 64), help='CPU threads of one transcription')
     p.add_argument('--languages', default=(), type=_languages,
                    help='languages that people speak, such as en,hi,mr. Empty: every language of the model')
+    p.add_argument('--idle', default=0, type=_bounded(0, 86400),
+                   help='seconds without speech after which the model leaves the memory. 0: it stays')
     args = p.parse_args(argv)
     set_offline()
     log = _stderr_log
@@ -571,7 +667,8 @@ def main(argv=None):
     token = os.environ.get('SPEECH_TOKEN', '').strip()
     if not token:
         log('speech warning: SPEECH_TOKEN is empty, every caller on the network is accepted')
-    service = SpeechService(token=token, workers=args.workers, log=log, only=args.languages)
+    service = SpeechService(token=token, workers=args.workers, log=log, only=args.languages,
+                            idle=args.idle)
     try:
         httpd = make_server(service, *args.listen)
     except OSError:

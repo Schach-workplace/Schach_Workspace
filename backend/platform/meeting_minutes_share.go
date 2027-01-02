@@ -16,6 +16,7 @@ const (
 	// minutesReadyKind is the kind of the update in the Inbox.
 	minutesReadyKind  = "minutes_ready"
 	minutesReadyTitle = "Minutes are ready"
+	minutesTextTitle  = "The text of the meeting is ready" // there is no summary
 	minutesReadyLine  = "The minutes of this meeting are ready."
 	// minutesReadyPrefix starts the client id of the line in the room.
 	minutesReadyPrefix = minutesReadyKind + ":"
@@ -262,10 +263,11 @@ func companyPeople(tx *gorm.DB, companyID string) (*access, error) {
 }
 
 // tellMinutesReady writes one update for everybody who took part and can open
-// the minutes now, and one line in the room. It runs in the transaction that
+// the minutes now, and one line in the room when they have a summary or never
+// will (minutesReadyTitle). It runs in the transaction that
 // finishes the minutes, so it happens once. It says the name of the meeting
 // and nothing of what was said.
-func (s *Server) tellMinutesReady(tx *gorm.DB, scope *conversationScope, session ConnectCaptionSession) error {
+func (s *Server) tellMinutesReady(tx *gorm.DB, scope *conversationScope, session ConnectCaptionSession, title string) error {
 	company, e := companyPeople(tx, session.CompanyID)
 	if e != nil {
 		return e
@@ -279,10 +281,13 @@ func (s *Server) tellMinutesReady(tx *gorm.DB, scope *conversationScope, session
 		return e
 	}
 	for _, user := range sortedPeople(people) {
-		if e := tx.Create(&Notification{ID: newID("not"), CompanyID: session.CompanyID, UserID: user, Title: minutesReadyTitle, Body: name, Kind: minutesReadyKind, CreatedAt: nowString(),
+		if e := tx.Create(&Notification{ID: newID("not"), CompanyID: session.CompanyID, UserID: user, Title: title, Body: name, Kind: minutesReadyKind, CreatedAt: nowString(),
 			ConversationID: session.ConversationID, MeetingID: meetingID, OccurrenceID: session.OccurrenceID}).Error; e != nil {
 			return e
 		}
+	}
+	if title != minutesReadyTitle {
+		return nil
 	}
 	return s.postMinutesReady(tx, session)
 }

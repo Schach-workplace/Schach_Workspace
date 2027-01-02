@@ -116,7 +116,8 @@ try {
     await one.page.goto("/#/inbox");
     await one.page.reload();
     await one.page.getByRole("button", { name: `Open minutes: ${title}` }).first().click().catch((e) => say(one.name, "no update to open:", e.message.split("\n")[0]));
-    await one.page.getByRole("button", { name: /^See minutes/ }).first().click().catch((e) => say(one.name, "no button See minutes:", e.message.split("\n")[0]));
+    await one.page.getByRole("heading", { name: "What was agreed" }).first().waitFor()
+      .then(() => say(one.name, "one press opened the minutes")).catch((e) => say(one.name, "the minutes did not open:", e.message.split("\n")[0]));
     await sleep(2500);
     await one.picture("minutes");
   }

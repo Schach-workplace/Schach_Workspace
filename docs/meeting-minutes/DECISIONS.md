@@ -40,12 +40,13 @@ Meeting: `takeMinutes`, default true.
 
 ## Speech service (container `speech`)
 
-Plain HTTP on a private network. Python, faster-whisper, model loaded once at start.
+Plain HTTP on a private network. Python, faster-whisper. The model is loaded at start, rests when nobody speaks, and comes back with the next sentence. `/health` stays 200 while it rests.
 
 | Route | In | Out |
 |---|---|---|
 | `GET /health` | — | `200 {"ok":true,"identity":"faster-whisper/<version>/<model name>/<first 12 of model.bin sha256>","workers":2}`; `503` while the model loads |
 | `GET /languages` | — | `200 {"languages":["en","hi",…]}` |
+| `POST /rest` | — | `200 {"resting":true}`: the model is out of the memory. `false`: somebody is heard, or it always stays |
 | `POST /transcribe?language=<code or empty>` | body: sound, 16 kHz, mono, signed 16 bit little endian, at most 30 s (960,000 bytes). Header `X-Speech-Hints`: percent-encoded names and words, at most 1,000 characters, optional. Header `X-Speech-Clips`: the sentences in the sound, optional, see below | `200 {"language":"hi","text":"…","startMs":0,"endMs":4210}` |
 
 Errors are `{"error":"<code>"}`: 400 `invalid_audio` (also without `Content-Length`), 400 `invalid_language`, 400 `invalid_clips`, 401 `unauthorized`, 404 `not_found`, 405 `method_not_allowed`, 413 `too_long`, 429 `busy` (all workers busy for more than 90 s, or 32 requests already wait), 500 `failed`, 503 `not_ready`.
@@ -178,7 +179,7 @@ Minutes that the server wrote by itself count for the 5 GB of the **host** of th
 ## Summary (M3)
 
 1. A worker of its own takes finished minutes sessions. It does not use the jobs of a person (no request, no opt-in of one person), but the same local model and the same checks of the answer (`validateMeetingRecapOutput`).
-2. State on the session (added to migration 133): `minutes_state` (empty, `writing`, `done`, `failed`), `minutes_attempts`, `minutes_error`, `minutes_next_at`. A lease makes sure that only one process writes. 3 tries with a growing pause, then `failed`; the host can try again.
+2. State on the session (added to migration 133): `minutes_state` (empty, `writing`, `done`, `failed`), `minutes_attempts`, `minutes_error`, `minutes_next_at`. A lease makes sure that only one process writes. 8 tries with a growing pause (about 8 hours together, one answer may take 5 minutes), then `failed`; the host can try again. Everybody who took part then gets one update "The text of the meeting is ready".
 3. The whole record goes to the model in parts. If the parts give more points than fit, a second pass joins them. Every point keeps the sentences it comes from.
 4. The result is a recap with `origin = auto`, state approved, recipients = everybody of the company who took part. No person approved it: the audit entry says `system`, and the clients show "Not checked by a person" until the host edits it.
 5. Next steps are listed. They become tasks only when a person presses the button, as today.

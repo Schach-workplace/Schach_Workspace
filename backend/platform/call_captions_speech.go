@@ -242,12 +242,12 @@ func (h *httpCaptionEngine) verify(ctx context.Context) string {
 	var list struct {
 		Languages []string `json:"languages"`
 	}
-	problem := h.ask(ctx, "/health", &health)
+	problem := h.ask(ctx, http.MethodGet, "/health", &health)
 	if problem == "" && (!health.OK || !speechIdentity(health.Identity)) {
 		problem = "invalid_answer"
 	}
 	if problem == "" {
-		problem = h.ask(ctx, "/languages", &list)
+		problem = h.ask(ctx, http.MethodGet, "/languages", &list)
 	}
 	if problem == "" && (len(list.Languages) == 0 || len(list.Languages) > 200 || slices.ContainsFunc(list.Languages, func(code string) bool { return !captionLanguagePattern.MatchString(code) })) {
 		problem = "invalid_answer"
@@ -277,8 +277,8 @@ func speechIdentity(identity string) bool {
 	return !strings.ContainsFunc(identity, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }
 
-func (h *httpCaptionEngine) ask(ctx context.Context, path string, out any) string {
-	request, e := http.NewRequestWithContext(ctx, http.MethodGet, h.base+path, nil)
+func (h *httpCaptionEngine) ask(ctx context.Context, method, path string, out any) string {
+	request, e := http.NewRequestWithContext(ctx, method, h.base+path, nil)
 	if e != nil {
 		return "unreachable"
 	}
@@ -298,6 +298,19 @@ func (h *httpCaptionEngine) ask(ctx context.Context, path string, out any) strin
 		return "invalid_answer"
 	}
 	return ""
+}
+
+// Rest asks the service to take its model out of the memory, because another
+// model needs the room now. The service says no while somebody is heard, and
+// brings the model back with the next sentence. Nothing depends on the answer.
+func (h *httpCaptionEngine) Rest(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, speechVerifyTimeout)
+	defer cancel()
+	var answer struct {
+		Resting bool `json:"resting"`
+	}
+	problem := h.ask(ctx, http.MethodPost, "/rest", &answer)
+	slog.Debug("speech service: asked to rest", "resting", answer.Resting, "problem", problem)
 }
 
 // speechErrorCode is the service's own error code when it is well formed,

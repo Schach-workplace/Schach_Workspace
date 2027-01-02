@@ -16,6 +16,9 @@ services:
       - --threads=${SPEECH_THREADS:-2}
       # The languages that people speak in meetings. Others are never written, which saves time and wrong guesses.
       - --languages=${SPEECH_LANGUAGES-en,hi,mr}
+      # After so many seconds without speech the model leaves the memory (about 1 GB), and the next sentence brings it
+      # back. It also leaves when a summary begins, whose own model needs about 3.7 GB. 0: it always stays.
+      - --idle=${SPEECH_IDLE:-120}
     environment:
       SPEECH_TOKEN: ${SPEECH_TOKEN:?Set SPEECH_TOKEN, a long random secret shared by the app and the speech service}
     volumes:

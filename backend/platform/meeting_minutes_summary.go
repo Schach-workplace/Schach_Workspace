@@ -31,17 +31,23 @@ const (
 	summaryDone    = "done"
 	summaryFailed  = "failed"
 
-	summaryTries = 3
-	// summaryLease is longer than one call of the model (recapCallTimeout). It
-	// is renewed before every call.
-	summaryLease = 5 * time.Minute
+	summaryTries = 8
+	// summaryCallTimeout is how long one answer of the model may take. Nobody
+	// waits in front of the screen for it, so it is longer than the one of a
+	// person's recap: on a busy computer a short meeting took 151 s.
+	summaryCallTimeout = 5 * time.Minute
+	// summaryLease is longer than one call of the model. It is renewed before
+	// every call.
+	summaryLease = summaryCallTimeout + 2*time.Minute
 	summaryLook  = 5 * time.Second
 	// summaryLockName lets one process at a time decide who writes.
 	summaryLockName = "meeting-minutes-summary"
 )
 
-// summaryPauses are the pauses after the first and the second failed try.
-var summaryPauses = [summaryTries - 1]time.Duration{time.Minute, 10 * time.Minute}
+// summaryPauses are the pauses after each failed try: about eight hours
+// together. What makes it fail is mostly a computer with too little free memory
+// or time, and that passes when the working day is over.
+var summaryPauses = [summaryTries - 1]time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour}
 
 // errSummaryLost: the session is gone, or another process writes it now.
 var errSummaryLost = errors.New("the minutes are no longer ours to write")
@@ -159,7 +165,7 @@ func (s *Server) claimSession(ctx context.Context, id string) (job *summaryJob, 
 			return nil
 		}
 		if session.MinutesAttempts >= summaryTries { // the last try never came to an end
-			return failSummary(tx, scope, session, "interrupted")
+			return s.failSummary(tx, scope, session, "interrupted")
 		}
 		job = &summaryJob{attempt: session.MinutesAttempts + 1, until: summaryUntil()}
 		session.MinutesState, session.MinutesAttempts, session.MinutesError, session.MinutesNextAt = summaryWriting, job.attempt, "", &job.until
@@ -217,6 +223,9 @@ func (s *Server) writeSummary(ctx context.Context, job *summaryJob) error {
 	record, e := s.summaryRecord(ctx, job)
 	var text summaryText
 	if e == nil && len(record) > 0 && s.intelligenceAvailable(minutesSummaryOperation) {
+		if speech, ok := s.opts.CaptionEngine.(interface{ Rest(context.Context) }); ok {
+			speech.Rest(ctx) // both models at once do not fit on a small server
+		}
 		text, e = s.generateSummary(ctx, job, record)
 	}
 	if e == nil {
@@ -274,7 +283,7 @@ func (s *Server) finishSummary(ctx context.Context, job *summaryJob, text summar
 		if e := appendCommunicationEventWithCall(tx, scope, eventCallCaptionsChanged, "", 0, session.CallID); e != nil || !spoken {
 			return e
 		}
-		return s.tellMinutesReady(tx, scope, *session)
+		return s.tellMinutesReady(tx, scope, *session, minutesReadyTitle)
 	})
 }
 
@@ -283,7 +292,7 @@ func (s *Server) missSummary(ctx context.Context, job *summaryJob, code string) 
 	slog.Warn("meeting minutes: summary not written", "session", job.session.ID, "attempt", job.attempt, "code", code)
 	e := s.withSummaryClaim(ctx, job, func(tx *gorm.DB, scope *conversationScope, session *ConnectCaptionSession) error {
 		if job.attempt >= summaryTries {
-			return failSummary(tx, scope, session, code)
+			return s.failSummary(tx, scope, session, code)
 		}
 		next := time.Now().UTC().Add(summaryPauses[job.attempt-1])
 		session.MinutesError, session.MinutesNextAt = code, &next
@@ -295,16 +304,25 @@ func (s *Server) missSummary(ctx context.Context, job *summaryJob, code string) 
 	return e
 }
 
-// failSummary ends the tries until the host asks for a new one.
-func failSummary(tx *gorm.DB, scope *conversationScope, session *ConnectCaptionSession, code string) error {
+// failSummary ends the tries until the host asks for a new one. What was said is
+// written down all the same, so everybody who took part is told about that, and
+// not again when the new tries of the host fail too.
+func (s *Server) failSummary(tx *gorm.DB, scope *conversationScope, session *ConnectCaptionSession, code string) error {
 	session.MinutesState, session.MinutesError, session.MinutesNextAt = summaryFailed, code, nil
 	if e := saveSummaryState(tx, *session); e != nil {
+		return e
+	}
+	var before int64
+	if e := tx.Model(&Activity{}).Where("company_id=? AND task_id=? AND action=? AND detail LIKE ?", session.CompanyID, "connect:call:"+session.CallID, "meeting_minutes_failed", "%"+session.ID+"%").Count(&before).Error; e != nil {
 		return e
 	}
 	if e := captionAudit(tx, *session, "", "meeting_minutes_failed", nil, map[string]any{"code": code, "attempts": session.MinutesAttempts}); e != nil {
 		return e
 	}
-	return appendCommunicationEventWithCall(tx, scope, eventCallCaptionsChanged, "", 0, session.CallID)
+	if e := appendCommunicationEventWithCall(tx, scope, eventCallCaptionsChanged, "", 0, session.CallID); e != nil || before > 0 || session.LastSequence == 0 {
+		return e
+	}
+	return s.tellMinutesReady(tx, scope, *session, minutesTextTitle)
 }
 
 // returnSummary gives the try back when the server stops: it does not count.
@@ -338,7 +356,7 @@ func summaryErrorCode(e error) string {
 
 // --- the host tries again --------------------------------------------------
 
-// retryMinutes: POST /calls/{call}/minutes/retry. The host starts three new
+// retryMinutes: POST /calls/{call}/minutes/retry. The host starts new
 // tries after a failure. In every other state it changes nothing. The answer
 // is the read model of GET /calls/{call}/minutes.
 func (s *Server) retryMinutes(w http.ResponseWriter, r *http.Request) error {
