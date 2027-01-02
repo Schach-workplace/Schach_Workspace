@@ -37,10 +37,8 @@ type guestPreviewView struct {
 	PollAfterMs    int       `json:"pollAfterMs"`
 	RetrySupported bool      `json:"retrySupported"`
 	SeatsFull      bool      `json:"seatsFull,omitempty"`
-	// Minutes: this meeting is written down when it runs; the text is kept
-	// RetentionDays days (only sent with minutes).
-	Minutes       bool `json:"minutes"`
-	RetentionDays int  `json:"retentionDays,omitempty"`
+	// Minutes: this meeting is written down when it runs.
+	Minutes bool `json:"minutes"`
 }
 
 // previewGuestLink: POST /api/meeting-guest/preview {token}. It reads the
@@ -113,7 +111,7 @@ func (s *Server) previewGuestLink(w http.ResponseWriter, r *http.Request) error 
 		v := &out.Meeting
 		v.Title, v.OrganizerName, v.CompanyName = m.Title, names.OrganizerName, names.CompanyName
 		v.TimeZone, v.LocalStart, v.StartAt, v.EndAt = o.TimeZone, o.LocalStart, o.StartAt, o.EndAt
-		if out.Minutes, out.RetentionDays, e = s.minutesAhead(tx, m); e != nil {
+		if out.Minutes, e = s.minutesAhead(tx, m); e != nil {
 			return e
 		}
 		out.OpensAt = o.StartAt.Add(-meetingJoinLead)

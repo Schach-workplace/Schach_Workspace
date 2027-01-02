@@ -152,13 +152,15 @@ export const MINUTES_READY_KIND = "minutes_ready";
 export const MINUTES_NOTICE_TITLE = "This meeting is being written down";
 /**
  * The lines of that notice. Nobody is asked (owner, 1 January 2027), so the
- * notice tells: what is written, who gets it and when it is deleted. A guest
+ * notice tells: what is written, who gets it and how long it is kept. A guest
  * reads that their own words are not written down.
  */
 export const minutesNotice = (m: Pick<MeetingMinutes, "retentionDays">, guest = false): string[] => [
   "What people of the company say is turned into text on the company's own servers. No sound is kept.",
   guest ? "What you say as a guest is not written down." : "Everybody who takes part gets the minutes after the meeting.",
-  ...(m.retentionDays > 0 ? [`The text is deleted after ${m.retentionDays} ${m.retentionDays === 1 ? "day" : "days"}.`] : []),
+  ...(m.retentionDays > 0
+    ? [`The text is deleted after ${m.retentionDays} ${m.retentionDays === 1 ? "day" : "days"}.`]
+    : guest ? [] : ["The text is kept until the host deletes it."]),
 ];
 export const minutesCanRetry = (m: Pick<MeetingMinutes, "state" | "canControl">): boolean => m.state === "failed" && m.canControl;
 

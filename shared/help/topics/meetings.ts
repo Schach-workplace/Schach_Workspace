@@ -719,7 +719,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
     tips: [
       "Nobody is asked, but everybody is told. If you do not want to be written down, leave the meeting or ask the host to stop the minutes.",
       "Only text is kept, no sound. What guests say is not written down.",
-      "The notice in the meeting says after how many days the text is deleted.",
+      "Minutes are kept until the host deletes them. They are not deleted by themselves, unlike recordings. The host finds them in **My storage** and can delete them there.",
       "The computer wrote it and can be wrong. Check names, numbers and dates.",
       "When the minutes are ready, everybody who took part gets an update in the Inbox, and the chat gets one line. Press the update to open the minutes.",
       "The text is there first. The summary can take longer when the computer is busy. If there will be none, you get the update \"The text of the meeting is ready\".",

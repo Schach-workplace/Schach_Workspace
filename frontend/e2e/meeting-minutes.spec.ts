@@ -13,7 +13,7 @@ const callId = 'qa-minutes-call';
 const callPath = `${company}/calls/${callId}`;
 const minutes = (over: object = {}) => ({
   state: 'listening', reason: '', transcriptId: '', recapId: '', summary: false, checked: false, pending: 0, gaps: 0,
-  startedAt: new Date().toISOString(), endedAt: '', retentionDays: 10, canControl: true, ...over,
+  startedAt: new Date().toISOString(), endedAt: '', retentionDays: 0, canControl: true, ...over,
 });
 
 type Routes = Record<string, () => object | null>;
@@ -111,7 +111,7 @@ test('the meeting shows that it is written down, tells it once, and the host can
     const sign = page.getByRole('status', { name: /^Minutes on\./ });
     const notice = page.getByRole('alertdialog', { name: 'This meeting is being written down' });
     await expect(sign).toBeVisible();
-    await expect(notice).toContainText('The text is deleted after 10 days.');
+    await expect(notice).toContainText('The text is kept until the host deletes it.');
     await notice.getByRole('button', { name: 'OK', exact: true }).click();
     await expect(notice).toBeHidden();
     // Later answers do not bring it back.

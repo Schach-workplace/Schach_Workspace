@@ -182,8 +182,12 @@ func endCaptionSession(tx *gorm.DB, session *ConnectCaptionSession, reason, acto
 		}
 		session.OccurrenceID = id
 	}
-	expires := now.Add(time.Duration(session.RetentionDays) * 24 * time.Hour)
-	session.State, session.Reason, session.EndedAt, session.ExpiresAt, session.UpdatedAt = captionEnded, reason, &now, &expires, now
+	var expires *time.Time // minutes of a meeting: kept until somebody deletes them
+	if session.Purpose != captionPurposeMinutes {
+		at := now.Add(time.Duration(session.RetentionDays) * 24 * time.Hour)
+		expires = &at
+	}
+	session.State, session.Reason, session.EndedAt, session.ExpiresAt, session.UpdatedAt = captionEnded, reason, &now, expires, now
 	session.Version++
 	if e := tx.Model(&ConnectCaptionSession{}).Where("id=?", session.ID).Updates(map[string]any{"state": session.State, "reason": reason, "version": session.Version,
 		"occurrence_id": session.OccurrenceID, "ended_at": now, "expires_at": expires, "updated_at": now}).Error; e != nil {

@@ -47,7 +47,7 @@ import { useMeetingMinutes } from './useMeetingMinutes';
 const MINUTES = '/companies/c1/calls/call/minutes';
 const answer = (over: object = {}) => ({
   state: 'listening', reason: '', transcriptId: '', recapId: '', summary: false, checked: false, pending: 0, gaps: 0,
-  startedAt: '', endedAt: '', retentionDays: 10, canControl: false, ...over,
+  startedAt: '', endedAt: '', retentionDays: 0, canControl: false, ...over,
 });
 let routes: Record<string, () => unknown>;
 const count = (path: string, method = 'GET') =>
@@ -93,7 +93,7 @@ const notice = () => screen.queryByRole('alertdialog', { name: 'This meeting is 
 const sign = () => screen.queryByRole('status', { name: /^Minutes on\./ });
 const more = () => fireEvent.click(screen.getByRole('button', { name: 'More meeting tools' }));
 
-it('shows the sign and tells each person once, with the days from the server', async () => {
+it('shows the sign and tells each person once, also how long the text is kept', async () => {
   // As in real life, the meeting is on the screen before the answer comes.
   routes[`GET ${MINUTES}`] = () => new Promise((resolve) => setTimeout(resolve, 30, answer()));
   const first = room();
@@ -102,9 +102,9 @@ it('shows the sign and tells each person once, with the days from the server', a
   expect(within(told).getAllByRole('listitem').map((line) => line.textContent)).toEqual([
     "What people of the company say is turned into text on the company's own servers. No sound is kept.",
     'Everybody who takes part gets the minutes after the meeting.',
-    'The text is deleted after 10 days.',
+    'The text is kept until the host deletes it.',
   ]);
-  expect(document.activeElement).toBe(told);
+  await waitFor(() => expect(document.activeElement).toBe(told));
   // It tells and does not ask.
   expect(within(told).getAllByRole('button').map((one) => one.textContent)).toEqual(['Leave', 'OK']);
   fireEvent.click(within(told).getByRole('button', { name: 'OK' }));

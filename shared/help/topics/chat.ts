@@ -900,6 +900,7 @@ export const chatHelp: readonly HelpArticle[] = [
       "A file is never kept longer than its message.",
       "Before a recording is deleted, the people who were in the call get a notice, so that they can save it.",
       "An empty field means that the rule of your company is used.",
+      "These times are not for the minutes of meetings. They stay until the host deletes them.",
       "What is deleted cannot be brought back. Save important files somewhere else in time.",
     ],
     related: ["export-a-chat", "open-files-and-boards-of-a-chat"],

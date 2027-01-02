@@ -188,7 +188,7 @@ export function Transcript({ id, api, revision, minutes = false, onClose, onChan
             {written
               ? 'Written by the computer, so it can be wrong. The people of the company who took part and company admins can read it.'
               : 'Written by speech recognition, so it can be wrong. The host, the people who agreed and company admins can read it.'}{' '}
-            {expiryText(view)}.{!view.complete && ' The last words are still being written.'}
+            {expiryText(view) && `${expiryText(view)}.`}{!view.complete && ' The last words are still being written.'}
             {view.adminAccess && ' You read this as a company admin, and that is recorded.'}
             {view.gaps > 0 && (written ? ' Some parts could not be written down and are missing here.' : ' Some speech could not be captioned and is missing here.')}
           </p>
@@ -318,7 +318,7 @@ function TranscriptRows({ label, rows, onOpen, onRecap }: { label: string; rows:
           <li key={view.id}>
             <span>
               {name[0].toUpperCase() + name.slice(1)}
-              <span className="connect-hint"> · {expiryText(view)}</span>
+              {expiryText(view) && <span className="connect-hint"> · {expiryText(view)}</span>}
             </span>
             <div className="connect-recording-actions">
               <Button className="button button-secondary button-small" aria-label={`Open ${name}`} onClick={() => onOpen(view.id)}>Open</Button>

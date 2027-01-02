@@ -528,7 +528,7 @@ export const settingsHelp: readonly HelpArticle[] = [
       "A deleted file is gone for everybody in the chat. The message stays and says that the file was deleted. You cannot undo this.",
       "Is it nearly full? Look at the biggest files first. Save a copy of what you need, then delete it here. You get the space back at once.",
       "You do not have to fill anything. Your files come here by themselves when you send them in a chat.",
-      "Your company deletes recordings after some days, usually 10. That gives the space back too. Save a recording first if you need it longer.",
+      "Your company deletes recordings after some days, usually 10. That gives the space back too. Save a recording first if you need it longer. Minutes of meetings stay until you delete them.",
       "The app and the website show the same storage. What you delete in one is gone in the other.",
     ],
     problems: [

@@ -112,7 +112,7 @@ func (s *Server) listCompanyTranscripts(w http.ResponseWriter, r *http.Request) 
 func transcriptViews(tx *gorm.DB, a *conversationScope, q *gorm.DB) ([]transcriptView, error) {
 	now := time.Now().UTC()
 	var rows []ConnectCaptionSession
-	if e := q.Where("state=? AND expires_at>?", captionEnded, now).Order("started_at DESC, id").Limit(transcriptListLimit).Find(&rows).Error; e != nil {
+	if e := q.Where("state=? AND (purpose=? OR expires_at>?)", captionEnded, captionPurposeMinutes, now).Order("started_at DESC, id").Limit(transcriptListLimit).Find(&rows).Error; e != nil {
 		return nil, e
 	}
 	out := []transcriptView{}

@@ -191,11 +191,12 @@ func (s *Server) recordingRetentionSource() retentionSource {
 // an audited hold on transcripts, or on recordings, keeps them. closeTranscript
 // deletes the segments and their revisions, fires the T046 change hook
 // (transcriptSourceChanged, reason source_expired) and audits; the session
-// row and the consent ledger stay (they hold no speech).
+// row and the consent ledger stay (they hold no speech). Minutes of meetings
+// are not deleted by their age (owner, 2 January 2027).
 func transcriptRetentionSource() retentionSource {
 	return retentionSource{Kind: "transcripts", Label: "Meeting transcripts", HeldWith: "recordings", Class: retainTranscripts, Table: "connect_caption_sessions", Age: "connect_caption_sessions.ended_at",
 		Live: func(db *gorm.DB) *gorm.DB {
-			return db.Model(&ConnectCaptionSession{}).Where("connect_caption_sessions.state=? AND connect_caption_sessions.ended_at IS NOT NULL", captionEnded)
+			return db.Model(&ConnectCaptionSession{}).Where("connect_caption_sessions.state=? AND connect_caption_sessions.ended_at IS NOT NULL AND connect_caption_sessions.purpose<>?", captionEnded, captionPurposeMinutes)
 		},
 		Purge: func(tx *gorm.DB, item retentionItem, c Conversation) error {
 			var found ConnectCaptionSession

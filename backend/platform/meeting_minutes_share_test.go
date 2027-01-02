@@ -348,7 +348,7 @@ func TestWrittenMinutesCountForTheHost(t *testing.T) {
 	}
 }
 
-func TestMinutesAreSweptWithTheirRecord(t *testing.T) {
+func TestMinutesAreNotSwept(t *testing.T) {
 	for name, model := range map[string]bool{"with a summary": true, "only the record": false} {
 		t.Run(name, func(t *testing.T) {
 			f := newSummaryFixture(t)
@@ -356,16 +356,15 @@ func TestMinutesAreSweptWithTheirRecord(t *testing.T) {
 				f.s.opts.Intelligence = nil
 			}
 			f.write(true)
-			if n, e := runRetentionKinds(t, f.s, time.Now().AddDate(0, 0, 9), "transcripts"); n != 0 || e != nil {
-				t.Fatal("swept too early", n, e)
-			}
-			if n, e := runRetentionKinds(t, f.s, time.Now().AddDate(0, 0, 91), "transcripts"); n != 1 || e != nil {
+			if n, e := runRetentionKinds(t, f.s, time.Now().AddDate(20, 0, 0), "transcripts"); n != 0 || e != nil {
 				t.Fatal("swept", n, e)
 			}
-			if row := f.session(f.id); row.State != captionExpired {
+			if row := f.session(f.id); row.State != captionEnded || len(f.segments(f.id)) == 0 {
 				t.Fatalf("%+v", row)
 			}
-			f.gone()
+			if recaps := f.recapRows(); model && (len(recaps) != 1 || recaps[0].State != recapStateApproved || len(recaps[0].Summary) == 0) {
+				t.Fatalf("the summary is gone %+v", recaps)
+			}
 		})
 	}
 }

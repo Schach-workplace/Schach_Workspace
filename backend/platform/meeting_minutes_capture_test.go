@@ -241,7 +241,7 @@ func TestMinutesStartByThemselves(t *testing.T) {
 	f := newMinutesFixture(t)
 	id := f.running()
 	row := f.minutes()
-	if row.State != captionActive || row.Reason != minutesReasonPolicy || row.RequestedBy != f.owner || row.RetryKey != "minutes:"+f.call+":"+f.occurrence || row.OccurrenceID != f.occurrence || row.RetentionDays != 10 || row.LeaseToken == "" {
+	if row.State != captionActive || row.Reason != minutesReasonPolicy || row.RequestedBy != f.owner || row.RetryKey != "minutes:"+f.call+":"+f.occurrence || row.OccurrenceID != f.occurrence || row.ExpiresAt != nil || row.LeaseToken == "" {
 		t.Fatalf("session %+v", row)
 	}
 	var consents []ConnectCaptionConsent
@@ -267,7 +267,7 @@ func TestMinutesStartByThemselves(t *testing.T) {
 	}
 	var sessions, notices int64
 	f.s.db.Model(&ConnectCaptionSession{}).Where("call_id=?", f.call).Count(&sessions)
-	f.s.db.Model(&Message{}).Where("conversation_id=? AND body LIKE ?", f.room, "This meeting is being written down.%deleted after 10 days.").Count(&notices)
+	f.s.db.Model(&Message{}).Where("conversation_id=? AND body LIKE ?", f.room, "This meeting is being written down.%kept until the host deletes it.").Count(&notices)
 	if sessions != 1 || notices != 1 || f.minutes().NoticeMessageID == "" || len(connectAudits(t, f.s, f.cid, minutesAuditStarted)) != 1 {
 		t.Fatalf("%d sessions, %d notices", sessions, notices)
 	}
@@ -490,7 +490,7 @@ func TestMinutesStopAndStart(t *testing.T) {
 		t.Fatalf("stopped view %v", b)
 	}
 	row := f.minutes()
-	if row.ID != id || row.State != captionEnded || row.Reason != minutesReasonStopped || row.EndedAt == nil || row.ExpiresAt == nil {
+	if row.ID != id || row.State != captionEnded || row.Reason != minutesReasonStopped || row.EndedAt == nil || row.ExpiresAt != nil {
 		t.Fatalf("stopped %+v", row)
 	}
 	// Again: the same answer, and nothing happens.
@@ -956,43 +956,41 @@ func TestMinutesDeleted(t *testing.T) {
 	}
 }
 
-// The text goes at the time of recordings (10 days), not at the one of other
-// transcripts (90), and a hold keeps it.
-func TestMinutesExpire(t *testing.T) {
+// The text has no end date (owner, 2 January 2027), also when the company or
+// the chat deletes recordings early. Other transcripts still go by their age.
+func TestMinutesNeverExpire(t *testing.T) {
 	f := newMinutesFixture(t)
 	id := f.running()
 	f.hear(f.member, 2000)
 	f.written(id)
 	f.endCall()
 	f.released()
-	ended := *f.minutes().EndedAt
-	if want := ended.AddDate(0, 0, 10); f.minutes().ExpiresAt.Sub(want).Abs() > time.Second {
-		t.Fatalf("expires %v, want %v", f.minutes().ExpiresAt, want)
+	row := f.minutes()
+	if row.State != captionEnded || row.EndedAt == nil || row.ExpiresAt != nil {
+		t.Fatalf("ended %+v", row)
 	}
-	expire := func(at time.Time) {
-		t.Helper()
-		if _, e := f.s.RunMinutesExpiry(t.Context(), at); e != nil {
+	other := row
+	other.ID, other.RetryKey, other.Purpose, other.ExpiresAt = newID("cap"), "captions", "captions", new(row.EndedAt.AddDate(0, 0, 90))
+	days := 1
+	for _, e := range []error{f.s.db.Create(&other).Error, f.s.db.Create(&ConnectCompanyPolicy{CompanyID: f.cid, RecordingRetentionDays: &days, UpdatedAt: *row.EndedAt}).Error} {
+		if e != nil {
 			t.Fatal(e)
 		}
 	}
-	expire(ended.AddDate(0, 0, 10).Add(-time.Minute))
-	hold := ConnectRetentionHold{ID: newID("hold"), CompanyID: f.cid, ConversationID: f.room, Kind: "recordings", Reason: "Audit", PlacedBy: f.owner, PlacedAt: ended}
-	if e := f.s.db.Create(&hold).Error; e != nil {
-		t.Fatal(e)
+	if n, e := runRetentionKinds(t, f.s, row.EndedAt.AddDate(20, 0, 0), "transcripts"); n != 1 || e != nil {
+		t.Fatal("swept", n, e)
 	}
-	expire(ended.AddDate(0, 0, 11))
-	if len(f.texts(id)) != 1 {
-		t.Fatal("deleted too early or against a hold")
+	if row := f.minutes(); row.State != captionEnded || len(f.texts(id)) != 1 {
+		t.Fatalf("after twenty years %+v", row)
 	}
-	if e := f.s.db.Model(&hold).Update("released_at", ended).Error; e != nil {
-		t.Fatal(e)
-	}
-	expire(ended.AddDate(0, 0, 11))
-	if row := f.minutes(); row.State != captionExpired || len(f.texts(id)) != 0 {
-		t.Fatalf("after ten days %+v", row)
-	}
-	if b := f.view(f.ownerC); b["state"] != minutesUnavailable || b["canControl"] != false {
+	// An end date from before the decision does not hide them either.
+	f.s.db.Model(&ConnectCaptionSession{}).Where("id=?", id).Update("expires_at", time.Now().Add(-time.Hour))
+	if b := f.view(f.ownerC); b["transcriptId"] != id || b["retentionDays"] != float64(0) {
 		t.Fatalf("view %v", b)
+	}
+	list := asList(financeOK(t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.room+"/transcripts", nil, f.ownerC)["transcripts"])
+	if len(list) != 1 || list[0].(map[string]any)["id"] != id || list[0].(map[string]any)["expiresAt"] != nil {
+		t.Fatalf("list %v", list)
 	}
 }
 

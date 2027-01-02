@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"strconv"
 	"strings"
 	"time"
 
@@ -63,8 +62,8 @@ func minutesResumable(session ConnectCaptionSession) bool {
 	return session.State == captionEnded && session.MinutesState == "" && in(session.Reason, minutesSwitchReasons...)
 }
 
-// minutesNoticeBody is the one line in the room (%d: the retention in days).
-const minutesNoticeBody = "This meeting is being written down. What people of the company say is turned into text on the company's own servers. No sound is kept. Everybody who takes part gets the minutes after the meeting. The text is deleted after %d days."
+// minutesNoticeBody is the one line in the room.
+const minutesNoticeBody = "This meeting is being written down. What people of the company say is turned into text on the company's own servers. No sound is kept. Everybody who takes part gets the minutes after the meeting. The text is kept until the host deletes it."
 
 // minutesReady: this server can write minutes for the company, as far as its
 // settings and its disk say. A speech service that is away does not count: sentences wait.
@@ -72,17 +71,12 @@ func (s *Server) minutesReady(companyID string) bool {
 	return s.minutesAllowed(companyID) && s.captions.line.usable(time.Now())
 }
 
-// minutesAhead tells a guest before the meeting whether it is written down,
-// and for how many days the text is kept.
-func (s *Server) minutesAhead(tx *gorm.DB, m ConnectMeeting) (bool, int, error) {
+// minutesAhead tells a guest before the meeting whether it is written down.
+func (s *Server) minutesAhead(tx *gorm.DB, m ConnectMeeting) (bool, error) {
 	if !m.TakeMinutes || !s.minutesReady(m.CompanyID) {
-		return false, 0, nil
+		return false, nil
 	}
-	if on, e := minutesEnabled(tx, m.CompanyID); e != nil || !on {
-		return false, 0, e
-	}
-	retention, e := s.roomRetention(tx, m.CompanyID, m.ConversationID)
-	return e == nil, retention.Recordings.Days, e
+	return minutesEnabled(tx, m.CompanyID)
 }
 
 // minutesEnabled is the company administrator's switch (no row: off).
@@ -267,18 +261,15 @@ func (s *Server) startMeetingMinutes(ctx context.Context, found CommunicationCal
 }
 
 // newMinutesSession is the row of a meeting's minutes in a call. The host is the one who
-// asked for it, so the text counts for the host's storage.
+// asked for it, so the text counts for the host's storage. The text has no end
+// date: the days are only there because the table asks for a number.
 func (s *Server) newMinutesSession(tx *gorm.DB, room Conversation, call CommunicationCall, m ConnectMeeting, o ConnectMeetingOccurrence, now time.Time) (ConnectCaptionSession, error) {
 	host, e := minutesHost(tx, m, o)
 	if e != nil {
 		return ConnectCaptionSession{}, e
 	}
-	retention, e := s.roomRetention(tx, call.CompanyID, room.ID)
-	if e != nil {
-		return ConnectCaptionSession{}, e
-	}
 	return ConnectCaptionSession{ID: newID("cap"), CompanyID: call.CompanyID, ConversationID: room.ID, CallID: call.ID, OccurrenceID: o.ID, RequestedBy: host, RetryKey: "minutes:" + call.ID + ":" + o.ID,
-		Purpose: captionPurposeMinutes, Version: 1, Engine: s.opts.CaptionEngine.Identity(), RetentionDays: min(max(retention.Recordings.Days, 1), maxRecordingRetentionDays), HistorySequence: room.NextSequence, StartedAt: now, UpdatedAt: now}, nil
+		Purpose: captionPurposeMinutes, Version: 1, Engine: s.opts.CaptionEngine.Identity(), RetentionDays: maxRecordingRetentionDays, HistorySequence: room.NextSequence, StartedAt: now, UpdatedAt: now}, nil
 }
 
 // activateMinutes makes the meeting's minutes session active: a new one
@@ -330,7 +321,7 @@ func (s *Server) postMinutesNotice(tx *gorm.DB, session *ConnectCaptionSession) 
 	if e != nil || !host.canPost() {
 		return e
 	}
-	notice := SendMessageInput{ClientMessageID: minutesNoticeIDPrefix + session.ID, Body: strings.Replace(minutesNoticeBody, "%d", strconv.Itoa(session.RetentionDays), 1)}
+	notice := SendMessageInput{ClientMessageID: minutesNoticeIDPrefix + session.ID, Body: minutesNoticeBody}
 	message, _, e := s.postMessage(tx, host, outgoingMessage{Input: notice, Hash: payloadHash(notice)})
 	if errors.As(e, &refused) {
 		return nil
@@ -370,37 +361,6 @@ func (s *Server) stopMinutesSessions(ctx context.Context, sessions []string) err
 		s.captions.finish(id, true)
 	}
 	return errors.Join(failures...)
-}
-
-// RunMinutesExpiry deletes the text of minutes whose time is over. Minutes
-// are kept as long as recordings, which can be shorter than the time of other
-// transcripts, so the time that was written at their end decides. A hold on
-// transcripts or recordings keeps them.
-func (s *Server) RunMinutesExpiry(ctx context.Context, now time.Time) (int, error) {
-	free, args := transcriptRetentionSource().notHeld("")
-	ids := []string{}
-	if e := s.db.WithContext(ctx).Model(&ConnectCaptionSession{}).Where("connect_caption_sessions.purpose=? AND connect_caption_sessions.state=? AND connect_caption_sessions.expires_at<?", captionPurposeMinutes, captionEnded, now).
-		Where(free, args...).Order("expires_at,id").Limit(100).Pluck("connect_caption_sessions.id", &ids).Error; e != nil {
-		return 0, e
-	}
-	var failures []error
-	for _, id := range ids {
-		failures = append(failures, s.withCaptionsLocked(ctx, id, func(tx *gorm.DB, scope *conversationScope, _ CommunicationCall, session *ConnectCaptionSession) error {
-			if session.State != captionEnded || session.ExpiresAt == nil || !session.ExpiresAt.Before(now) {
-				return nil
-			}
-			for _, kind := range transcriptRetentionSource().holdKinds() {
-				if held, e := retentionHeld(tx, session.CompanyID, session.ConversationID, kind, session.ID); e != nil || held {
-					return e
-				}
-			}
-			if e := closeTranscript(tx, session, captionExpired, "retention", "", now); e != nil {
-				return e
-			}
-			return appendCommunicationEventWithCall(tx, scope, eventCallCaptionsChanged, "", 0, session.CallID)
-		}))
-	}
-	return len(ids), errors.Join(failures...)
 }
 
 // minutesCapacityReached is logged at most once a minute.

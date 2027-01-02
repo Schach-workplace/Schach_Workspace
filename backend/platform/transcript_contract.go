@@ -238,8 +238,13 @@ func transcriptAccess(tx *gorm.DB, a *conversationScope, session ConnectCaptionS
 // the stamp), so a policy change applies both ways at read time. Callers
 // read sessions through it before transcriptAccess and every view. The
 // T051 retention job (transcriptRetentionSource) deletes by the same rule
-// unless a hold keeps the transcript; a hold grants no reading.
+// unless a hold keeps the transcript; a hold grants no reading. Minutes of
+// meetings never expire.
 func withTranscriptExpiry(tx *gorm.DB, session ConnectCaptionSession) (ConnectCaptionSession, error) {
+	if session.Purpose == captionPurposeMinutes {
+		session.ExpiresAt = nil
+		return session, nil
+	}
 	at, e := recordingClassExpiry(tx, session.CompanyID, session.ConversationID, session.EndedAt, session.ExpiresAt)
 	session.ExpiresAt = at
 	return session, e

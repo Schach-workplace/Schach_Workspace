@@ -164,7 +164,12 @@ export function registerMeetingMinutesCases(it: any, expect: any, m: MinutesModu
       "What you say as a guest is not written down.",
       "The text is deleted after 1 day.",
     ]);
-    expect(m.minutesNotice({ retentionDays: 0 })).toHaveLength(2);
+    expect(m.minutesNotice({ retentionDays: 0 })).toEqual([
+      "What people of the company say is turned into text on the company's own servers. No sound is kept.",
+      "Everybody who takes part gets the minutes after the meeting.",
+      "The text is kept until the host deletes it.",
+    ]);
+    expect(m.minutesNotice({ retentionDays: 0 }, true)).toHaveLength(2);
   });
 
   it("asks the server under the company and reads every answer as minutes", async () => {

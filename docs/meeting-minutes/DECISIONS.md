@@ -108,7 +108,7 @@ Read model:
   "transcriptId": "", "recapId": "",
   "summary": true, "checked": false,
   "pending": 0, "gaps": 0,
-  "startedAt": "", "endedAt": "", "retentionDays": 10,
+  "startedAt": "", "endedAt": "", "retentionDays": 0,
   "canControl": false
 }
 ```
@@ -144,7 +144,9 @@ The notice in the meeting (heading "This meeting is being written down"), once f
 
 1. "What people of the company say is turned into text on the company's own servers. No sound is kept."
 2. "Everybody who takes part gets the minutes after the meeting." For a guest: "What you say as a guest is not written down."
-3. "The text is deleted after 10 days." (`retentionDays` of the read model, the same time as recordings)
+3. "The text is kept until the host deletes it." (`retentionDays` of the read model is 0. Not shown to a guest)
+
+**How long (owner, 2 January 2027): forever.** Recordings still go after 10 days, and other transcripts by the rule for recordings. Minutes have no end date (`expires_at` is empty) and no job deletes them. The rules of a company or a chat for recordings do not change that. Careful when an older server version runs again after a rollback: it does not know this rule and deletes the text of minutes that are older than the time for recordings. Make a copy of the database first.
 
 ## Storage
 

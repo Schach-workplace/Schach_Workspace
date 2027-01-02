@@ -26,7 +26,7 @@ type meetingMinutesView struct {
 	Gaps          int64  `json:"gaps"`
 	StartedAt     string `json:"startedAt"`
 	EndedAt       string `json:"endedAt"`
-	RetentionDays int    `json:"retentionDays"`
+	RetentionDays int    `json:"retentionDays"` // 0: kept until the host deletes it
 	CanControl    bool   `json:"canControl"`
 }
 
@@ -197,19 +197,9 @@ func (s *Server) viewMinutes(tx *gorm.DB, a *conversationScope, x minutesSubject
 	if e != nil {
 		return meetingMinutesView{}, e
 	}
-	if session.ExpiresAt != nil && session.State == captionEnded && !now.Before(*session.ExpiresAt) {
-		session.State = captionExpired
-	}
 	x.session = session
-	view := meetingMinutesView{Pending: session.Pending, Gaps: session.Gaps, StartedAt: minutesStamp(&session.StartedAt), EndedAt: minutesStamp(session.EndedAt), RetentionDays: session.RetentionDays}
+	view := meetingMinutesView{Pending: session.Pending, Gaps: session.Gaps, StartedAt: minutesStamp(&session.StartedAt), EndedAt: minutesStamp(session.EndedAt)}
 	view.State, view.Reason = s.minutesState(x)
-	if session.ID == "" {
-		retention, e := s.roomRetention(tx, x.call.CompanyID, x.call.ConversationID)
-		if e != nil {
-			return view, e
-		}
-		view.RetentionDays = retention.Recordings.Days
-	}
 	over := !x.running
 	view.CanControl = !x.deleted() && view.State != minutesUnavailable && (a.UserID == x.host || over && session.ID != "" && a.UserID == session.RequestedBy)
 	if !over || session.ID == "" || x.deleted() {
@@ -349,8 +339,7 @@ func (s *Server) keepMinutesStopped(tx *gorm.DB, a *conversationScope, x minutes
 		if session, e = s.newMinutesSession(tx, a.Conversation, x.call, x.meeting, x.occ, now); e != nil {
 			return session, e
 		}
-		expires := now.Add(time.Duration(session.RetentionDays) * 24 * time.Hour)
-		session.State, session.Reason, session.EndedAt, session.ExpiresAt = captionEnded, minutesReasonStopped, &now, &expires
+		session.State, session.Reason, session.EndedAt = captionEnded, minutesReasonStopped, &now
 		if e := tx.Create(&session).Error; e != nil {
 			return session, e
 		}

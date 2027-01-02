@@ -133,7 +133,7 @@ func TestMinutesReadModel(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	none := map[string]any{"transcriptId": "", "recapId": "", "summary": false, "checked": false, "startedAt": "", "endedAt": "", "pending": float64(0), "gaps": float64(0), "retentionDays": float64(10)}
+	none := map[string]any{"transcriptId": "", "recapId": "", "summary": false, "checked": false, "startedAt": "", "endedAt": "", "pending": float64(0), "gaps": float64(0), "retentionDays": float64(0)}
 	// Before the worker came.
 	want("about to start", minutesListening, "", none)
 	company(false)
@@ -192,7 +192,7 @@ func TestMinutesReadModel(t *testing.T) {
 	f.set(id, map[string]any{"gaps": 0})
 	want("nobody spoke", minutesNone, minutesWhySilence, nil)
 	f.set(id, map[string]any{"expires_at": now.Add(-time.Minute)})
-	want("expired", minutesUnavailable, "", map[string]any{"transcriptId": "", "canControl": false})
+	want("minutes do not expire", minutesNone, minutesWhySilence, nil)
 }
 
 // A meeting that was over before minutes existed.
@@ -260,8 +260,7 @@ func TestMinutesInTheGuestPreview(t *testing.T) {
 	check := func(what string, on bool) {
 		t.Helper()
 		st, b, _ := g.preview(token)
-		days, told := b["retentionDays"]
-		if st != 200 || b["minutes"] != on || told != on || on && days != float64(10) {
+		if _, told := b["retentionDays"]; st != 200 || b["minutes"] != on || told {
 			t.Fatalf("%s: %d %v", what, st, b)
 		}
 	}
