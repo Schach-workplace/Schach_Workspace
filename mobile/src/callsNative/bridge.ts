@@ -58,7 +58,7 @@ export interface PhoneCallSettings {
 export interface SchachNativeCallsModule {
   /** "android_telecom_v1" when this device can ring natively now, else "". */
   capability(): Promise<string>;
-  /** Allows invitation pushes to ring (after the device registered the capability). */
+  /** Allows invitation pushes to ring once the headless task can restore the device ID. */
   arm(): Promise<void>;
   /** Sign-out: disarms, ends every native call, stops ringing and drops queued actions. */
   reset(reason: string): Promise<void>;

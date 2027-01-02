@@ -72,6 +72,9 @@ func captionsUnavailable() error {
 func captionsActiveError() error {
 	return &apiError{409, "captions_active", "Live captions are already on in this call.", nil}
 }
+func captionsForEveryone() error {
+	return &apiError{409, "captions_for_everyone", "Captions are for everyone in the call. Only the host can turn them off.", nil}
+}
 func captionsNotActive() error {
 	return &apiError{409, "captions_not_active", "Live captions are no longer on in this call.", nil}
 }
@@ -95,8 +98,16 @@ func captionsEnabled(tx *gorm.DB, companyID string) (bool, error) {
 	return e == nil && (row.CompanyID == "" || row.Enabled), e
 }
 
+// captionEngineReady: the engine can hear right now. Only an engine that
+// reaches its speech service over the network can be away for a while; then
+// captions read as not available, and a start is refused, until it is back.
+func (s *Server) captionEngineReady() bool {
+	state, network := s.opts.CaptionEngine.(interface{ Ready() bool })
+	return !network || state.Ready()
+}
+
 func (s *Server) captionsAvailable(tx *gorm.DB, companyID string) (bool, error) {
-	if !s.captionsConfigured(companyID) {
+	if !s.captionsConfigured(companyID) || !s.captionEngineReady() {
 		return false, nil
 	}
 	return captionsEnabled(tx, companyID)
@@ -234,7 +245,7 @@ type callCaptionView struct {
 	CanStop        bool       `json:"canStop"`
 }
 
-func captionView(tx *gorm.DB, session ConnectCaptionSession, viewer string, host bool) (*callCaptionView, error) {
+func (s *Server) captionView(tx *gorm.DB, session ConnectCaptionSession, viewer string, host bool) (*callCaptionView, error) {
 	session, e := withTranscriptExpiry(tx, session)
 	if e != nil {
 		return nil, e
@@ -244,6 +255,9 @@ func captionView(tx *gorm.DB, session ConnectCaptionSession, viewer string, host
 		RetentionDays: session.RetentionDays, CanStop: host && session.State == captionActive, MyConsent: "not_required"}
 	if session.State == captionActive {
 		view.MyConsent = "pending"
+		if !s.opts.CaptionAsk { // nobody is asked: everybody in the call is written down
+			view.MyConsent = transcriptConsentGranted
+		}
 	}
 	var consents []ConnectCaptionConsent
 	if e := tx.Where("session_id=?", session.ID).Find(&consents).Error; e != nil {
@@ -260,8 +274,10 @@ func captionView(tx *gorm.DB, session ConnectCaptionSession, viewer string, host
 	return view, nil
 }
 
-// captionNoticeBody is the plain notice older clients read in the room
-// (%d: the retention in days).
+// captionNoticeEveryone is the plain notice in the room (%d: the retention in
+// days). captionNoticeBody is the one where each person is asked.
+const captionNoticeEveryone = "Live captions are on for this call. What everyone says is written down. Speech is recognised on the company's own servers. The transcript can be read by the host, the people who were captioned, and company admins. It is deleted after %d days."
+
 const captionNoticeBody = "Live captions are on for this call. Only people who agree in the app are captioned; everyone else is not transcribed. Speech is recognised on the company's own servers. The transcript can be read by the host, the people who agreed, and company admins. It is deleted after %d days."
 
 func (s *Server) startCaptions(w http.ResponseWriter, r *http.Request) error {
@@ -296,7 +312,7 @@ func (s *Server) startCaptions(w http.ResponseWriter, r *http.Request) error {
 				return conflict()
 			}
 			var e error
-			view, e = captionView(tx, existing, a.UserID, true)
+			view, e = s.captionView(tx, existing, a.UserID, true)
 			return e
 		}
 		host, e := captionMayControl(tx, a, call)
@@ -344,7 +360,11 @@ func (s *Server) startCaptions(w http.ResponseWriter, r *http.Request) error {
 			State: captionActive, Reason: "requested", Version: 1, Language: input.Language, Engine: s.opts.CaptionEngine.Identity(), RetentionDays: s.captionRetentionDays(), StartedAt: now, UpdatedAt: now}
 		// The room notice anchors the transcript in the room history and
 		// tells clients that predate T045 (they see an ordinary message).
-		notice := SendMessageInput{ClientMessageID: "captions:" + session.ID, Body: strings.Replace(captionNoticeBody, "%d", strconv.Itoa(session.RetentionDays), 1)}
+		body := captionNoticeEveryone
+		if s.opts.CaptionAsk {
+			body = captionNoticeBody
+		}
+		notice := SendMessageInput{ClientMessageID: "captions:" + session.ID, Body: strings.Replace(body, "%d", strconv.Itoa(session.RetentionDays), 1)}
 		message, _, e := s.postMessage(tx, a, outgoingMessage{Input: notice, Hash: payloadHash(notice)})
 		if e != nil {
 			return e
@@ -369,7 +389,7 @@ func (s *Server) startCaptions(w http.ResponseWriter, r *http.Request) error {
 		if e := appendCommunicationEventWithCall(tx, a, eventCallCaptionsChanged, "", 0, call.ID); e != nil {
 			return e
 		}
-		view, e = captionView(tx, session, a.UserID, true)
+		view, e = s.captionView(tx, session, a.UserID, true)
 		return e
 	})
 	if e != nil {
@@ -437,6 +457,11 @@ func (s *Server) consentCaptions(w http.ResponseWriter, r *http.Request) error {
 		if session.State != captionActive {
 			return captionsNotActive()
 		}
+		// The owner's decision of 2027-01-02: captions are for everybody in
+		// the call, and only the host turns them off.
+		if input.Decision == "declined" && !s.opts.CaptionAsk {
+			return captionsForEveryone()
+		}
 		if consent.Decision != input.Decision {
 			if e := decideCaptions(tx, session, &consent, a.UserID, input.Decision, now); e != nil {
 				return e
@@ -449,7 +474,7 @@ func (s *Server) consentCaptions(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
-		view, e = captionView(tx, *session, a.UserID, host)
+		view, e = s.captionView(tx, *session, a.UserID, host)
 		return e
 	})
 	if e != nil {
@@ -559,7 +584,7 @@ func (s *Server) stopCaptions(w http.ResponseWriter, r *http.Request) error {
 		if e := appendCommunicationEventWithCall(tx, a, eventCallCaptionsChanged, "", 0, call.ID); e != nil {
 			return e
 		}
-		view, e = captionView(tx, *session, a.UserID, host)
+		view, e = s.captionView(tx, *session, a.UserID, host)
 		return e
 	})
 	if e != nil {
@@ -631,7 +656,7 @@ func (s *Server) captionStatus(w http.ResponseWriter, r *http.Request) error {
 		if session == nil {
 			return nil
 		}
-		if view, e = captionView(tx, *session, a.UserID, host); e != nil {
+		if view, e = s.captionView(tx, *session, a.UserID, host); e != nil {
 			return e
 		}
 		live, lines, e = liveCaptions(tx, a, *session, after, time.Now().UTC())
@@ -641,7 +666,7 @@ func (s *Server) captionStatus(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	return respond(w, 200, map[string]any{"session": view, "available": available, "canStart": canStart, "live": live, "languages": s.captionLanguages(), "captions": lines})
+	return respond(w, 200, map[string]any{"session": view, "available": available, "canStart": canStart, "live": live, "everyone": !s.opts.CaptionAsk, "languages": s.captionLanguages(), "captions": lines})
 }
 
 // liveCaptions are the recent captions for a person who is connected to the
@@ -715,7 +740,7 @@ func (s *Server) captionSettings(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) captionSettingsView(r *http.Request, enabled bool) map[string]any {
-	return map[string]any{"enabled": enabled, "configured": s.captionsConfigured(r.PathValue("cid")), "languages": s.captionLanguages()}
+	return map[string]any{"enabled": enabled, "configured": s.captionsConfigured(r.PathValue("cid")) && s.captionEngineReady(), "languages": s.captionLanguages()}
 }
 
 func (s *Server) updateCaptionSettings(w http.ResponseWriter, r *http.Request) error {

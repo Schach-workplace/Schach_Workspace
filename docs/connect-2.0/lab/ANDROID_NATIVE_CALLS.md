@@ -53,7 +53,7 @@ SELECT device_id, reason, outcome, attempts FROM communication_call_push_cancels
 
 | # | State | Steps | Expect |
 |---|---|---|---|
-| 1 | Locked, background | Alice calls Bob (voice) | Full-screen ring on the lock screen within 3 s of the push; caller name appears after validation; ringtone follows ringer mode |
+| 1 | Locked, background | Alice calls Bob (voice) | Full-screen ring on the lock screen within 3 s of the push; caller name appears after validation; the ringtone goes on after the name appears, until answer, decline, the end or the power key (Android 16 stops the sound of a notification that is posted again, so `SchachRinger` rings); it follows ringer mode |
 | 2 | Locked, cold | Same | Same; the headless task validates without the app UI |
 | 3 | Locked | Press Answer | Keyguard asks for the PIN first (by design: the call screen holds company data); after unlock the app opens, joins; Alice hears Bob and Bob hears Alice; the system shows an ongoing call; `communication_call_participants` names exactly one device for Bob |
 | 4 | Locked | Cancel the PIN prompt | No answer, no reservation; ringing continues until Alice cancels or the ring window ends; then missed |

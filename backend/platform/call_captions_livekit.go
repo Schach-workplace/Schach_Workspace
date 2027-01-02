@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +31,7 @@ const (
 	captionAudioPath    = "/api/internal/connect/captions/audio/"
 	captionConnectLimit = 20 * time.Second
 	captionStreamChunks = 64
+	captionStreamSecret = 32 // bytes
 	captionFrameLimit   = 64 << 10
 	captionStopAttempts = 6
 )
@@ -52,6 +54,23 @@ func newLiveKitCaptionAudio(options Options, base string, rate, channels int) *l
 	provider := Options{LiveKitURL: options.LiveKitURL, LiveKitAPIKey: options.LiveKitAPIKey, LiveKitAPISecret: options.LiveKitAPISecret}
 	return &liveKitCaptionAudio{provider: &Server{opts: provider}, egress: &LiveKitRecordingEgress{URL: options.LiveKitURL, APIKey: options.LiveKitAPIKey, APISecret: options.LiveKitAPISecret},
 		base: base, rate: rate, channels: channels, waiting: map[string]*liveKitCaptionStream{}}
+}
+
+// owns: the egress carries one single track, and only to this server's own
+// audio address. Wherever it was started, what it captures can go nowhere
+// else, and take refuses it there unless this process asked for it. So the
+// recordings' search for strays leaves it alone.
+func (a *liveKitCaptionAudio) owns(info liveKitEgressInfo) bool {
+	if info.Track == nil {
+		return false
+	}
+	to := info.Track.WebsocketURL
+	if to == "" {
+		to = info.Track.WebsocketURLSnake
+	}
+	token, ours := strings.CutPrefix(to, a.base+captionAudioPath)
+	secret, e := hex.DecodeString(token)
+	return ours && e == nil && len(secret) == captionStreamSecret
 }
 
 type liveKitCaptionStream struct {
@@ -158,7 +177,7 @@ func (a *liveKitCaptionAudio) Open(ctx context.Context, request CaptionAudioRequ
 	if track == "" {
 		return nil, errCaptionNoTrack
 	}
-	secret := make([]byte, 32)
+	secret := make([]byte, captionStreamSecret)
 	if _, e := rand.Read(secret); e != nil {
 		return nil, e
 	}

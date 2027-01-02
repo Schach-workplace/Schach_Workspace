@@ -36,7 +36,10 @@ data class NativeCall(
   var microphoneBlocked: Boolean = false,
   // Answered on the locked phone without unlocking: only SchachLockedCallActivity shows it there.
   var talkLocked: Boolean = false,
-)
+) {
+  // One in-process completion, used only until the incoming notification is posted.
+  var initialRingComplete: (() -> Unit)? = null
+}
 
 /** Queued actions the app may still take, and answers that came too late. */
 data class PendingActions(val actions: JSONArray, val expiredAnswers: List<String>)

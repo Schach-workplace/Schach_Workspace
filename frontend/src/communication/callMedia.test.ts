@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { RoomEvent, VideoQuality } from 'livekit-client';
+import { RoomEvent, VideoQuality, type Room } from 'livekit-client';
 import * as implementation from '../../../shared/communication/callMedia';
 import * as session from '../../../shared/communication/callMediaSession';
 import * as lifecycle from '../../../shared/communication/callLifecycle';
@@ -17,4 +17,11 @@ it('uses the room event and video quality values of the installed LiveKit SDK', 
     medium: VideoQuality.MEDIUM,
     high: VideoQuality.HIGH,
   });
+});
+
+it('reads the peer connections where the installed LiveKit SDK keeps them', () => {
+  // The type check fails here when an update of the SDK moves them.
+  const links = (room: Pick<Room, 'engine'>): session.MediaRoomLike['engine'] => room.engine;
+  const engine = { pcManager: { publisher: { getConnectionState: () => 'connected' } } } as unknown as Room['engine'];
+  expect(links({ engine })?.pcManager?.publisher?.getConnectionState()).toBe('connected');
 });

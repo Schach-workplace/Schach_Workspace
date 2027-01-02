@@ -3,7 +3,7 @@
 export function registerCallCaptionsCases(it: any, expect: any, implementation: typeof import("./callCaptions")) {
   const {
     CaptionFeed, CAPTION_COLORS, CAPTION_CONTRASTS, CAPTION_IDLE_POLL_MS, CAPTION_LINES_KEPT, CAPTION_POLL_MS, captionApi, captionBanner, captionErrorText,
-    captionsNeedConsent, captionTerms, captionTime, cleanCaptionDisplay, createCaptionDisplay, DEFAULT_CAPTION_DISPLAY, readCaptionSession,
+    captionsNeedConsent, captionsToTell, captionTerms, captionTime, cleanCaptionDisplay, createCaptionDisplay, DEFAULT_CAPTION_DISPLAY, readCaptionSession,
     readCaptionStatus, readTranscriptLine,
   } = implementation;
   const line = (sequence: number, text = `words ${sequence}`) => ({ id: `seg_${sequence}`, sequence, revision: 1, speakerId: "u1", speakerName: "Asha", language: "en", startMs: 0, endMs: 1, text });
@@ -29,6 +29,18 @@ export function registerCallCaptionsCases(it: any, expect: any, implementation: 
     expect(captionBanner(readCaptionSession(session({ myConsent: "declined" })))).toMatch(/not captioned/);
     expect(captionBanner(readCaptionSession(session({ state: "ended" })))).toBe("");
     expect(captionTerms(90).join(" ")).toMatch(/company's own servers.*company admins.*90 days.*said before stays/);
+  });
+
+  it("tells people that everybody is captioned, and asks nobody", () => {
+    const read = (over: Record<string, unknown> = {}) => status([], { everyone: true, session: session({ requestedBy: "host", ...over }) }).session;
+    expect(captionsNeedConsent(read())).toBe(false);
+    expect(captionsToTell(read(), "me")).toBe(true);
+    expect(captionsToTell(read(), "host")).toBe(false);
+    expect(captionsToTell(read({ state: "ended" }), "me")).toBe(false);
+    expect(captionsToTell(status([]).session, "me")).toBe(false);
+    expect(captionBanner(read())).toBe("Captions are on. What everyone says is written down.");
+    expect(captionTerms(90, true).join(" ")).toMatch(/everyone in the call.*join later.*company's own servers.*company admins.*90 days/);
+    expect(captionErrorText({ code: "captions_for_everyone" })).toMatch(/Only the host/);
   });
 
   it("follows live captions: reads after the last one, merges and stays bounded", async () => {

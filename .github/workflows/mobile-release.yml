@@ -1,0 +1,275 @@
+# Sends the mobile app to Google Play and to the App Store. How to use it: docs/deploy/MOBILE_RELEASE.md
+#
+# By hand, only from main, and only when CI is green for that commit:
+#   testers    builds both apps and sends them to the testers (Google Play internal test, TestFlight)
+#   everybody  gives the version that the testers already have to everybody. Nothing is built again.
+# Every job with keys waits for the approval of the environment "mobile-release".
+#
+# A push that changes this flow only builds both apps, without keys, and sends nothing.
+name: Mobile release
+
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: What to do
+        type: choice
+        options: [testers, everybody]
+        default: testers
+      platform:
+        description: Which phones
+        type: choice
+        options: [both, android, ios]
+        default: both
+      notes:
+        description: What is new (people read this in the store, 500 letters at most)
+        type: string
+        default: ""
+  push:
+    paths:
+      - .github/workflows/mobile-release.yml
+      - scripts/mobile-release/**
+
+permissions:
+  contents: read
+
+concurrency:
+  # Two releases at once would use the store at the same time. A release is never cut off.
+  group: mobile-release-${{ github.event_name == 'push' && github.ref || 'store' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+env:
+  EAS_BUILD_PROFILE: production
+  EXPO_PUBLIC_SERVER_URL: https://work.schachengineers.com
+  EXPO_NO_TELEMETRY: "1"
+  # Higher than every version that was built by hand, and never the same twice
+  WORKPLACE_VERSION_CODE: ${{ format('1{0}', format('{0}{1}', github.run_number < 10 && '00' || github.run_number < 100 && '0' || '', github.run_number)) }}
+
+jobs:
+  allowed:
+    name: May this be sent?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The release scripts work
+        run: node --test "scripts/mobile-release/*.test.mjs"
+      - name: Only main, and only with green tests
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then echo "::error::Choose the branch main."; exit 1; fi
+          green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&status=success" --jq .total_count)
+          if [ "$green" = 0 ]; then echo "::error::CI is not green for this version of main. Wait for it, or repair it."; exit 1; fi
+
+  android-build:
+    name: Android, build
+    needs: allowed
+    if: github.event_name == 'push' || (inputs.step == 'testers' && inputs.platform != 'ios')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: npm ci
+      - run: node ../scripts/mobile-release/prepare.mjs
+      - name: Firebase file, so that calls ring when the app is closed
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          FILE: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$FILE" ]; then echo "::error::The secret GOOGLE_SERVICES_JSON is missing."; exit 1; fi
+          printf '%s' "$FILE" > "$RUNNER_TEMP/google-services.json"
+          echo "GOOGLE_SERVICES_JSON=$RUNNER_TEMP/google-services.json" >> "$GITHUB_ENV"
+          echo "EAS_BUILD_PLATFORM=android" >> "$GITHUB_ENV"
+      - run: npx expo prebuild -p android --no-install
+      - name: Build the store file
+        working-directory: mobile/android
+        run: ./gradlew app:bundleRelease -x lintVitalRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --console=plain
+      - name: The file is the live app, with the right number
+        run: |
+          file=android/app/build/outputs/bundle/release/app-release.aab
+          unzip -p "$file" base/assets/index.android.bundle > "$RUNNER_TEMP/code"
+          grep -qa "work.schachengineers.com" "$RUNNER_TEMP/code"
+          if grep -qaE "test\.work\.schachengineers|127\.0\.0\.1:18090" "$RUNNER_TEMP/code"; then echo "::error::A test server is inside."; exit 1; fi
+          grep -q "versionCode $WORKPLACE_VERSION_CODE" android/app/build.gradle
+          ls -l "$file"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: android-not-signed
+          path: mobile/android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 1
+          if-no-files-found: error
+
+  # The signing key and the key of the store are only here, where no package of the app runs.
+  android-testers:
+    name: Android, to the testers
+    needs: android-build
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: mobile-release
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-not-signed
+      - name: Sign
+        env:
+          KEY: ${{ secrets.ANDROID_UPLOAD_KEY_BASE64 }}
+          UPLOAD_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          # The build signs with a test key. Google refuses a file with two signatures.
+          zip -q -d app-release.aab 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' META-INF/MANIFEST.MF || true
+          jarsigner -keystore "$RUNNER_TEMP/upload.jks" -storepass:env UPLOAD_PASSWORD -keypass:env UPLOAD_PASSWORD -sigalg SHA256withRSA -digestalg SHA-256 app-release.aab upload > /dev/null
+          rm "$RUNNER_TEMP/upload.jks"
+          jarsigner -verify app-release.aab | grep -q "jar verified"
+      - name: Send
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          NOTES: ${{ inputs.notes }}
+        run: node scripts/mobile-release/play.mjs testers app-release.aab "$NOTES"
+
+  android-everybody:
+    name: Android, to everybody
+    needs: allowed
+    if: github.event_name == 'workflow_dispatch' && inputs.step == 'everybody' && inputs.platform != 'ios'
+    runs-on: ubuntu-latest
+    environment: mobile-release
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Give the tested version to everybody
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: node scripts/mobile-release/play.mjs everybody
+
+  ios-build:
+    name: iPhone, build${{ github.event_name == 'push' && ' without keys' || ' and to the testers' }}
+    needs: allowed
+    if: github.event_name == 'push' || (inputs.step == 'testers' && inputs.platform != 'android')
+    runs-on: xcode-27
+    environment: ${{ github.event_name == 'workflow_dispatch' && 'mobile-release' || '' }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: xcodebuild -version
+      - run: npm ci
+      - run: npx expo prebuild -p ios --no-install
+      - name: Install the parts for the iPhone
+        working-directory: mobile/ios
+        run: pod install
+      - name: Build without keys
+        if: github.event_name == 'push'
+        working-directory: mobile/ios
+        run: |
+          set -o pipefail
+          xcodebuild archive -workspace Workspace.xcworkspace -scheme Workspace -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Workspace.xcarchive" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$WORKPLACE_VERSION_CODE" \
+            > "$RUNNER_TEMP/build.log" || { grep -E "error:|fatal" "$RUNNER_TEMP/build.log" | head -40; tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
+      - name: Build and sign
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: mobile/ios
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+          KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -o pipefail
+          for name in TEAM KEY_ID ISSUER KEY; do if [ -z "${!name}" ]; then echo "::error::An Apple secret is missing ($name)."; exit 1; fi; done
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/apple.p8"
+          unset KEY
+          xcodebuild archive -workspace Workspace.xcworkspace -scheme Workspace -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Workspace.xcarchive" -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/apple.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" \
+            DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="$WORKPLACE_VERSION_CODE" \
+            > "$RUNNER_TEMP/build.log" || { grep -E "error:|fatal" "$RUNNER_TEMP/build.log" | head -40; exit 1; }
+      - name: The app is the live app, with the right number
+        run: |
+          app="$RUNNER_TEMP/Workspace.xcarchive/Products/Applications/Workspace.app"
+          grep -qa "work.schachengineers.com" "$app/main.jsbundle"
+          if grep -qaE "test\.work\.schachengineers|127\.0\.0\.1:18090" "$app/main.jsbundle"; then echo "::error::A test server is inside."; exit 1; fi
+          for plist in "$app/Info.plist" "$app"/PlugIns/*.appex/Info.plist; do
+            number=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$plist")
+            echo "$(basename "$(dirname "$plist")") $(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$plist") ($number)"
+            [ "$number" = "$WORKPLACE_VERSION_CODE" ] || { echo "::error::Apple wants the same build number in every part."; exit 1; }
+          done
+      - name: Send to TestFlight
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Workspace.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/apple.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/apple.p8"
+
+  ios-everybody:
+    name: iPhone, to Apple's review and then to everybody
+    needs: allowed
+    if: github.event_name == 'workflow_dispatch' && inputs.step == 'everybody' && inputs.platform != 'android'
+    runs-on: ubuntu-latest
+    environment: mobile-release
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Ask Apple for the review
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          NOTES: ${{ inputs.notes }}
+        run: node scripts/mobile-release/appstore.mjs "$NOTES"

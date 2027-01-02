@@ -39,6 +39,8 @@ const env = vi.hoisted(() => ({
   /** The media server answers. */
   connects: true,
   media: (_state: object) => {},
+  /** The strip about the internet of the phone. */
+  strip: null as { state: string; server?: boolean } | null,
 }));
 const request = async (path: string, _method?: string, body?: Record<string, unknown>) => {
   env.requests.push({ path, body: body ?? {} });
@@ -53,6 +55,7 @@ vi.mock("../../../client", () => ({
     requestCall: (...args: Parameters<typeof request>) => request(...args),
   },
 }));
+vi.mock("../../shell/useConnection", () => ({ useConnection: () => ({ strip: env.strip, retry: async () => {} }) }));
 vi.mock("../../shell/WorkspaceProvider", () => ({ useWorkspace: () => env.w }));
 vi.mock("react-native", async () => {
   const web = await vi.importActual<typeof import("react-native")>("react-native-web");
@@ -191,6 +194,7 @@ beforeEach(() => {
   env.requests = [];
   env.respond = () => ({});
   env.connects = true;
+  env.strip = null;
   env.platform = "android";
   env.moderation = null;
   env.runModeration.mockClear();
@@ -373,6 +377,36 @@ it("keeps a call that never connects open until Leave, with its reason", async (
   expect(live().connect).toBe(false);
   await act(async () => live().onDisconnected());
   expect(setCall).not.toHaveBeenCalled();
+});
+
+it("says that it connects again as soon as the phone has no internet", async () => {
+  await render(connection("tunnel"));
+  await act(async () => env.media({ connected: true, remoteMedia: true, reconnecting: false, failure: "", notice: "" }));
+  for (const [strip, reconnecting] of [
+    [{ state: "off" }, true],
+    [{ state: "noSignal" }, true],
+    [null, false],
+    // The media may still run: only the link itself can tell.
+    [{ state: "wifiNoInternet" }, false],
+    [{ state: "off", server: true }, false],
+    [{ state: "slow" }, false],
+  ] as const) {
+    env.strip = strip;
+    await render(connection("tunnel"));
+    expect(call).toMatchObject({ reconnecting, status: reconnecting ? "Reconnecting…" : "Connected" });
+  }
+  expect(live().connect).toBe(true);
+});
+
+it("gives LiveKit one error handler for the whole call", async () => {
+  // LiveKitRoom connects again for a new handler, and that stops a repair of the link that is under way.
+  await render(connection("steady"));
+  const { onError } = live();
+  await act(async () => env.media({ connected: true, remoteMedia: true, reconnecting: true, failure: "", notice: "" }));
+  expect(live().onError).toBe(onError);
+  await act(async () => onError(new Error("Something broke")));
+  expect(call.error).toBe("Something broke");
+  expect(live().onError).toBe(onError);
 });
 
 it("forgets an older problem when the connection is back", async () => {

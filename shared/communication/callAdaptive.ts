@@ -22,6 +22,20 @@ export function selectVideoCodec(platform: CallPlatform, supported?: readonly st
 export const CALL_AUDIO_PRESET = { maxBitrate: 32_000, priority: "high" as const };
 
 /**
+ * How long LiveKit repairs a lost link by itself. Then the call takes over
+ * with a fresh grant (callReconnect) and ends in time when that fails too.
+ * LiveKit's own policy goes on for minutes when only the media is blocked.
+ */
+export const CALL_LINK_REPAIR_MS = 10_000;
+const reconnectPolicy = {
+  nextRetryDelayInMs({ retryCount, elapsedMs }: { retryCount: number; elapsedMs: number }): number | null {
+    if (elapsedMs >= CALL_LINK_REPAIR_MS) return null;
+    // The first try is spread, so that a mass drop does not come back in one moment.
+    return retryCount === 0 ? Math.random() * 500 : Math.min(4_000, 300 * retryCount ** 2);
+  },
+};
+
+/**
  * LiveKit room options. Adaptive stream sizes each subscription to its
  * on-screen element and pauses hidden ones; LiveKit's default simulcast
  * lets the SFU drop a receiver on a weak link to a lower layer without
@@ -38,6 +52,7 @@ export function callRoomOptions(
 ) {
   const native = platform !== "web";
   return {
+    reconnectPolicy,
     adaptiveStream: true,
     dynacast: flags.dynacast,
     audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { ParticipantTile, type TrackReferenceOrPlaceholder } from '@livekit/components-react';
 import { RemoteTrackPublication, Track, TrackEvent, TrackPublication } from 'livekit-client';
-import { MicOff } from 'lucide-react';
+import { MicOff, Pin, PinOff } from 'lucide-react';
 import type { CallConnectionQuality } from '../../../../shared/communication/callAdaptive';
 import { initials, type StagePerson } from '../../../../shared/communication/callLayout';
 import { tileNote } from '../../../../shared/communication/callStage';
@@ -133,10 +133,11 @@ export function StageTile({
                 className="connect-call-pin"
                 data-pin={person.key}
                 aria-pressed={pinned}
+                title={pinned ? 'Unpin' : 'Pin'}
                 aria-label={pinned ? `Unpin ${person.label}` : `Pin ${person.label}`}
                 onClick={onPin}
               >
-                {pinned ? 'Unpin' : 'Pin'}
+                {pinned ? <PinOff size={18} aria-hidden="true" /> : <Pin size={18} aria-hidden="true" />}
               </button>
             )}
           </span>

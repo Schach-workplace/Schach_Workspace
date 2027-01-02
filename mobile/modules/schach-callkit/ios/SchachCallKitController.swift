@@ -133,22 +133,16 @@ final class SchachCallKitController: NSObject {
     }
   }
 
-  /// Live events go to JavaScript from now on. Events queued before stay
-  /// queued until JavaScript drains them with takePendingEvents(), after it
-  /// subscribed to every event name (an event sent before its listener
-  /// exists would be lost).
-  func attach(_ emit: @escaping (String, [String: Any]) -> Void) {
-    onMain { self.emitter = emit }
-  }
-
   func detach() { onMain { self.emitter = nil } }
 
-  /// Events emitted before JavaScript observed them (cold launch by a push).
-  func takePendingEvents() -> [[String: Any]] {
+  /// JavaScript calls this after adding all its listeners. Drain cold launch
+  /// events and start forwarding live ones in the same main queue turn.
+  func takePendingEvents(_ emit: @escaping (String, [String: Any]) -> Void) -> [[String: Any]] {
     var out: [[String: Any]] = []
     onMainSync {
       out = self.pending
       self.pending.removeAll()
+      self.emitter = emit
     }
     return out
   }
@@ -167,9 +161,9 @@ final class SchachCallKitController: NSObject {
   private func startRegistry() {
     if registry != nil { return }
     let registry = PKPushRegistry(queue: .main)
+    self.registry = registry
     registry.delegate = self
     registry.desiredPushTypes = [.voIP]
-    self.registry = registry
   }
 
   private func publish(token: Data) {
@@ -455,8 +449,10 @@ final class SchachCallKitController: NSObject {
         self.provider.reportCall(with: call.uuid, endedAt: Date(), reason: .remoteEnded)
         self.forget(call.callId, ended: true)
       }
+      self.registry?.delegate = nil
       self.registry?.desiredPushTypes = []
       self.registry = nil
+      self.pending.removeAll()
       self.lock.lock(); self.snapshotToken = nil; self.lock.unlock()
     }
   }
@@ -507,12 +503,12 @@ final class SchachCallKitController: NSObject {
 
 extension SchachCallKitController: PKPushRegistryDelegate {
   func pushRegistry(_ registry: PKPushRegistry, didUpdate pushCredentials: PKPushCredentials, for type: PKPushType) {
-    guard type == .voIP else { return }
+    guard type == .voIP, registry === self.registry else { return }
     publish(token: pushCredentials.token)
   }
 
   func pushRegistry(_ registry: PKPushRegistry, didInvalidatePushTokenFor type: PKPushType) {
-    guard type == .voIP else { return }
+    guard type == .voIP, registry === self.registry else { return }
     lock.lock(); snapshotToken = nil; lock.unlock()
     emit("voipTokenInvalidated", [:])
   }

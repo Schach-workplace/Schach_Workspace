@@ -1,0 +1,62 @@
+# Speech service of live captions. Combine with compose.yaml. See docs/deploy/SPEECH_SERVICE.md.
+# It has no port on the host. Only `app` reaches it, on a network that has no way to the outside.
+services:
+  speech:
+    build:
+      context: .
+      target: speech
+    command:
+      - --model=/speech/model
+      # Empty: only the tiny model of the old program starts. Another model needs its checksum file.
+      - --pins=${SPEECH_PINS:-}
+      - --name=${SPEECH_MODEL_NAME:-}
+      - --listen=0.0.0.0:8090
+      # Workers times threads should not be more than SPEECH_CPUS.
+      - --workers=${SPEECH_WORKERS:-2}
+      - --threads=${SPEECH_THREADS:-2}
+      # The languages that people speak in meetings. Others are never written, which saves time and wrong guesses.
+      - --languages=${SPEECH_LANGUAGES-en,hi,mr}
+      # After so many seconds without speech the model leaves the memory (about 1 GB), and the next sentence brings it
+      # back. It also leaves when a summary begins, whose own model needs about 3.7 GB. 0: it always stays.
+      - --idle=${SPEECH_IDLE:-120}
+    environment:
+      SPEECH_TOKEN: ${SPEECH_TOKEN:?Set SPEECH_TOKEN, a long random secret shared by the app and the speech service}
+    volumes:
+      # z: on a server with SELinux, Docker gives the folder the label that a container may read. Without it the
+      # service stops with "model path". Elsewhere it changes nothing.
+      - ${SPEECH_MODEL_DIR:?Provide the folder of the speech model}:/speech/model:ro,z
+    networks: [speech]
+    cpus: ${SPEECH_CPUS:-4}
+    # When the computer has too little CPU for everything, the database and the website go first (the usual share is
+    # 1024). Without this, one pass of the model stopped the whole website for minutes.
+    cpu_shares: ${SPEECH_CPU_SHARES:-256}
+    mem_limit: ${SPEECH_MEMORY:-4g}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # Python reads the token from the environment, so it is in no command line.
+      test: ["CMD", "python3", "-c", "import os,urllib.request as u;r=u.Request('http://127.0.0.1:8090/health');t=os.environ.get('SPEECH_TOKEN','');t and r.add_header('Authorization','Bearer '+t);u.urlopen(r,timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 120s
+    restart: unless-stopped
+
+  app:
+    environment:
+      SPEECH_URL: http://speech:8090
+      SPEECH_TOKEN: ${SPEECH_TOKEN:?Set SPEECH_TOKEN, a long random secret shared by the app and the speech service}
+    # The app does not wait for the model: a broken speech service must never keep the website down. Until it is ready
+    # the app keeps asking.
+    depends_on:
+      speech:
+        condition: service_started
+    networks: [default, speech]
+
+networks:
+  speech:
+    internal: true

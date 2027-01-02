@@ -219,6 +219,8 @@ export const CALL_ROOM_EVENTS = {
   connected: "connected",
   localTrackPublished: "localTrackPublished",
   trackSubscribed: "trackSubscribed",
+  /** The first quiet repair of the link; "reconnecting" comes only when it failed. */
+  signalReconnecting: "signalReconnecting",
   reconnecting: "reconnecting",
   reconnected: "reconnected",
 } as const;
@@ -282,6 +284,9 @@ export function bindCallLifecycleRoom(
     if (track?.kind === "audio") void reporter.report("first_audio");
     else if (track?.kind === "video") void reporter.report("first_video");
   };
+  // Also for a repair that LiveKit does by itself: the server saw the device
+  // leave and ends its call unless the media is reported again, and a report
+  // that repeats the last one is not sent.
   const reconnecting = () => {
     clear();
     void reporter.report("reconnecting", "network_lost");
@@ -291,6 +296,7 @@ export function bindCallLifecycleRoom(
     [CALL_ROOM_EVENTS.connected, connected],
     [CALL_ROOM_EVENTS.localTrackPublished, published],
     [CALL_ROOM_EVENTS.trackSubscribed, subscribed],
+    [CALL_ROOM_EVENTS.signalReconnecting, reconnecting],
     [CALL_ROOM_EVENTS.reconnecting, reconnecting],
     [CALL_ROOM_EVENTS.reconnected, reconnected],
   ];

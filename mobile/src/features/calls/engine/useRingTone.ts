@@ -1,10 +1,11 @@
-// M8-T06.3: what is heard while it rings. waiting: the person who calls hears a soft tone. ringing: the
+// M8-T06.3: what is heard while it rings. waiting: the person who calls hears "tru tru". ringing: the
 // person who is called hears a ring and feels it. It is silent at once when `sound` becomes null, when the
 // page goes away, and as long as the phone's own call screen rings for the same call.
 import { useEffect, useSyncExternalStore } from "react";
 import { Platform, Vibration } from "react-native";
 import { createAudioPlayer } from "expo-audio";
 import { stopForCall } from "../../../callAudio";
+import { callMediaModule } from "../../../calls/devices/nativeCallMedia";
 import { nativelyRinging } from "../../../callsNative/inApp";
 import { ringToneFile, type RingSound } from "./ringToneSound";
 
@@ -21,18 +22,23 @@ const askNobody = () => () => undefined;
 
 export function useRingTone(sound: RingSound | null, callId: string) {
   const phoneRings = useSyncExternalStore(sound === "ringing" ? askThePhone : askNobody, () => nativelyRinging(callId));
-  // While I call, the sound session of the iPhone already belongs to the call. A second player would close
-  // it and with it the microphone (see callAudio.ts), so there the caller hears no tone.
-  const play = sound === null || phoneRings || (sound === "waiting" && Platform.OS === "ios") ? null : sound;
+  // While I call, the sound of the phone already belongs to the call. Android keeps every other player silent
+  // until the call is over, and on an iPhone a second player would close the call's sound and with it the
+  // microphone (see callAudio.ts). So our own module plays the tone of the caller as a part of the call. An
+  // iPhone without that module stays silent.
+  const inCall = sound === "waiting" && !!callMediaModule()?.startWaitingTone;
+  const play = sound === null || phoneRings || (sound === "waiting" && Platform.OS === "ios" && !inCall) ? null : sound;
 
   useEffect(() => {
     if (!play) return;
     let live = true;
     let player: ReturnType<typeof createAudioPlayer> | undefined;
+    const phone = inCall ? callMediaModule() : null;
     const stop = () => {
       const was = live && !!player;
       live = false;
       if (play === "ringing") Vibration.cancel();
+      phone?.stopWaitingTone?.();
       player?.pause();
       player?.remove();
       player = undefined;
@@ -44,6 +50,7 @@ export function useRingTone(sound: RingSound | null, callId: string) {
     void ringToneFile(play)
       .then((uri) => {
         if (!live) return;
+        if (phone) return phone.startWaitingTone?.(uri);
         player = createAudioPlayer({ uri }, { keepAudioSessionActive: true });
         player.loop = true;
         player.play();
@@ -53,5 +60,5 @@ export function useRingTone(sound: RingSound | null, callId: string) {
       forget?.();
       stop();
     };
-  }, [play, callId]);
+  }, [play, callId, inCall]);
 }

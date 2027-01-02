@@ -19,8 +19,6 @@ import android.content.Context
 import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -61,7 +59,9 @@ sealed class TelecomCommand {
 
 object NativeCallEngine {
   const val CAPABILITY = "android_telecom_v1"
-  const val RING_CHANNEL = "schach-native-calls"
+  // A new name, because Android never changes the sound of a group that exists.
+  const val RING_CHANNEL = "schach-ringing-calls"
+  private const val OLD_RING_CHANNEL = "schach-native-calls"
   const val ONGOING_CHANNEL = "schach-native-call-ongoing"
   // High importance (a full-screen intent is honoured), silent, alerts once.
   const val CONNECTING_CHANNEL = "schach-native-call-connecting"
@@ -165,7 +165,9 @@ object NativeCallEngine {
   /** The group of ringing calls may still make a sound. Before its first use it does not exist, so it is not off. */
   private fun ringGroupOn(context: Context): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
-    val ring = context.getSystemService(NotificationManager::class.java).getNotificationChannel(RING_CHANNEL) ?: return true
+    val manager = context.getSystemService(NotificationManager::class.java)
+    // After an update the old group stands until the first call.
+    val ring = manager.getNotificationChannel(RING_CHANNEL) ?: manager.getNotificationChannel(OLD_RING_CHANNEL) ?: return true
     return ring.importance >= NotificationManager.IMPORTANCE_DEFAULT
   }
 
@@ -176,6 +178,7 @@ object NativeCallEngine {
   }
 
   fun openCallSettings(context: Context, page: String) {
+    channels(context)
     val app = Uri.fromParts("package", context.packageName, null)
     val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)
     val wanted = when {
@@ -200,21 +203,33 @@ object NativeCallEngine {
   // ---- incoming ----------------------------------------------------------
 
   /** A pushed invitation: ring provisionally and ask the app to re-validate. */
-  fun incoming(source: Context, call: NativeCall) {
-    // Telecom callbacks outlive the FCM service: keep the application context.
+  fun incoming(source: Context, call: NativeCall, onRingPosted: () -> Unit): Boolean {
     val context = source.applicationContext
     val now = System.currentTimeMillis()
-    if (!NativeCallStore.armed(context) || call.expiresAt <= now) return
+    if (!NativeCallStore.armed(context) || call.expiresAt <= now) return false
     // Notifications off: nothing native could be seen; the in-app ring (T028)
     // takes the call in the foreground and history shows it as missed.
-    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
-    if (NativeCallStore.get(call.callId) != null || NativeCallStore.wasEnded(context, call.callId, now)) return
+    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+    if (NativeCallStore.get(call.callId) != null || NativeCallStore.wasEnded(context, call.callId, now)) return false
     // One call at a time: a second invitation while talking is left to the in-app list.
-    if (NativeCallStore.all().any { it.state == "active" || it.state == "answering" || it.state == "connecting" }) return
+    if (NativeCallStore.all().any { it.state == "active" || it.state == "answering" || it.state == "connecting" }) return false
+    call.initialRingComplete = onRingPosted
     NativeCallStore.put(call)
-    SchachTelecomCallService.ring(context, call.callId)
-    addTelecomCall(context, call, incoming = true)
     scheduleExpiry(context, call)
+    SchachTelecomCallService.ring(context, call.callId)
+    return true
+  }
+
+  /** Once the native notice is posted, release the FCM worker and start validation. */
+  fun finishInitialRing(source: Context, call: NativeCall) {
+    val complete = call.initialRingComplete ?: return
+    call.initialRingComplete = null
+    complete()
+    if (call.state != "provisional") return
+    // Telecom callbacks outlive the service, so keep the application context.
+    val context = source.applicationContext
+    SchachRinger.sync(context)
+    addTelecomCall(context, call, incoming = true)
     SchachCallTaskService.start(context, action("validate", call))
   }
 
@@ -268,6 +283,7 @@ object NativeCallEngine {
       return null
     }
     call.state = "answering"
+    SchachRinger.sync(context)
     cancelExpiry(callId)
     scheduleAnswerTimeout(context.applicationContext, call)
     // Answered by an accessory on a locked phone: Telecom accepted, but the
@@ -459,6 +475,7 @@ object NativeCallEngine {
       if (ok && NativeCallStore.get(callId) === call) {
         cancelAnswerTimeout(callId)
         call.state = "active"
+        SchachRinger.sync(context)
         // Owning audio publishes the routes and mute Telecom reported so far
         // (an adopted call registered while it rang).
         audioOwner = callId
@@ -526,6 +543,7 @@ object NativeCallEngine {
     audio.clear()
     stopAwaitingUnlock(context.applicationContext)
     NativeCallStore.clear(context)
+    SchachRinger.sync(context)
     audioOwner = null
     SchachTelecomCallService.stop(context)
   }
@@ -653,6 +671,7 @@ object NativeCallEngine {
     audio.remove(call.callId)
     NotificationManagerCompat.from(context).cancel(notificationId(call.callId))
     NativeCallStore.remove(context, call.callId)
+    SchachRinger.sync(context)
     // A queued answer of this call is never taken later.
     NativeCallStore.purgePending(context, call.callId)
     if (audioOwner == call.callId) audioOwner = null
@@ -684,6 +703,7 @@ object NativeCallEngine {
     registrations.remove(call.callId)
     NotificationManagerCompat.from(context).cancel(notificationId(call.callId))
     NativeCallStore.remove(context, call.callId)
+    SchachRinger.sync(context)
     // A dismissed or timed-out call: its queued answer is never taken later
     // (a late app start would otherwise take a stale reservation).
     NativeCallStore.purgePending(context, call.callId)
@@ -728,15 +748,14 @@ object NativeCallEngine {
   fun channels(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val manager = context.getSystemService(NotificationManager::class.java)
-    // The ringtone is the channel sound, so the ringer mode, DND and the
-    // user's channel settings decide whether and how it rings.
-    val ring = NotificationChannel(RING_CHANNEL, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
-      setSound(
-        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
-        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
-      )
-      enableVibration(true)
-      vibrationPattern = longArrayOf(0, 800, 600, 800)
+    // Without a sound: SchachRinger rings. Android 16 would stop the sound of
+    // the notice when it is posted again with the name of the caller.
+    // Somebody who turned the old group down keeps that choice.
+    val old = manager.getNotificationChannel(OLD_RING_CHANNEL)
+    val importance = minOf(old?.importance ?: NotificationManager.IMPORTANCE_HIGH, NotificationManager.IMPORTANCE_HIGH)
+    val ring = NotificationChannel(RING_CHANNEL, "Incoming calls", importance).apply {
+      setSound(null, null)
+      enableVibration(false)
       lockscreenVisibility = Notification.VISIBILITY_PRIVATE
     }
     val ongoing = NotificationChannel(ONGOING_CHANNEL, "Calls in progress", NotificationManager.IMPORTANCE_LOW)
@@ -746,6 +765,7 @@ object NativeCallEngine {
       lockscreenVisibility = Notification.VISIBILITY_PRIVATE
     }
     manager.createNotificationChannel(ring)
+    if (old != null) manager.deleteNotificationChannel(OLD_RING_CHANNEL)
     manager.createNotificationChannel(ongoing)
     manager.createNotificationChannel(connecting)
   }
@@ -810,16 +830,14 @@ object NativeCallEngine {
       .setPublicVersion(public)
       .setOngoing(true)
       .setAutoCancel(false)
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       // Confirming the caller re-posts the ring: do not restart the alert.
       .setOnlyAlertOnce(true)
       .setTimeoutAfter(maxOf(1_000L, call.expiresAt - System.currentTimeMillis()))
       .setFullScreenIntent(full, true)
       .setContentIntent(full)
       .setStyle(NotificationCompat.CallStyle.forIncomingCall(person(context, call, name), decline, answer).setIsVideo(call.kind == "video"))
-    val notification = builder.build()
-    // Repeat the channel's ringtone until answered, declined or dismissed.
-    notification.flags = notification.flags or Notification.FLAG_INSISTENT
-    return id to notification
+    return id to builder.build()
   }
 
   fun connectingNotification(context: Context, call: NativeCall): Pair<Int, Notification> {

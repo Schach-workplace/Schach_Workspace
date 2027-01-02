@@ -52,7 +52,7 @@ export interface IosCallKitPrejoin {
 export interface IosCallKitHooks {
   /** A session token is available to talk to the server. */
   signedIn(): boolean;
-  /** Identifies the current session (the bearer token); a release is only sent by the session that reserved. */
+  /** Identifies the current server and session; a release is only sent by the session that reserved. */
   sessionKey?(): string;
   /** T029.02 prejoin (microphone, camera, network) before the reservation. */
   prejoin(kind: "audio" | "video"): Promise<IosCallKitPrejoin>;
@@ -88,6 +88,12 @@ interface Tracked {
   connected: boolean;
 }
 
+interface VoipScope {
+  device: string;
+  user: string;
+  session: string;
+}
+
 const EVENTS: IosCallKitEventName[] = [
   "voipToken",
   "voipTokenInvalidated",
@@ -107,11 +113,10 @@ export class IosCallKitCoordinator {
   private reporting = new Set<string>();
   private subscriptions: Array<{ remove(): void }> = [];
   private muteListeners = new Map<string, Set<(muted: boolean) => void>>();
-  private device = "";
-  private user = "";
+  private voipScope?: VoipScope;
+  private voipWrites = Promise.resolve();
+  private voipRevision = 0;
   private registered = "";
-  /** The server has no VoIP route (older server) or refuses this device: stop for this session. */
-  private voipUnsupported = false;
   /** Tokens the server reported retired this session; PushKit is refreshed once. */
   private retiredTokens = new Set<string>();
   /** Calls whose audio session CallKit owns (answered through CallKit); bounded. */
@@ -150,6 +155,8 @@ export class IosCallKitCoordinator {
 
   stop() {
     this.stopped = true;
+    this.voipScope = undefined;
+    setIosCallKitMode(false);
     for (const subscription of this.subscriptions.splice(0)) subscription.remove();
     for (const tracked of this.calls.values()) this.clearTimer(tracked.timer);
   }
@@ -450,80 +457,94 @@ export class IosCallKitCoordinator {
   }
 
   /**
-   * Signed in with a registered device: turn PushKit on and register. A new
-   * sign-in (another person, or the same person again) forgets the previous
-   * registration memo and any "unsupported" verdict.
+   * Called when the signed-in device is in the foreground. A new session
+   * starts with no registration memo, even for the same user and device.
    */
   async registerVoip(deviceId: string, userId = "") {
-    if (!deviceId) return;
-    if (this.device !== deviceId || this.user !== userId) {
+    if (this.stopped || !deviceId || !this.hooks.signedIn()) return;
+    const session = this.hooks.sessionKey?.() ?? "";
+    if (this.voipScope?.device !== deviceId || this.voipScope.user !== userId || this.voipScope.session !== session) {
+      this.voipScope = { device: deviceId, user: userId, session };
       this.registered = "";
-      this.voipUnsupported = false;
       this.retiredTokens.clear();
+      setIosCallKitMode(false);
     }
-    this.device = deviceId;
-    this.user = userId;
-    if (this.voipUnsupported) return;
     if (!this.native.isVoIPEnabled()) this.native.enableVoIP();
     await this.registerToken();
   }
 
+  private currentVoipScope(scope: VoipScope) {
+    return !this.stopped && this.voipScope === scope && this.hooks.signedIn() &&
+      (this.hooks.sessionKey?.() ?? "") === scope.session;
+  }
+
+  private writeVoip(write: () => Promise<void>) {
+    // A token rotation or invalidation can arrive while a PUT is outstanding.
+    // Keep the writes in order on the server as well as on the device.
+    const next = this.voipWrites.then(write);
+    this.voipWrites = next.catch(() => {});
+    return next;
+  }
+
   private async registerToken() {
+    const scope = this.voipScope;
+    if (!scope || !this.currentVoipScope(scope)) return;
     const registration = this.native.voipRegistration();
-    if (!registration || !this.device || !this.hooks.signedIn() || this.voipUnsupported) return;
-    // PushKit handed back a token the server already retired (it usually
-    // keeps one token for the life of an install): stop for this session.
-    if (this.retiredTokens.has(registration.token)) {
-      this.voipUnsupported = true;
-      setIosCallKitMode(false);
-      return;
-    }
-    const key = `${this.device}:${registration.token}`;
-    if (key === this.registered) return;
-    try {
-      await this.api.registerVoip(this.device, registration.token, registration.environment);
-      this.registered = key;
-      setIosCallKitMode(true);
-    } catch (error) {
-      const { status, code } = (error ?? {}) as { status?: unknown; code?: unknown };
-      if (status === 404) {
-        // An older server without the route, or a device not bound to this
-        // session: stop trying for this session; the in-app ringing stays.
-        this.registered = "";
-        this.voipUnsupported = true;
-        setIosCallKitMode(false);
-      } else if (status === 410 || code === "voip_token_retired") {
-        // APNs reported the token unregistered. Ask PushKit for its current
-        // token once per session; the same token again, or a second retired
-        // one, stops registration for this session (no loop).
+    if (!registration) return;
+    const { token, environment } = registration;
+    const revision = this.voipRevision;
+    const key = `${environment}:${token}`;
+    const current = () => {
+      if (!this.currentVoipScope(scope) || revision !== this.voipRevision) return false;
+      const latest = this.native.voipRegistration();
+      return latest?.token === token && latest.environment === environment;
+    };
+    await this.writeVoip(async () => {
+      if (!current() || key === this.registered) return;
+      if (this.retiredTokens.size >= 2 || this.retiredTokens.has(token)) {
         this.registered = "";
         setIosCallKitMode(false);
-        const refreshed = this.retiredTokens.size > 0;
-        this.retiredTokens.add(registration.token);
-        if (refreshed) this.voipUnsupported = true;
-        else this.native.refreshVoIP();
-      } else if (status === 503 || code === "voip_unavailable") {
-        // The server has no VoIP credentials: keep the in-app ringing.
-        setIosCallKitMode(false);
+        return;
       }
-    }
+      try {
+        await this.api.registerVoip(scope.device, token, environment);
+        if (!current()) return;
+        this.registered = key;
+        setIosCallKitMode(true);
+      } catch (error) {
+        if (!current()) return;
+        this.registered = "";
+        setIosCallKitMode(false);
+        const { status, code } = (error ?? {}) as { status?: unknown; code?: unknown };
+        if (status === 410 || code === "voip_token_retired") {
+          // Request a fresh token once per session. Skip a known retired
+          // token when PushKit gives it back.
+          this.retiredTokens.add(token);
+          if (this.retiredTokens.size === 1) this.native.refreshVoIP();
+        }
+        // Other errors can clear on a later foreground registration, such
+        // as a device rebind (404) or a server that enables VoIP (503).
+      }
+    });
   }
 
   private async tokenInvalidated() {
-    const device = this.device;
+    const scope = this.voipScope;
+    if (!scope || !this.currentVoipScope(scope)) return;
+    this.voipRevision++;
     this.registered = "";
     setIosCallKitMode(false);
-    if (device && this.hooks.signedIn()) await this.api.unregisterVoip(device).catch(() => {});
+    await this.writeVoip(async () => {
+      if (this.currentVoipScope(scope)) await this.api.unregisterVoip(scope.device).catch(() => {});
+    });
   }
 
   /** Sign-out: end every CallKit call, stop VoIP pushes, forget the device. */
   signOut() {
     for (const callId of [...this.calls.keys()]) this.untrack(callId);
+    this.voipScope = undefined;
     this.native.signOut();
-    this.device = "";
-    this.user = "";
     this.registered = "";
-    this.voipUnsupported = false;
     this.retiredTokens.clear();
     this.activeId = undefined;
     setIosCallKitMode(false);

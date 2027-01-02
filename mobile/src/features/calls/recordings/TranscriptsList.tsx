@@ -81,7 +81,7 @@ function Transcripts({ company, conversationId }: TranscriptsListProps) {
         title={everywhere ? "All company transcripts" : "Transcripts"}
         end={everywhere ? <TextButton small label="Only this chat" onPress={() => change(false)} /> : undefined}
       />
-      <Text style={styles.about}>The host, the people who agreed and company admins can read these.</Text>
+      <Text style={styles.about}>The host, the people in the call and company admins can read these.</Text>
       {problem && rows.length > 0 ? (
         <View style={styles.inset}>
           <Notice
@@ -127,7 +127,7 @@ function Transcripts({ company, conversationId }: TranscriptsListProps) {
         <ScreenState
           icon={icons.notAllowed}
           title="You cannot see these"
-          detail="Only the host, the people who agreed and company admins can read transcripts."
+          detail="Only the host, the people in the call and company admins can read transcripts."
         />
       ) : problem ? (
         <ScreenState {...failedState("Transcripts", problem, retry)} />

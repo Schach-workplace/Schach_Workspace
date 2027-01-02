@@ -163,6 +163,10 @@ func (s *Server) strayEgressEvent(tx *gorm.DB, info liveKitEgressInfo, event str
 	if info.RoomName == "" {
 		info.RoomName = info.RoomNameSnake
 	}
+	// Our own listening for captions and minutes is not a stray.
+	if audio, ok := s.opts.CaptionAudio.(*liveKitCaptionAudio); ok && audio.owns(info) {
+		return "caption_egress", "", nil
+	}
 	if strings.HasSuffix(event, "_ended") || egressEnded(info.status().State) || info.RoomName == "" || len(info.RoomName) > 120 {
 		return "unknown_egress", "", nil
 	}

@@ -123,6 +123,15 @@ it('asks for consent without blocking the call, and lets a person withdraw', asy
   ]);
 });
 
+it('tells people that everybody is written down, and asks nobody', async () => {
+  status = { ...status, everyone: true, session: session({ requestedBy: 'host' }) };
+  room();
+  await screen.findByText('Captions are on. What everyone says is written down.');
+  expect(screen.queryByRole('region', { name: 'Caption what you say?' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Stop captioning me' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Turn off captions' })).toBeNull();
+});
+
 it('remembers caption size, contrast and screen reader choice', async () => {
   status = { ...status, session: session(), captions: [line(1, 'Good morning')] };
   room();

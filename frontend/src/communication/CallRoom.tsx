@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   LiveKitRoom,
   RoomAudioRenderer,
@@ -64,6 +64,8 @@ import {
   useCallRecording,
   type CallRecordingSupport,
 } from './CallRecordingControls';
+import { CallMarks } from './CallOverlay';
+import './CallOverlay.css';
 import { CallCaptionsActions, CallCaptionsPanel, useCallCaptions, type CallCaptionsSupport } from './CallCaptions';
 import { communicationRequest } from './api';
 import { acquireRealtime } from './realtime';
@@ -810,8 +812,10 @@ export default function CallRoom({
   });
   // Read by the room's events: on a slow computer they come before the next drawing.
   const mediaReconnecting = useRef(false);
+  const linkLostAt = useRef<number | undefined>(undefined);
   const onMediaState = useCallback((next: CallMediaState) => {
     mediaReconnecting.current = next.reconnecting;
+    linkLostAt.current = next.reconnecting ? (linkLostAt.current ?? Date.now()) : undefined;
     setMediaState(next);
   }, []);
   const failed = !!mediaState.failure;
@@ -820,6 +824,10 @@ export default function CallRoom({
   const [ending, setEnding] = useState(false);
   const [error, setError] = useState('');
   const [moreOpen, setMoreOpen] = useState(false);
+  // What was started from the menu is now on the video, so the menu leaves it free.
+  const captionsId = captions.session?.id, recordingId = recording.recording?.id;
+  useEffect(() => { if (captionsId) setMoreOpen(false); }, [captionsId]);
+  useEffect(() => { if (recordingId) setMoreOpen(false); }, [recordingId]);
   const moreId = useId();
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The view buttons of the stage stand in the top bar
@@ -946,7 +954,9 @@ export default function CallRoom({
   const notices = (
     <>
       {!!(connection.prejoin?.warning || mediaState.notice) && !failed && (
-        <p aria-live="polite" className="connect-hint">{mediaState.notice || connection.prejoin?.warning}</p>
+        <p aria-live="polite" className={compact && video && mediaState.notice?.startsWith('Your connection is weak') ? 'sr-only' : 'connect-hint'}>
+          {mediaState.notice || connection.prejoin?.warning}
+        </p>
       )}
       {!!(mediaState.failure || error) && (
         <p role="alert" className="connect-error">{mediaState.failure || error}</p>
@@ -1015,6 +1025,39 @@ export default function CallRoom({
       )}
     </div>
   );
+  // T044, T045: what everybody must know, the questions about it and the
+  // captions. In a call they stand on the video and never make it smaller.
+  const about = (
+    <>
+      <CallRecordingBanner state={recording} floating={compact} />
+      <CallCaptionsPanel state={captions} floating={compact} />
+    </>
+  );
+  const over = compact && <div className="call-over">{about}</div>;
+  const marks = compact && (captions.session || recording.recording)
+    ? <CallMarks recording={recording.recording} captions={captions.session} /> : null;
+  // LiveKitRoom connects again for a new handler, and that stops a repair of
+  // the link that is under way. So it gets one function for the whole call.
+  const latestError = useRef<(e: Error) => void>(() => {});
+  useLayoutEffect(() => {
+    latestError.current = (e) => {
+      // T033: a renewed grant that cannot connect is the same drop.
+      if (awaitingRef.current) return;
+      // T039: no failed-join screen while joining again, nor for a token
+      // the server refused as outdated (the disconnect rejoins).
+      if (rejoiningRef.current || (mayRejoin() && /call_token_outdated|call_seat_lapsed/.test(e.message))) return;
+      const reconnector = reconnectorRef.current;
+      // A microphone or camera that cannot be opened is not a failed join.
+      if (reconnector?.state === 'rejoining' && !isLocalMediaError(e)) {
+        if (reconnector.dropped(CALL_DISCONNECT_REASON.JOIN_FAILURE) === 'renew') awaitGrant(true);
+        return;
+      }
+      mediaControl.current?.connectError(e);
+      setError(e.message);
+    };
+  });
+  const onRoomError = useCallback((e: Error) => latestError.current(e), []);
+
   return (
     <><Modal
       open
@@ -1033,7 +1076,7 @@ export default function CallRoom({
       ) : undefined}
       headerTrailing={compact ? (
         <>
-          {video && <div className="call-head-status">{compactStatus}</div>}
+          {(video || marks) && <div className="call-head-status">{video && compactStatus}{marks}</div>}
           <div ref={setBarSlot} className="call-head-tools" />
         </>
       ) : undefined}
@@ -1061,10 +1104,7 @@ export default function CallRoom({
           occurrenceId={meeting.occurrenceId}
         />
       )}
-      {/* T044: always visible while a recording is pending or running. */}
-      <CallRecordingBanner state={recording} />
-      {/* T045: the captions notice, consent and the captions themselves. */}
-      <CallCaptionsPanel state={captions} />
+      {!compact && about}
       <LiveKitRoom
         token={grant.token}
         serverUrl={grant.url}
@@ -1127,7 +1167,7 @@ export default function CallRoom({
           // T033: after a connection, a provider drop renews the grant on
           // the same reservation instead of leaving the call.
           const reconnector = reconnectorRef.current;
-          if (everConnected.current && reconnector && reconnector.dropped(reason) === 'renew') {
+          if (everConnected.current && reconnector && reconnector.dropped(reason, linkLostAt.current) === 'renew') {
             awaitGrant(true);
             return;
           }
@@ -1142,21 +1182,7 @@ export default function CallRoom({
           leave('disconnected');
           onDisconnected?.();
         }}
-        onError={(e) => {
-          // T033: a renewed grant that cannot connect is the same drop.
-          if (awaitingRef.current) return;
-          // T039: no failed-join screen while joining again, nor for a token
-          // the server refused as outdated (the disconnect rejoins).
-          if (rejoiningRef.current || (mayRejoin() && /call_token_outdated|call_seat_lapsed/.test(e.message))) return;
-          const reconnector = reconnectorRef.current;
-          // A microphone or camera that cannot be opened is not a failed join.
-          if (reconnector?.state === 'rejoining' && !isLocalMediaError(e)) {
-            if (reconnector.dropped(CALL_DISCONNECT_REASON.JOIN_FAILURE) === 'renew') awaitGrant(true);
-            return;
-          }
-          mediaControl.current?.connectError(e);
-          setError(e.message);
-        }}
+        onError={onRoomError}
       >
         <CallMediaMonitor
           kind={connection.call.kind}
@@ -1186,7 +1212,7 @@ export default function CallRoom({
         {connected && onMedia && <LocalMedia onChange={onLocalMedia} />}
         {company && meeting && meetingPresentation ? (
           <div className="meeting-room-workspace">
-            <div className="connect-direct-stage meeting-room-main">{stageView}{panel}</div>
+            <div className="connect-direct-stage meeting-room-main">{stageView}{panel}{over}</div>
             <MeetingRoomPanel id={meetingPanelId} company={company} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} meetingNotes={meetingNotes}
               userId={userId} name={name} tab={meetingTab} onTab={setMeetingTab} onClose={closeMeetingPanel}
               canInvite={!!meetingInvite} onInvite={openInvite} breakoutTools={breakoutTools} />
@@ -1194,7 +1220,7 @@ export default function CallRoom({
         ) : connectTools && company && scopedConversation ? (
           <div className="connect-call-workspace">
             <div className="connect-direct-stage connect-call-main" inert={narrowConnect && connectTab !== null}>
-              {stageView}{panel}
+              {stageView}{panel}{over}
             </div>
             <ConnectCallPanel id={connectPanelId} company={company} conversationId={scopedConversation} userId={userId}
               callId={connection.call.id} name={name} tab={connectTab} onTab={setConnectTab} onClose={closeConnectPanel} />
@@ -1203,6 +1229,7 @@ export default function CallRoom({
           <div className="connect-direct-stage">
             {stageView}
             {panel}
+            {over}
             {breakoutTools && <details><summary>Breakout rooms</summary>{breakoutTools}</details>}
           </div>
         ) : stageView}

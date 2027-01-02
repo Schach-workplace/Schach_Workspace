@@ -81,7 +81,7 @@ describe("withNativeCalls", () => {
     const files = plugin.renderTemplates("com.schachengineers.workspace");
     // Every template of the folder is put into the build.
     expect(Object.keys(files).sort()).toEqual(readdirSync(templates).filter((file) => file.endsWith(".kt")).sort());
-    expect(Object.keys(files)).toHaveLength(11);
+    expect(Object.keys(files)).toHaveLength(12);
     for (const source of Object.values(files) as string[]) {
       expect(source.startsWith("package com.schachengineers.workspace\n")).toBe(true);
       expect(source).not.toContain("__PACKAGE__");
@@ -151,12 +151,47 @@ describe("Kotlin templates agree with the JS bridge and the server payload", () 
     expect(entry).toMatch(/if \(Platform\.OS === "android"\)\s*AppRegistry\.registerHeadlessTask/);
   });
 
+  it("posts the cold-start ring before asking React Native to validate the invitation", () => {
+    const engine = kotlin("NativeCallEngine.kt");
+    const receive = kotlin("SchachCallMessagingService.kt");
+    const service = kotlin("SchachTelecomCallService.kt");
+    const incoming = engine.slice(engine.indexOf("fun incoming("), engine.indexOf("fun finishInitialRing("));
+    const finish = engine.slice(engine.indexOf("fun finishInitialRing("), engine.indexOf("fun confirm("));
+    const started = service.slice(service.indexOf("ACTION_RING ->"), service.indexOf("ACTION_CONNECTING ->"));
+    const fallback = service.slice(service.indexOf("fun ring("), service.indexOf("fun connecting("));
+
+    expect(incoming).toContain("SchachTelecomCallService.ring(context, call.callId)");
+    expect(incoming).not.toContain("SchachCallTaskService.start");
+    expect(finish).toContain("val complete = call.initialRingComplete ?: return");
+    expect(finish).toContain('SchachCallTaskService.start(context, action("validate", call))');
+    expect(receive).toContain("posted.await(remaining, TimeUnit.MILLISECONDS)");
+    expect(started).toMatch(/start\(NativeCallEngine\.ringingNotification.*\r?\n\s*NativeCallEngine\.finishInitialRing/);
+    expect(fallback).toMatch(/if \(!startForegroundService[\s\S]+\.notify\([\s\S]+NativeCallEngine\.finishInitialRing/);
+    expect(engine).toContain(".setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)");
+  });
+
+  it("rings by itself from the first notice until the call is answered or gone", () => {
+    const engine = kotlin("NativeCallEngine.kt");
+    const body = (name: string) => engine.slice(engine.indexOf(`fun ${name}(`), engine.indexOf("\n  }\n", engine.indexOf(`fun ${name}(`)));
+    // Android 16 stops the sound of a notice that is posted again, and confirm() posts it again.
+    const group = engine.slice(engine.indexOf("NotificationChannel(RING_CHANNEL"), engine.indexOf("NotificationChannel(ONGOING_CHANNEL"));
+    expect(group).toContain("setSound(null, null)");
+    expect(engine).not.toContain("FLAG_INSISTENT");
+    for (const name of ["finishInitialRing", "answering", "startActive", "reset", "quietRemove", "finish"]) expect(body(name), name).toContain("SchachRinger.sync(context)");
+    for (const name of ["reset", "quietRemove", "finish"]) expect(body(name).indexOf("SchachRinger.sync"), name).toBeGreaterThan(body(name).search(/NativeCallStore\.(remove|clear)\(/));
+    // The phone decides: silent, Do Not Disturb, the group of the settings, and the power key.
+    const ringer = kotlin("SchachRinger.kt");
+    for (const rule of ["RINGER_MODE_SILENT", "INTERRUPTION_FILTER_NONE", "callsPassDoNotDisturb", "group.importance <", "ACTION_SCREEN_OFF"]) expect(ringer).toContain(rule);
+  });
+
   it("never holds the microphone while a call only rings", () => {
     const service = kotlin("SchachTelecomCallService.kt");
     // Ringing, connecting and the first start of the active call: phoneCall only.
-    for (const action of ["ACTION_RING", "ACTION_CONNECTING", "ACTION_ONGOING"])
+    const ringing = service.slice(service.indexOf("ACTION_RING ->"), service.indexOf("ACTION_CONNECTING ->"));
+    expect(ringing).toContain("start(NativeCallEngine.ringingNotification(this, call), withMicrophone = false)");
+    for (const action of ["ACTION_CONNECTING", "ACTION_ONGOING"])
       expect(service).toMatch(new RegExp(`${action} -> .*withMicrophone = false`));
-    expect(service).not.toMatch(/ACTION_(RING|CONNECTING|ONGOING) -> .*withMicrophone = true/);
+    expect(service.slice(service.indexOf("ACTION_RING ->"), service.indexOf("ACTION_MICROPHONE ->"))).not.toContain("withMicrophone = true");
   });
 
   it("fix round 1 (I5, I8): microphone only from the foreground, and startForeground before any stop", () => {
@@ -173,7 +208,9 @@ describe("Kotlin templates agree with the JS bridge and the server payload", () 
     const placeholder = service.slice(service.indexOf("private fun stopPlaceholder"), service.indexOf("private fun stopIfIdle"));
     expect(placeholder.indexOf("startForeground")).toBeGreaterThan(-1);
     expect(placeholder.indexOf("startForeground")).toBeLessThan(placeholder.indexOf("stopIfIdle()"));
-    for (const action of ["ACTION_RING", "ACTION_CONNECTING", "ACTION_ONGOING"])
+    const ringing = service.slice(service.indexOf("ACTION_RING ->"), service.indexOf("ACTION_CONNECTING ->"));
+    expect(ringing).toContain("} else stopPlaceholder()");
+    for (const action of ["ACTION_CONNECTING", "ACTION_ONGOING"])
       expect(service).toMatch(new RegExp(`${action} -> if \\(call != null\\) start\\(.*\\) else stopPlaceholder\\(\\)`));
   });
 

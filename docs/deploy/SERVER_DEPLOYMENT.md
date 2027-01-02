@@ -322,6 +322,7 @@ New regular voice and video calls and scheduled or instant meetings use host-con
 | `RECORDING_EGRESS` | `livekit` turns recording on. Empty keeps it unavailable. |
 | `RECORDING_COMPANY_IDS` | Companies approved for recording. Required. |
 | `RECORDING_STAGING_ROOT` | Private volume shared with the recorder, as the app sees it. Set by the compose file. |
+| `RECORDING_VIEW_URL` | Private address of `recording.html`, the page that shows everybody in a recording, as the recorder reaches it. Set by the compose file. Empty: the page of LiveKit, which leaves out people without a camera. |
 | `RECORDING_EGRESS_OUTPUT_DIR` | The same volume as the recorder sees it. Set by the compose file. |
 | `RECORDING_RETENTION_DAYS` | 1 to 90 (default 10). The people of a recording are told three days before it is deleted. When it is set, transcripts of captions follow it too; otherwise they are kept 90 days. |
 | `RECORDING_MAX_BYTES` | Largest recording kept (default and S3 maximum: 5 GiB). |

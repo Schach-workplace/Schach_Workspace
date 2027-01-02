@@ -1,5 +1,6 @@
 // M8-T06.3: the two sounds of a call, made on the phone, so the app needs no sound file.
-// waiting: a soft tone, 1 second, then 3 seconds of silence. ringing: two short rings, then 2 seconds of silence.
+// waiting: "tru tru", then 2 seconds of silence, as people in India know it from every phone.
+// ringing: two short rings, then 2 seconds of silence.
 import { File, Paths } from "expo-file-system";
 
 export type RingSound = "waiting" | "ringing";
@@ -7,14 +8,15 @@ export type RingSound = "waiting" | "ringing";
 const RATE = 8000;
 const FADE = 0.03; // seconds; without it every tone begins and ends with a click
 
-const SOUNDS: Record<RingSound, { seconds: number; loud: number; pitch: readonly number[]; on: readonly (readonly [number, number])[] }> = {
-  waiting: { seconds: 4, loud: 0.18, pitch: [425], on: [[0, 1]] },
+/** purr: how often in a second the tone gets softer and louder again. It makes "tru" out of a plain tone. */
+const SOUNDS: Record<RingSound, { seconds: number; loud: number; pitch: readonly number[]; purr?: number; on: readonly (readonly [number, number])[] }> = {
+  waiting: { seconds: 3, loud: 0.4, pitch: [400], purr: 25, on: [[0, 0.4], [0.6, 1]] },
   ringing: { seconds: 3, loud: 0.45, pitch: [523, 659], on: [[0, 0.4], [0.6, 1]] },
 };
 
 /** A WAV file: one channel, 16 bit. */
 export function ringToneBytes(sound: RingSound): Uint8Array {
-  const { seconds, loud, pitch, on } = SOUNDS[sound];
+  const { seconds, loud, pitch, purr = 0, on } = SOUNDS[sound];
   const samples = seconds * RATE;
   const bytes = new Uint8Array(44 + samples * 2);
   const view = new DataView(bytes.buffer);
@@ -36,7 +38,8 @@ export function ringToneBytes(sound: RingSound): Uint8Array {
     const part = on.find(([from, to]) => time >= from && time < to);
     if (!part) continue;
     const edge = Math.min(1, (time - part[0]) / FADE, (part[1] - time) / FADE);
-    const wave = pitch.reduce((sum, hertz) => sum + Math.sin(2 * Math.PI * hertz * time), 0) / pitch.length;
+    const beat = (1 + Math.cos(2 * Math.PI * purr * time)) / 2;
+    const wave = (beat * pitch.reduce((sum, hertz) => sum + Math.sin(2 * Math.PI * hertz * time), 0)) / pitch.length;
     view.setInt16(44 + index * 2, Math.round(wave * edge * loud * 32767), true);
   }
   return bytes;

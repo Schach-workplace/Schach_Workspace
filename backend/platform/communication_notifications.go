@@ -433,13 +433,6 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 			if pref.CallsOff {
 				return finishPush(tx, job, token, pushOutcomePolicy)
 			}
-			// T031: an iOS device rung through CallKit (VoIP) gets no second,
-			// ordinary call alert.
-			if voip, e := s.voipRingsDevice(tx, device); e != nil {
-				return e
-			} else if voip {
-				return finishPush(tx, job, token, pushOutcomeSuperseded)
-			}
 			reason = reasonCall
 			alertKind = "incoming_" + call.Kind + "_call"
 			hint.CallID = call.ID
@@ -518,6 +511,19 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 		}
 		if !decideNotification(level, reason).Push || pref.MentionsOff && in(reason, reasonMention, reasonMentionAll) {
 			return finishPush(tx, job, token, pushOutcomePolicy)
+		}
+		if hint.CallID != "" {
+			outcome, pending, e := s.ordinaryVoIPCallAlert(tx, device, hint, now)
+			if e != nil {
+				return e
+			}
+			if outcome != "" {
+				return finishPush(tx, job, token, outcome)
+			}
+			if pending {
+				return tx.Model(&CommunicationPush{}).Where("event_id=? AND device_id=? AND lease_token=?", job.EventID, job.DeviceID, token).
+					Updates(map[string]any{"lease_until": now.Add(time.Second), "lease_token": ""}).Error
+			}
 		}
 		// An ordinary alert is stale once a newer event was handled for this
 		// device. A mention, a followed thread reply, a missed call or a meeting

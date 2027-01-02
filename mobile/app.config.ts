@@ -2,8 +2,10 @@ import type { ConfigContext, ExpoConfig } from "expo/config";
 import { stagingOrigin } from "./src/stagingOrigin";
 
 // One neutral "Workspace" client serves every company on the shared server.
-// Build numbers (ios.buildNumber / android.versionCode) are managed remotely
-// by EAS (cli.appVersionSource "remote" in eas.json), so they are not set here.
+// The build number comes from the release (WORKPLACE_VERSION_CODE, see
+// docs/deploy/MOBILE_RELEASE.md). EAS counts its own builds remotely
+// (cli.appVersionSource "remote" in eas.json).
+const buildNumber = process.env.WORKPLACE_VERSION_CODE;
 const store = process.env.EAS_BUILD_PROFILE === "production";
 const staging = process.env.EXPO_PUBLIC_STAGING_BUILD === "1";
 const serverOrigin = staging
@@ -85,6 +87,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   userInterfaceStyle: "light",
   scheme: staging ? "workspace-staging" : "workspace",
   ios: {
+    ...(buildNumber ? { buildNumber } : {}),
     ...(accessHost ? { associatedDomains: ["applinks:" + accessHost] } : {}),
     supportsTablet: true,
     bundleIdentifier: appId,
@@ -99,6 +102,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     },
   },
   android: {
+    ...(buildNumber ? { versionCode: Number(buildNumber) } : {}),
     // Behind all pages. Before the first page is drawn, the phone shows this and not its own grey
     backgroundColor: "#222527",
     ...(accessHost ? { intentFilters: [{

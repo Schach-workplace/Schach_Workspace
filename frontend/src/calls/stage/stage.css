@@ -5,6 +5,7 @@
 .connect-call-stage-bar > .connect-call-people { margin-inline-end: auto; }
 .connect-call-stage-bar button:focus-visible,
 .connect-call-pages button:focus-visible,
+.connect-call-video .connect-call-pin { display: inline-grid; place-items: center; box-sizing: border-box; width: 44px; min-width: 44px; height: 44px; padding: 0; }
 .connect-call-pin:focus-visible { outline: 2px solid #ffb59b; outline-offset: 2px; }
 .connect-call-stage-button { display: inline-flex; align-items: center; gap: 0.3rem; font: inherit; padding: 0.2rem 0.6rem; border-radius: 999px; border: 1px solid var(--border, #d4d4d4); background: transparent; color: inherit; cursor: pointer; }
 .connect-call-stage-button:disabled { opacity: 0.5; cursor: default; }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -121,6 +122,13 @@ type liveKitEgressInfo struct {
 	Status           any                 `json:"status"`
 	FileResults      []liveKitEgressFile `json:"fileResults"`
 	FileResultsSnake []liveKitEgressFile `json:"file_results"`
+	Track            *liveKitTrackEgress `json:"track"`
+}
+
+// liveKitTrackEgress is the request of an egress of one single track.
+type liveKitTrackEgress struct {
+	WebsocketURL      string `json:"websocketUrl"`
+	WebsocketURLSnake string `json:"websocket_url"`
 }
 
 // liveKitEgressFile is a FileInfo; its times are unix nanoseconds.
@@ -174,6 +182,8 @@ type LiveKitRecordingEgress struct {
 	URL, APIKey, APISecret string
 	OutputDir              string
 	StagingRoot            string
+	// ViewURL is the page that shows the call in a recording; "" is LiveKit's.
+	ViewURL string
 }
 
 func (l *LiveKitRecordingEgress) call(ctx context.Context, operation string, grants map[string]any, body any) ([]byte, error) {
@@ -219,10 +229,14 @@ func (l *LiveKitRecordingEgress) Start(ctx context.Context, request RecordingEgr
 	if !recordingOutputPattern.MatchString(name) {
 		return "", errors.New("invalid recording id")
 	}
-	data, e := l.call(ctx, "StartRoomCompositeEgress", map[string]any{"room": request.Room, "roomRecord": true}, map[string]any{
+	body := map[string]any{
 		"room_name": request.Room, "audio_only": request.AudioOnly,
 		"file_outputs": []map[string]any{{"file_type": "MP4", "filepath": strings.TrimRight(l.OutputDir, "/") + "/" + name}},
-	})
+	}
+	if !request.AudioOnly && l.viewReady(ctx) {
+		body["custom_base_url"] = l.ViewURL
+	}
+	data, e := l.call(ctx, "StartRoomCompositeEgress", map[string]any{"room": request.Room, "roomRecord": true}, body)
 	if e != nil {
 		return "", e
 	}
@@ -231,6 +245,26 @@ func (l *LiveKitRecordingEgress) Start(ctx context.Context, request RecordingEgr
 		return "", errors.New("recording provider answer unreadable")
 	}
 	return info.id(), nil
+}
+
+// viewReady: our own page of the recording answers. LiveKit's page leaves out
+// everybody without a camera, but a recording with it is better than none.
+func (l *LiveKitRecordingEgress) viewReady(ctx context.Context) bool {
+	if l.ViewURL == "" {
+		return false
+	}
+	request, e := http.NewRequestWithContext(ctx, "GET", l.ViewURL, nil)
+	if e == nil {
+		var response *http.Response
+		if response, e = (&http.Client{Timeout: 3 * time.Second}).Do(request); e == nil {
+			response.Body.Close()
+			if response.StatusCode == 200 {
+				return true
+			}
+		}
+	}
+	slog.Warn("recording page not reachable: this recording shows only people with a camera")
+	return false
 }
 
 // Find looks for the egresses of the room that write this recording's file
@@ -336,7 +370,9 @@ func (l *LiveKitRecordingEgress) DiscardOutput(ctx context.Context, name string)
 // server), RECORDING_COMPANY_IDS (the approved companies, comma separated,
 // or * for all), RECORDING_RETENTION_DAYS (1 to 90, default 10),
 // RECORDING_MAX_BYTES and RECORDING_KEEP_PART_BEFORE_WITHDRAWAL (false by
-// default: a withdrawal discards the whole recording).
+// default: a withdrawal discards the whole recording). RECORDING_VIEW_URL is
+// the private address of recording.html, the page that shows the call in the
+// recording, as the egress service reaches it. Empty: LiveKit's own page.
 // LiveKit Egress needs the calling configuration (LIVEKIT_*). Anything
 // inconsistent refuses to start; an empty RECORDING_EGRESS leaves recording
 // unavailable (fail closed).
@@ -384,7 +420,11 @@ func configureRecording(options *Options) error {
 		if len(options.RecordingCompanies) == 0 {
 			return invalid("RECORDING_EGRESS=livekit needs RECORDING_COMPANY_IDS, the companies approved for recording (or *).")
 		}
-		options.RecordingEgress = &LiveKitRecordingEgress{URL: options.LiveKitURL, APIKey: options.LiveKitAPIKey, APISecret: options.LiveKitAPISecret, OutputDir: output, StagingRoot: root}
+		view := strings.TrimSpace(os.Getenv("RECORDING_VIEW_URL"))
+		if address, e := url.Parse(view); view != "" && (e != nil || !in(address.Scheme, "http", "https") || address.User != nil || address.RawQuery != "" || address.Fragment != "" || !privateHost(address.Hostname())) {
+			return invalid("RECORDING_VIEW_URL must be the private http:// or https:// address of recording.html.")
+		}
+		options.RecordingEgress = &LiveKitRecordingEgress{URL: options.LiveKitURL, APIKey: options.LiveKitAPIKey, APISecret: options.LiveKitAPISecret, OutputDir: output, StagingRoot: root, ViewURL: view}
 		switch strings.TrimSpace(os.Getenv("RECORDING_KEEP_PART_BEFORE_WITHDRAWAL")) {
 		case "", "false":
 		case "true":

@@ -15,16 +15,21 @@ import (
 	"time"
 )
 
-// T045.01: the speech engine. The only production engine is the self-hosted
-// Whisper integration already used for voice notes (LocalWhisper): a pinned,
-// offline, multilingual faster-whisper model run as a local process. There is
-// no cloud engine, no setting to name one, and no network call in this path.
+// T045.01: the speech engine. There are two production engines, both
+// self-hosted. The first is the Whisper integration already used for voice
+// notes (LocalWhisper): a pinned, offline, multilingual faster-whisper model
+// run as a local process for every sentence. The second (SPEECH_URL,
+// call_captions_speech.go) sends the sentence to the company's own speech
+// service on the private network, which keeps its model loaded. There is no
+// cloud engine and no setting to name one.
 
 // CaptionAudio is one utterance: 16 kHz mono PCM. Language "" lets the engine
-// detect it.
+// detect it. Before is the language that this person spoke just now ("": not
+// known): a short sentence alone says little about its language.
 type CaptionAudio struct {
 	PCM      []int16
 	Language string
+	Before   string
 }
 
 // CaptionText is what the engine heard; times count from the utterance start.
@@ -40,6 +45,24 @@ type CaptionEngine interface {
 	// Identity names the engine and model in the session and the audit.
 	Identity() string
 }
+
+// CaptionClip is one utterance within an audio that holds several, in samples:
+// from Start until before End.
+type CaptionClip struct{ Start, End int }
+
+// captionPackEngine is an engine that hears several utterances of one person at
+// once, with silence between them. The model always works through a window of
+// 30 s, so six short sentences together cost hardly more than one, and it hears
+// each of them better. The answer has one text for each clip, whose times count
+// from the start of the clip.
+type captionPackEngine interface {
+	CaptionEngine
+	TranscribeClips(ctx context.Context, audio CaptionAudio, clips []CaptionClip) ([]CaptionText, error)
+}
+
+// captionWorkersEngine is an engine that knows how many utterances it hears at
+// the same time (0: it does not know). More would only wait there.
+type captionWorkersEngine interface{ Workers() int }
 
 // localCaptionEngine feeds utterances to LocalWhisper through short-lived
 // private files in the scratch root.
@@ -183,13 +206,21 @@ func captionSetting(name string, fallback, low, high int) (int, error) {
 // (the private ws:// or wss:// address under which the LiveKit egress service
 // reaches this server process), CAPTIONS_AUDIO_RATE and
 // CAPTIONS_AUDIO_CHANNELS (the PCM format of track egress), and the bounds
-// CAPTIONS_CONCURRENCY and CAPTIONS_MAX_SESSIONS. The engine is the voice
-// note Whisper (INTELLIGENCE_PYTHON, INTELLIGENCE_WHISPER_SCRIPT,
-// INTELLIGENCE_WHISPER_MODEL, INTELLIGENCE_SCRATCH_ROOT).
+// CAPTIONS_CONCURRENCY and CAPTIONS_MAX_SESSIONS.
+// CAPTIONS_ASK_EACH_PERSON=true asks each person before they are captioned.
 //
-// Inconsistent settings refuse to start. An engine that is missing or does
-// not verify leaves captions unavailable (fail closed) without keeping the
-// application from starting, like the other local providers.
+// With SPEECH_URL the engine is the speech service at that private http://
+// or https:// address (SPEECH_TOKEN: the secret shared with it). Without it
+// the engine is the voice note Whisper (INTELLIGENCE_PYTHON,
+// INTELLIGENCE_WHISPER_SCRIPT, INTELLIGENCE_WHISPER_MODEL,
+// INTELLIGENCE_SCRATCH_ROOT), started once for every sentence.
+//
+// Inconsistent settings refuse to start, and so does a SPEECH_URL that is
+// not a private address without a path. A local engine that is missing or
+// does not verify leaves captions unavailable (fail closed) without keeping
+// the application from starting, like the other local providers. A speech
+// service that does not answer yet leaves captions unavailable until it
+// does: the engine keeps asking.
 func configureCaptions(options *Options) error {
 	if os.Getenv("CAPTIONS_ENABLED") != "true" {
 		return nil
@@ -229,13 +260,18 @@ func configureCaptions(options *Options) error {
 	if e != nil {
 		return e
 	}
-	engine := newLocalCaptionEngine()
-	if engine == nil {
+	var engine CaptionEngine
+	if speech := strings.TrimSpace(os.Getenv("SPEECH_URL")); speech != "" {
+		if engine, e = newSpeechCaptionEngine(speech, strings.TrimSpace(os.Getenv("SPEECH_TOKEN"))); e != nil {
+			return e
+		}
+	} else if engine = newLocalCaptionEngine(); engine == nil {
 		slog.Warn("live captions unavailable: the local speech engine is not configured or did not verify")
 		return nil
 	}
 	options.CaptionEngine = engine
 	options.CaptionAudio = newLiveKitCaptionAudio(*options, strings.TrimSuffix(base.String(), "/"), rate, channels)
+	options.CaptionAsk = os.Getenv("CAPTIONS_ASK_EACH_PERSON") == "true"
 	options.CaptionCompanies, options.CaptionConcurrency, options.CaptionMaxSessions = companies, concurrency, sessions
 	return nil
 }

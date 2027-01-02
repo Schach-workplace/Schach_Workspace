@@ -2,7 +2,7 @@
 // the captions themselves and how they look, and the host's controls.
 import { Button } from '@/components/ui/button';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Captions, CaptionsOff } from 'lucide-react';
+import { ALargeSmall, Captions, CaptionsOff } from 'lucide-react';
 import { businessKey } from '../data/businessAttempts';
 import {
   CAPTION_COLORS,
@@ -26,6 +26,7 @@ import {
   type CaptionStatus,
 } from '../../../shared/communication/callCaptions';
 import { acquireRealtime } from './realtime';
+import { useBriefly } from './CallOverlay';
 import { loadCaptionDisplay, webCaptionApi } from './callCaptionsClient';
 
 /** Captions support of a call screen (absent: the screen is as before). */
@@ -106,10 +107,10 @@ export function useCallCaptions(callId: string, userId: string, support: CallCap
 
 export type CallCaptionsState = ReturnType<typeof useCallCaptions>;
 
-function Terms({ id, days }: { id: string; days: number }) {
+function Terms({ id, days, everyone }: { id: string; days: number; everyone?: boolean }) {
   return (
     <ul id={id} className="connect-recording-terms">
-      {captionTerms(days).map((term) => (
+      {captionTerms(days, everyone).map((term) => (
         <li key={term}>{term}</li>
       ))}
     </ul>
@@ -192,25 +193,30 @@ export function CaptionText({ lines, live }: { lines: CaptionLine[]; live: boole
         </p>
       ))}
       {!lines.length && (
-        <p>{live ? 'Waiting for someone who agreed to captions to speak…' : 'Captions appear once you are connected.'}</p>
+        <p>{live ? 'Captions are on. Nobody has said anything yet.' : 'Captions appear once you are connected.'}</p>
       )}
     </div>
   );
 }
 
 /** The notice, the consent question, the captions and their display settings. */
-export function CallCaptionsPanel({ state }: { state: CallCaptionsState }) {
+export function CallCaptionsPanel({ state, floating }: { state: CallCaptionsState; floating?: boolean }) {
   const titleId = useId();
   const termsId = useId();
   const display = useCaptionDisplay();
   const [settings, setSettings] = useState(false);
   const { session, status } = state;
+  const brief = useBriefly(session ? captionBanner(session) : '');
+  const gap = useBriefly(session?.gaps ? 'Some speech could not be captioned.' : '');
   if (!session) return null;
+  const lines = status?.captions ?? [];
+  const words = display.shown && (!floating || lines.length > 0);
+  const size = floating ? 18 : 14;
   return (
     <div className="connect-call-recording">
-      <div className="connect-recording-banner connect-recording-pending">
+      {(!floating || brief || !session.everyone) && <div className="connect-recording-banner connect-recording-pending">
         <span role="status">{captionBanner(session)}</span>
-        {session.myConsent === 'granted' && (
+        {!session.everyone && session.myConsent === 'granted' && (
           <Button
             className="button button-secondary button-small"
             disabled={state.busy}
@@ -219,7 +225,7 @@ export function CallCaptionsPanel({ state }: { state: CallCaptionsState }) {
             Stop captioning me
           </Button>
         )}
-        {session.myConsent === 'declined' && (
+        {!session.everyone && session.myConsent === 'declined' && (
           <Button
             className="button button-secondary button-small"
             disabled={state.busy}
@@ -228,7 +234,10 @@ export function CallCaptionsPanel({ state }: { state: CallCaptionsState }) {
             Caption me
           </Button>
         )}
-      </div>
+      </div>}
+      {floating && gap && (
+        <p role="status" className="connect-recording-banner">Some speech could not be captioned.</p>
+      )}
       {captionsNeedConsent(session) && (
         // Not modal: nobody has to answer to stay in the call.
         <section aria-labelledby={titleId} aria-describedby={termsId} className="connect-recording-consent">
@@ -244,26 +253,32 @@ export function CallCaptionsPanel({ state }: { state: CallCaptionsState }) {
           </div>
         </section>
       )}
-      {display.shown && <CaptionText lines={status?.captions ?? []} live={!!status?.live} />}
+      {floating && settings && <CaptionDisplaySettings />}
+      <div className="connect-caption-line">
+      {words && <CaptionText lines={lines} live={!!status?.live} />}
       <div className="connect-caption-tools">
         <Button
           className="button button-secondary button-small"
           aria-pressed={display.shown}
+          title={display.shown ? 'Hide captions' : 'Show captions'}
           onClick={() => captionDisplay.set({ shown: !display.shown })}
         >
-          {display.shown ? <CaptionsOff size={14} aria-hidden="true" /> : <Captions size={14} aria-hidden="true" />}
-          {display.shown ? 'Hide captions' : 'Show captions'}
+          {display.shown ? <CaptionsOff size={size} aria-hidden="true" /> : <Captions size={size} aria-hidden="true" />}
+          <span>{display.shown ? 'Hide captions' : 'Show captions'}</span>
         </Button>
         <Button
           className="button button-secondary button-small"
           aria-expanded={settings}
+          title="Caption display"
           onClick={() => setSettings(!settings)}
         >
-          Caption display
+          {floating && <ALargeSmall size={size} aria-hidden="true" />}
+          <span>Caption display</span>
         </Button>
-        {session.gaps > 0 && <span className="connect-hint">Some speech could not be captioned.</span>}
+        {!floating && session.gaps > 0 && <span className="connect-hint">Some speech could not be captioned.</span>}
       </div>
-      {settings && <CaptionDisplaySettings />}
+      </div>
+      {!floating && settings && <CaptionDisplaySettings />}
     </div>
   );
 }
@@ -292,8 +307,12 @@ export function CallCaptionsActions({ state }: { state: CallCaptionsState }) {
       {status?.canStart && open && (
         <section aria-labelledby={`${id}-title`} aria-describedby={`${id}-terms`} className="connect-recording-consent">
           <h3 id={`${id}-title`}>Turn on live captions</h3>
-          <Terms id={`${id}-terms`} days={90} />
-          <p className="connect-hint">Turning captions on means you agree for yourself. Everyone else is asked.</p>
+          <Terms id={`${id}-terms`} days={90} everyone={status.everyone} />
+          <p className="connect-hint">
+            {status.everyone
+              ? 'Everyone in the call is told. Only the host can turn captions off.'
+              : 'Turning captions on means you agree for yourself. Everyone else is asked.'}
+          </p>
           <label htmlFor={`${id}-language`}>Spoken language</label>
           <select id={`${id}-language`} value={language} onChange={(event) => setLanguage(event.target.value)}>
             <option value="">{captionLanguageName('')}</option>
@@ -312,7 +331,7 @@ export function CallCaptionsActions({ state }: { state: CallCaptionsState }) {
               disabled={state.busy}
               onClick={() => void state.start(language).then((started) => started && setOpen(false))}
             >
-              Agree and turn on
+              {status.everyone ? 'Turn on' : 'Agree and turn on'}
             </Button>
           </div>
         </section>
