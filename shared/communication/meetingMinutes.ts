@@ -125,6 +125,7 @@ const TOO_LONG = "Only the first 4 hours of a meeting are written down.";
 /** The full sentence for the state, and for the reason where it changes what is true. */
 export function minutesLine(m: Pick<MeetingMinutes, "state" | "reason">): string {
   if (m.state === "off" && m.reason === "company_switch") return "Minutes are off for this company.";
+  if (m.state === "failed" && m.reason === "summary") return "The summary could not be written. What was said is in the written record.";
   const written = m.state === "listening" || m.state === "writing" || m.state === "ready";
   return written && m.reason === "too_long" ? `${LINES[m.state]} ${TOO_LONG}` : LINES[m.state];
 }

@@ -51,3 +51,15 @@ ready. So the page says that the computer wrote it and nobody checked it, and a 
 - Without a limit the speech service took every processor core, and the website did not answer for minutes. It needs a limit
   (`SPEECH_CPUS`) and a low priority.
 - Open: the numbers of the real server. Without them nobody can say whether both models fit there.
+
+## Real meetings on the test server of the laptop (2 January 2027)
+
+Two people with sound on the website, 6 GB for everything. Times from the end of the meeting.
+
+| Meeting | All text written | Summary ready |
+|---|---|---|
+| 115 s, a third person in the Android app | 52 s | 174 s, first try |
+| 60 s, speech service gone all the time, server restarted after the end | 155 s (93 s after the service was back) | 261 s, first try |
+| The one whose summary had failed: the host pressed "Try again" | was there | 189 s after the press |
+
+No sentence was lost in any of them.

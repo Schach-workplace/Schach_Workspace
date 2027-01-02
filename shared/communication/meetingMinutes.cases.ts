@@ -89,7 +89,7 @@ export function registerMeetingMinutesCases(it: any, expect: any, m: MinutesModu
     expect(m.minutesLine(of("none", { reason: "nobody_spoke" }))).toBe("Nobody spoke. There are no minutes.");
     expect(m.minutesLine(of("unavailable", { reason: "speech" }))).toBe("Minutes are not available.");
     expect(m.minutesLine(of("failed", { reason: "speech" }))).toBe("The minutes could not be written.");
-    expect(m.minutesLine(of("failed", { reason: "summary" }))).toBe("The minutes could not be written.");
+    expect(m.minutesLine(of("failed", { reason: "summary" }))).toBe("The summary could not be written. What was said is in the written record.");
     expect(m.minutesLine(of("listening", { reason: "too_long" }))).toBe("This meeting is being written down. Only the first 4 hours of a meeting are written down.");
     expect(m.minutesLine(of("writing", { reason: "too_long" }))).toBe("The minutes are being written. Only the first 4 hours of a meeting are written down.");
     expect(m.minutesLine(of("ready", { reason: "too_long" }))).toBe("The minutes are ready. Only the first 4 hours of a meeting are written down.");

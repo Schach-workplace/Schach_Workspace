@@ -867,7 +867,8 @@ func (s *Server) writeError(w http.ResponseWriter, err error) {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			a = &apiError{404, "not_found", "Resource not found.", nil}
 		} else {
-			slog.Error("request failed", "code", "internal_error")
+			// The type, never the text: an error of the database can hold what people wrote.
+			slog.Error("request failed", "code", "internal_error", "type", fmt.Sprintf("%T", err), "canceled", errors.Is(err, context.Canceled))
 			a = &apiError{500, "internal_error", "The operation could not be completed. Please try again.", nil}
 		}
 	}
