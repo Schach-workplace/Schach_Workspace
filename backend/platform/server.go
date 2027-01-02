@@ -112,9 +112,9 @@ type Options struct {
 	// CaptionAudio the audio source (either nil: captions unavailable, fail
 	// closed); CaptionCompanies the approved companies ("*": all). Zero bounds
 	// select the defaults of call_captions_runtime.go.
-	CaptionEngine      CaptionEngine
-	CaptionAudio       CaptionAudioSource
-	CaptionCompanies   []string
+	CaptionEngine    CaptionEngine
+	CaptionAudio     CaptionAudioSource
+	CaptionCompanies []string
 	// CaptionAsk: each person is asked, and only who agrees is captioned.
 	// Without it everybody in the call is, and is told so.
 	CaptionAsk         bool
