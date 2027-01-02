@@ -223,6 +223,8 @@ func generalAlertTitle(kind string, count int) string {
 		return "An account was deleted"
 	case "notice:" + minutesReadyKind:
 		return minutesReadyTitle
+	case "notice:" + minutesTextKind:
+		return minutesTextTitle
 	}
 	return "New in " + appName
 }
@@ -319,6 +321,8 @@ func nativePushTitle(hint PushHint) string {
 		return "Milestone update"
 	case "notice:" + minutesReadyKind:
 		return minutesReadyTitle
+	case "notice:" + minutesTextKind:
+		return minutesTextTitle
 	case "notice:recording_expiring":
 		return "A recording will be deleted soon"
 	case "notice:guide_review":

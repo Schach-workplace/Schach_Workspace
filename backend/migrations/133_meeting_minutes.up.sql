@@ -2,6 +2,15 @@
 -- rewritten and the server from before still works on this schema.
 -- purpose: captions (a person switched captions on) or minutes (the server
 -- writes the meeting down). pending: sentences that still wait on disk.
+-- The tables are locked first and in the order of the server (the meeting
+-- before its captions), so that no running request and this upgrade wait for
+-- each other. After 5 seconds without a lock the upgrade fails and changes
+-- nothing: it is run again at a quieter moment.
+SELECT set_config('schach.lock_timeout_before', current_setting('lock_timeout'), true);
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE connect_meetings IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE connect_meeting_occurrences IN SHARE MODE;
+LOCK TABLE connect_caption_settings, connect_caption_sessions, connect_caption_consents, connect_meeting_recaps IN ACCESS EXCLUSIVE MODE;
 ALTER TABLE connect_caption_sessions ADD COLUMN purpose varchar(16) NOT NULL DEFAULT 'captions';
 ALTER TABLE connect_caption_sessions ADD COLUMN pending bigint NOT NULL DEFAULT 0;
 -- unheard: the minutes run, but no sound of anybody reaches the server.
@@ -30,3 +39,4 @@ CREATE INDEX connect_meeting_occurrences_call ON connect_meeting_occurrences(com
 -- validated online afterwards (migrations/online.go).
 ALTER TABLE connect_caption_consents DROP CONSTRAINT IF EXISTS connect_caption_consents_source_check;
 ALTER TABLE connect_caption_consents ADD CONSTRAINT connect_caption_consents_source_check CHECK (source IN ('requester','participant','policy')) NOT VALID;
+SELECT set_config('lock_timeout', current_setting('schach.lock_timeout_before'), true);

@@ -375,6 +375,9 @@ func attentionPushNotice(tx *gorm.DB, a *access, id string) (string, *time.Time,
 	if own {
 		return "", nil, missing()
 	}
+	if n.Kind == minutesReadyKind && n.Title == minutesTextTitle {
+		return "notice:" + minutesTextKind, nil, nil
+	}
 	return "notice:" + n.Kind, nil, nil
 }
 

@@ -61,6 +61,10 @@ class Busy(Exception):
     pass
 
 
+class NoRoom(Exception):
+    """The model rests and could not come back, mostly because the memory is full."""
+
+
 class CallerGone(Exception):
     """Nobody waits for the answer any more, so the work on it ends."""
 
@@ -290,7 +294,11 @@ class ModelRest:
             self._stop_timer()
             if self.model is None:
                 started = time.monotonic()
-                self.model = self._make()
+                try:
+                    self.model = self._make()
+                except Exception as error:  # never the provider's message
+                    self.log('speech model=missing error=' + type(error).__name__)
+                    raise NoRoom() from None
                 self.log('speech model=awake ms=%d' % round((time.monotonic() - started) * 1000))
             self._users += 1
             return self.model
@@ -582,6 +590,8 @@ def make_handler(service):
                     result = service.transcribe(pcm, language, hints, clips, self._caller_gone)
                 except Busy:
                     return self._send(429, {'error': 'busy'})
+                except NoRoom:
+                    return self._send(503, {'error': 'not_ready'})
                 except CallerGone:
                     self.close_connection = True
                     return 0

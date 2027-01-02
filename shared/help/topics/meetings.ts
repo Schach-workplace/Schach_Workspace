@@ -730,6 +730,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
     problems: [
       { problem: "It says that the minutes are being written.", answer: "Wait some minutes. The page changes by itself when they are ready." },
       { problem: "It says that the minutes could not be written.", answer: "The host opens the meeting and uses Try again." },
+      { problem: "It says that the summary could not be written.", answer: "Read the written record: it has everything that was said. The host can use Try again." },
       { problem: "It says that there are no minutes.", answer: "Nobody spoke in this meeting, so there is nothing to read." },
       { problem: "It says that minutes are off.", answer: "The host turned them off for this meeting, or your company does not use them. Ask the host or an admin." },
       { problem: "There is only the written record.", answer: "The computer could not make the summary. Read the record, or write your own recap." },

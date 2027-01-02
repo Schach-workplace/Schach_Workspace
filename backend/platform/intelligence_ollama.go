@@ -249,7 +249,12 @@ func (p *LocalOllama) Generate(ctx context.Context, in GroundedInput) (ProviderO
 	case minutesJoinOperation:
 		system = minutesJoinPrompt
 	}
-	raw, e := p.request(ctx, "/api/generate", map[string]any{"model": p.Identity.Name, "system": system, "prompt": string(payload), "stream": false, "think": false, "truncate": false, "shift": false, "format": schema, "options": map[string]any{"temperature": 0, "seed": 1, "num_ctx": p.ContextTokens, "num_predict": p.OutputTokens}})
+	request := map[string]any{"model": p.Identity.Name, "system": system, "prompt": string(payload), "stream": false, "think": false, "truncate": false, "shift": false, "format": schema, "options": map[string]any{"temperature": 0, "seed": 1, "num_ctx": p.ContextTokens, "num_predict": p.OutputTokens}}
+	if in.Operation == minutesSummaryOperation || in.Operation == minutesJoinOperation {
+		// The model (3.7 GB) makes room for the speech model of the next meeting.
+		request["keep_alive"] = "1m"
+	}
+	raw, e := p.request(ctx, "/api/generate", request)
 	if e != nil {
 		return out, e
 	}

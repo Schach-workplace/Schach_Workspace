@@ -17,6 +17,7 @@ const (
 	minutesReadyKind  = "minutes_ready"
 	minutesReadyTitle = "Minutes are ready"
 	minutesTextTitle  = "The text of the meeting is ready" // there is no summary
+	minutesTextKind   = "minutes_text"                     // only for the words of the alert
 	minutesReadyLine  = "The minutes of this meeting are ready."
 	// minutesReadyPrefix starts the client id of the line in the room.
 	minutesReadyPrefix = minutesReadyKind + ":"

@@ -107,6 +107,13 @@ func TestMigration133MirrorsAndCoversModels(t *testing.T) {
 		}
 		files[name] = a
 	}
+	locks := []string{
+		"SELECT set_config('schach.lock_timeout_before', current_setting('lock_timeout'), true)",
+		"SET LOCAL lock_timeout = '5s'",
+		"LOCK TABLE connect_meetings IN ACCESS EXCLUSIVE MODE",
+		"LOCK TABLE connect_meeting_occurrences IN SHARE MODE",
+		"LOCK TABLE connect_caption_settings, connect_caption_sessions, connect_caption_consents, connect_meeting_recaps IN ACCESS EXCLUSIVE MODE",
+	}
 	want := []string{
 		"ALTER TABLE connect_caption_sessions ADD COLUMN purpose varchar(16) NOT NULL DEFAULT 'captions'",
 		"ALTER TABLE connect_caption_sessions ADD COLUMN pending bigint NOT NULL DEFAULT 0",
@@ -126,9 +133,10 @@ func TestMigration133MirrorsAndCoversModels(t *testing.T) {
 		"CREATE INDEX connect_meeting_occurrences_call ON connect_meeting_occurrences(company_id,call_id) WHERE call_id <> ''",
 		"ALTER TABLE connect_caption_consents DROP CONSTRAINT IF EXISTS " + minutesSourceCheck,
 		"ALTER TABLE connect_caption_consents ADD CONSTRAINT " + minutesSourceCheck + " CHECK (source IN ('requester','participant','policy')) NOT VALID",
+		"SELECT set_config('lock_timeout', current_setting('schach.lock_timeout_before'), true)",
 	}
-	if up := migrations.Statements(string(files["133_meeting_minutes.up.sql"])); !slices.Equal(up, slices.Concat(want, rest)) {
-		t.Fatalf("migration 133 up:\n%q\nwant\n%q", up, slices.Concat(want, rest))
+	if up := migrations.Statements(string(files["133_meeting_minutes.up.sql"])); !slices.Equal(up, slices.Concat(locks, want, rest)) {
+		t.Fatalf("migration 133 up:\n%q\nwant\n%q", up, slices.Concat(locks, want, rest))
 	}
 	// SQLite: Migrate replaces an index from before by the very same statement.
 	source, e := os.ReadFile("server.go")

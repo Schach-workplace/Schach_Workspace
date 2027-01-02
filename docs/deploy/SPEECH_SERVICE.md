@@ -25,7 +25,7 @@ The contract (routes, fields, error codes) is in `docs/meeting-minutes/DECISIONS
 | `SPEECH_WORKERS` | Requests worked on at the same time. The app asks for this number and never sends more | `2` |
 | `SPEECH_LANGUAGES` | Languages that people speak in meetings. Empty: every language of the model | `en,hi,mr` |
 | `SPEECH_THREADS` | CPU threads for one sentence. Workers times threads should not be more than `SPEECH_CPUS` | `2` |
-| `MINUTES_ENABLED` | Minutes exist on this server | `false` |
+| `MINUTES_ENABLED` | Minutes exist on this server. While it is `false`, live captions stay with the old speech engine if the server has one. With `true` they use this service too | `false` |
 | `MINUTES_COMPANY_IDS` | Companies that may use minutes. Empty means all | empty |
 | `MINUTES_SPOOL_MAX_BYTES` | The most sound that may wait on the disk, in bytes | `4294967296` (4 GiB) |
 

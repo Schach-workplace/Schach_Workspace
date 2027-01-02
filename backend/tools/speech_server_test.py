@@ -432,7 +432,7 @@ class ModelRestTest(BlockedCase):
         self.begin(60)
         self.assertEqual(self.rest(), (200, {'resting': True}))
         self.broken = True
-        self.assertEqual(self.call('POST', '/transcribe', pcm(1))[:2], (500, {'error': 'failed'}))
+        self.assertEqual(self.call('POST', '/transcribe', pcm(1))[:2], (503, {'error': 'not_ready'}))
         self.broken = False
         self.assertEqual(self.call('POST', '/transcribe', pcm(1))[0], 200)
         self.assertNotIn('provider text', ' '.join(self.lines))

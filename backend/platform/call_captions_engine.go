@@ -298,7 +298,13 @@ func configureCaptions(options *Options) error {
 		}
 	}
 	var engine CaptionEngine
-	if speech != "" {
+	if speech != "" && !minutes {
+		// Without minutes live captions stay as they were.
+		engine = newLocalCaptionEngine()
+	}
+	if engine != nil {
+		slog.Info("live captions use the local speech engine, because minutes are off")
+	} else if speech != "" {
 		if engine, e = newSpeechCaptionEngine(speech, token); e != nil {
 			return e
 		}

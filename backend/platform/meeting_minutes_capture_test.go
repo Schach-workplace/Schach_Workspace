@@ -736,6 +736,17 @@ func TestMinutesGiveUp(t *testing.T) {
 	if row := f.minutes(); row.Gaps != 2 || row.Pending != 1 {
 		t.Fatalf("many tries in a minute: %+v", row)
 	}
+	// A service that is away costs no sentence, unless it never ends.
+	f.engine.answer(3000, fmt.Errorf("%w (%w): unreachable", errSpeechBusy, errSpeechAway))
+	f.turn(time.Now().UTC().Add(3 * minutesTrying))
+	if row := f.minutes(); row.Gaps != 2 || row.Pending != 1 {
+		t.Fatalf("the service was away: %+v", row)
+	}
+	stay(minutesAwayTries-1, time.Now().UTC())
+	f.turn(time.Now().UTC().Add(5 * minutesTrying))
+	if row := f.minutes(); row.Gaps != 3 || row.Pending != 0 {
+		t.Fatalf("it breaks the service again and again: %+v", row)
+	}
 }
 
 // The line goes on after a restart, and a crash between storing a sentence

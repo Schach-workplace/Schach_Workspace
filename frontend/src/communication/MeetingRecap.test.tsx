@@ -320,7 +320,7 @@ it('lets only the host try failed minutes again', async () => {
     'GET /recap-sources': recapSourcesAnswer(),
   });
   ofMeeting();
-  await screen.findByText('The minutes could not be written.');
+  await screen.findByText('The summary could not be written. What was said is in the written record.');
   expect(screen.queryByRole('button', { name: /Try again/ })).toBeNull();
   expect(screen.getByRole('button', { name: 'Written record' })).toBeTruthy();
   cleanup();

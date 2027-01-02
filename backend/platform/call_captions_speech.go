@@ -49,6 +49,9 @@ var (
 	// errSpeechCrowded is a busy service whose workers all hear something
 	// else. That says nothing about the sentence, so it is no try of it.
 	errSpeechCrowded = errors.New("no free worker")
+	// errSpeechAway is a service that is not there or is set up wrongly. It
+	// says little about the sentence, which waits for much longer.
+	errSpeechAway = errors.New("no speech service")
 	// errSpeechRefused: the service will never take this request as it is.
 	errSpeechRefused = errors.New("speech service refused")
 
@@ -405,7 +408,7 @@ func (h *httpCaptionEngine) transcribe(ctx context.Context, audio CaptionAudio, 
 	ready, known := h.ready, slices.Contains(h.languages, audio.Language)
 	h.mu.Unlock()
 	if !ready {
-		return speechResult{}, fmt.Errorf("%w: not_ready", errSpeechBusy)
+		return speechResult{}, fmt.Errorf("%w (%w): not_ready", errSpeechBusy, errSpeechAway)
 	}
 	sound := make([]byte, 0, size)
 	for _, v := range audio.PCM {
@@ -442,7 +445,7 @@ func (h *httpCaptionEngine) transcribe(ctx context.Context, audio CaptionAudio, 
 		switch {
 		case speechAway(response.StatusCode):
 			h.lost()
-			return speechResult{}, fmt.Errorf("%w: %s", errSpeechBusy, code)
+			return speechResult{}, fmt.Errorf("%w (%w): %s", errSpeechBusy, errSpeechAway, code)
 		case response.StatusCode == http.StatusTooManyRequests:
 			return speechResult{}, fmt.Errorf("%w (%w): %s", errSpeechBusy, errSpeechCrowded, code)
 		case response.StatusCode >= 500:
@@ -470,5 +473,5 @@ func (h *httpCaptionEngine) failed(ctx context.Context) error {
 		return e
 	}
 	h.lost()
-	return fmt.Errorf("%w: unreachable", errSpeechBusy)
+	return fmt.Errorf("%w (%w): unreachable", errSpeechBusy, errSpeechAway)
 }

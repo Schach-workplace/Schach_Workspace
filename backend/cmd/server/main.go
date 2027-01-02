@@ -7,6 +7,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"log"
 	"log/slog"
 	"net/http"
 	"os"
@@ -35,6 +37,13 @@ func envBool(name string) bool {
 	}
 	return b
 }
+
+// databaseLog tells which statement failed and why, never its values: they hold
+// what people wrote and said.
+func databaseLog(out io.Writer) logger.Interface {
+	return logger.New(log.New(out, "\r\n", log.LstdFlags), logger.Config{LogLevel: logger.Error, ParameterizedQueries: true})
+}
+
 func fatal(err error) { slog.Error("startup failed", "error", err); os.Exit(1) }
 
 // Set by the build; release checks use the artifact revision.
@@ -86,7 +95,7 @@ func run() error {
 			}
 		}
 	}
-	cfg := &gorm.Config{Logger: logger.Default.LogMode(logger.Error)}
+	cfg := &gorm.Config{Logger: databaseLog(os.Stdout)}
 	var db *gorm.DB
 	var err error
 	dsn := os.Getenv("DATABASE_URL")

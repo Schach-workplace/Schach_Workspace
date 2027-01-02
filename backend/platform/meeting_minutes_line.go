@@ -42,8 +42,12 @@ const (
 	minutesCertain = captionMaxUtterance + 4*time.Second
 	// A sentence that cannot be heard now is lost after minutesTries tries
 	// over at least minutesTrying.
-	minutesTries      = 20
-	minutesTrying     = 10 * time.Minute
+	minutesTries  = 20
+	minutesTrying = 10 * time.Minute
+	// The service broke off or has no room for its model: that is mostly not
+	// the fault of the sentence. It has an end too, because one sentence could
+	// be what breaks the service.
+	minutesAwayTries  = 200
 	minutesRetryBase  = 2 * time.Second
 	minutesRetryLimit = time.Minute
 	// minutesKept is how long sound may wait at all.
@@ -552,8 +556,12 @@ func (l *minutesLine) again(spool *minutesSpool, m minutesSentence, now, next ti
 
 // minutesHopeless: the sentence will not be heard by another try.
 func minutesHopeless(m minutesSentence, e error, now time.Time) bool {
+	tries := minutesTries
+	if errors.Is(e, errSpeechAway) {
+		tries = minutesAwayTries
+	}
 	return errors.Is(e, errSpeechRefused) || errors.Is(e, errMinutesSound) ||
-		m.Tries+1 >= minutesTries && !m.First.IsZero() && now.Sub(m.First) >= minutesTrying
+		m.Tries+1 >= tries && !m.First.IsZero() && now.Sub(m.First) >= minutesTrying
 }
 
 // minutesSegmentID is the same for the same sentence, whenever it is stored.

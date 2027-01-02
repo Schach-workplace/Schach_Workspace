@@ -69,6 +69,11 @@ const callRoutes = ({ meeting, occurrence }: Planned): Routes => {
 };
 
 async function joinMeeting(page: Page, { title, meeting, occurrence }: Planned) {
+  // The media client gives up 5 seconds after it asked. Here nobody answers, so it waits for the whole test.
+  await page.addInitScript(() => {
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = ((run: TimerHandler, ms?: number, ...args: unknown[]) => real(run, ms === 5000 ? 120_000 : ms, ...args)) as typeof window.setTimeout;
+  });
   await page.routeWebSocket(/livekit\.qa\.invalid/, () => undefined);
   await page.route(/livekit\.qa\.invalid/, (route) => route.abort());
   await page.route(`**${company}/meetings/${meeting.id}/start`, (route) => route.fulfill({ json: { callId, occurrenceId: occurrence.id } }));
@@ -88,6 +93,7 @@ async function openPastMeeting(page: Page, { title, occurrence }: Planned) {
       ? route.fulfill({ json: { occurrences: [past], timeZone: 'UTC', complete: true } })
       : route.continue());
   await page.goto(destination('meetings'));
+  await page.reload(); // a meeting that is still open ends here; the address alone may not change the page
   await page.getByRole('button', { name: 'Past', exact: true }).or(page.getByRole('tab', { name: 'Past', exact: true })).click();
   await page.getByRole('button', { name: 'Details, ' + title, exact: true }).click();
 }
