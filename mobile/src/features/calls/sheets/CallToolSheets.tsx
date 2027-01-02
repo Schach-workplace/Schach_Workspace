@@ -42,7 +42,7 @@ export function CallToolSheets({ tools: { recording, captions }, onLeave, ...pan
           ) : undefined
         }
       />
-      <CaptionSheets captions={captions} open={captionsOpen} onClose={() => setCaptionsOpen(false)} />
+      <CaptionSheets captions={captions} open={captionsOpen} onClose={() => setCaptionsOpen(false)} wait={!!recording.notice} />
       <RecordingNoticeSheet view={recording.notice} onOk={recording.noticeRead} onLeave={onLeave} />
       <ConsentSheet
         inCall

@@ -157,6 +157,7 @@ func newCaptionFixture(t *testing.T) *captionFixture {
 	t.Helper()
 	f := &captionFixture{recordingFixture: newRecordingFixture(t), audio: &fakeCaptionAudio{streams: map[string]*fakeCaptionStream{}}, engine: &fakeCaptionEngine{lang: map[int]string{}}}
 	f.s.opts.CaptionEngine, f.s.opts.CaptionAudio, f.s.opts.CaptionCompanies = f.engine, f.audio, []string{f.cid}
+	f.s.opts.CaptionAsk = true // call_captions_everyone_test.go is about the way without a question
 	device := financeOK(t, f.s, "POST", "/api/devices", map[string]any{"platform": "web", "name": "Owner"}, f.ownerC)["id"].(string)
 	f.join(f.ownerC, device)
 	if e := f.s.db.Model(&CommunicationCallGrant{}).Where("call_id=?", f.call).Update("joined_at", time.Now().UTC()).Error; e != nil {
@@ -1190,7 +1191,9 @@ func TestCaptionLeaseAndReconcile(t *testing.T) {
 		t.Fatal("lease lost")
 	}
 	// The lease was taken over: this process stops and stores nothing more.
-	stream := f.audio.stream(f.identity(f.owner))
+	identity := f.identity(f.owner)
+	eventually(t, "capture subscribed", func() bool { return f.audio.stream(identity) != nil })
+	stream := f.audio.stream(identity)
 	f.s.db.Model(&ConnectCaptionSession{}).Where("id=?", id).Updates(map[string]any{"lease_token": "other", "lease_until": time.Now().UTC().Add(time.Minute)})
 	f.tick()
 	eventually(t, "capture ended", func() bool {
@@ -1265,9 +1268,20 @@ func TestCaptionSegmenter(t *testing.T) {
 	}
 	// Endless speech is cut at the bound, whatever the chunk size.
 	g = &captionSegmenter{}
-	out = g.push(chunk(0, tone(1000, 25*time.Second)))
+	out = g.push(chunk(0, tone(1000, 2*captionMaxUtterance+5*time.Second)))
 	if len(out) != 2 || len(out[0].PCM) > samplesOf(captionMaxUtterance)+captionFrame || len(g.buffer) > samplesOf(captionMaxUtterance) {
 		t.Fatalf("long speech: %d utterances, %d held", len(out), len(g.buffer))
+	}
+	// A long one ends at the next short pause, in place of inside a word. A
+	// short one goes on after the same pause.
+	g = &captionSegmenter{}
+	breath := make([]int16, samplesOf(captionBreath+60*time.Millisecond))
+	out = g.push(chunk(0, tone(1000, 6*time.Second), breath, tone(1000, 6*time.Second), breath, tone(1000, 6*time.Second)))
+	if len(out) != 1 {
+		t.Fatalf("long speech with pauses: %d utterances", len(out))
+	}
+	if long, want := lengthOf(len(out[0].PCM)), 12300*time.Millisecond+captionBreath; (long - want).Abs() > 40*time.Millisecond {
+		t.Fatalf("long speech with pauses: cut after %v, want %v", long, want)
 	}
 	// A skip in time closes the utterance.
 	g = &captionSegmenter{}

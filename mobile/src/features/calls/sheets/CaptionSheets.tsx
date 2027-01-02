@@ -1,5 +1,6 @@
 // No drawing: follows MeetingTools
-// M8-T11.5: turning captions on, my own answer, and how captions look. Nobody is captioned without an own consent.
+// M8-T11.5: turning captions on, the notice for the others, and how captions look. Everybody in the call is captioned
+// (owner, 2 Jan 2027). A server that asks each person still gets the question.
 import { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
@@ -12,6 +13,8 @@ import {
   captionLanguageName,
   captionTerms,
   captionsNeedConsent,
+  captionsToTell,
+  type CaptionSessionView,
 } from "../../../../../shared/communication/callCaptions";
 import { Button } from "../../../ui/Button";
 import { icons } from "../../../ui/icons";
@@ -23,6 +26,7 @@ import { SectionTitle } from "../../../ui/SectionTitle";
 import { SelectField } from "../../../ui/SelectField";
 import { Sheet } from "../../../ui/Sheet";
 import { color, space, text } from "../../../ui/theme";
+import { useWorkspace } from "../../shell/WorkspaceProvider";
 import { useCaptionDisplay, type CallCaptions } from "./useCallCaptions";
 
 const RETENTION_DAYS = 90;
@@ -38,22 +42,26 @@ export type CaptionSheetsProps = {
   onClose: () => void;
 };
 
-export function CaptionSheets({ captions, open, onClose }: CaptionSheetsProps) {
+/** wait: another notice is open. Two sheets at once do not work on an iPhone. */
+export function CaptionSheets({ captions, open, onClose, wait = false }: CaptionSheetsProps & { wait?: boolean }) {
   // Closing the question is no answer: nothing is captioned, and the settings still offer it
   const [closed, setClosed] = useState("");
+  const me = useWorkspace().session?.user.id ?? "";
   const { session } = captions;
   if (!session) return captionsOffered(captions) ? <TurnOn captions={captions} open={open} onClose={onClose} /> : null;
   const asks = captionsNeedConsent(session) && closed !== session.id;
+  const tells = captionsToTell(session, me) && closed !== session.id;
   return (
     <>
       <Question captions={captions} open={asks} onClose={() => setClosed(session.id)} />
-      <Settings captions={captions} open={open && !asks} onClose={onClose} />
+      <Told session={session} open={tells && !wait} onClose={() => setClosed(session.id)} />
+      <Settings captions={captions} open={open && !asks && !tells} onClose={onClose} />
     </>
   );
 }
 
-function Terms({ days }: { days: number }) {
-  return captionTerms(days).map((term) => (
+function Terms({ days, everyone }: { days: number; everyone?: boolean }) {
+  return captionTerms(days, everyone).map((term) => (
     <Text key={term} style={styles.words}>
       {term}
     </Text>
@@ -102,7 +110,7 @@ function TurnOn({ captions, open, onClose }: CaptionSheetsProps) {
         <>
           <Button label="Not now" onPress={onClose} />
           <Button
-            kind="primary" label="Agree and turn on" busy={busy} busyLabel="Turning on…" testID="captions-start"
+            kind="primary" label={status?.everyone ? "Turn on" : "Agree and turn on"} busy={busy} busyLabel="Turning on…" testID="captions-start"
             onPress={() => void start(language).then((done) => done && onClose())}
           />
         </>
@@ -110,8 +118,21 @@ function TurnOn({ captions, open, onClose }: CaptionSheetsProps) {
     >
       <View style={styles.content}>
         <SelectField label="Spoken language" icon={icons.internet} value={captionLanguageName(language)} onPress={() => setChoosing(true)} />
-        <Terms days={RETENTION_DAYS} />
-        <Text style={styles.words}>You agree for yourself. Everyone else is asked.</Text>
+        <Terms days={RETENTION_DAYS} everyone={status?.everyone} />
+        <Text style={styles.words}>
+          {status?.everyone ? "Everyone in the call is told. Only the host can turn captions off." : "You agree for yourself. Everyone else is asked."}
+        </Text>
+      </View>
+    </Sheet>
+  );
+}
+
+/** A notice, not a question: captions run already. Each person reads it once in a call. */
+function Told({ session, open, onClose }: { session: CaptionSessionView; open: boolean; onClose: () => void }) {
+  return (
+    <Sheet open={open} title="Captions are on" onClose={onClose} actions={<Button label="OK" onPress={onClose} testID="captions-told" />}>
+      <View style={styles.content}>
+        <Terms days={session.retentionDays} everyone />
       </View>
     </Sheet>
   );
@@ -174,7 +195,7 @@ function Settings({ captions, open, onClose }: CaptionSheetsProps) {
           />
         ))}
       </View>
-      {session.myConsent === "granted" ? (
+      {session.everyone ? null : session.myConsent === "granted" ? (
         <MenuRow icon={icons.micOff} label="Stop captioning me" onPress={() => void decide("declined")} testID="captions-withdraw" />
       ) : (
         <MenuRow

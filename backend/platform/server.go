@@ -115,6 +115,9 @@ type Options struct {
 	CaptionEngine      CaptionEngine
 	CaptionAudio       CaptionAudioSource
 	CaptionCompanies   []string
+	// CaptionAsk: each person is asked, and only who agrees is captioned.
+	// Without it everybody in the call is, and is told so.
+	CaptionAsk         bool
 	CaptionConcurrency int
 	CaptionMaxSessions int
 	AllowedOrigins     []string

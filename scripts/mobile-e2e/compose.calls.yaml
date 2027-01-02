@@ -2,7 +2,13 @@
 # start-server.ps1 adds it as the last file, after deploy/compose.livekit.yaml and
 # deploy/compose.livekit-lan.yaml. With -NoCalls all three stay out.
 services:
+  # The app uses the network of `ai`, so its second name for the recorder is there.
+  ai:
+    networks:
+      default:
+        aliases: ["workspace-app"]
   app:
+    networks: !reset null
     environment:
       RECORDING_EGRESS: livekit
       RECORDING_COMPANY_IDS: "*"
