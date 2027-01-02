@@ -12,9 +12,8 @@ vi.mock('../communication/CallRecordings', () => ({
     <div role="dialog">{`${props.company} ${props.conversationId} ${props.occurrenceId}`}</div>
   ),
 }));
-vi.mock('../communication/MeetingScheduler', () => ({
-  viewerTimeZone: () => 'UTC',
-  MeetingReminderDialog: (p: { company: string; meetingId: string; occurrenceId: string }) => (
+vi.mock('../communication/MinutesOfMeeting', () => ({
+  default: (p: { company: string; meetingId: string; occurrenceId: string }) => (
     <div role="dialog">{[p.company, p.meetingId, p.occurrenceId].join(' ')}</div>
   ),
 }));
@@ -86,7 +85,7 @@ it('opens the recordings that a notice is about', async () => {
   expect((await screen.findByRole('dialog')).textContent).toBe('company room occ');
 });
 
-it('opens the meeting whose minutes are ready', async () => {
+it('opens the minutes that are ready', async () => {
   env.request.mockResolvedValue({
     items: [{
       id: 'n1', title: 'Minutes are ready', body: 'Lift plan', kind: 'minutes_ready',

@@ -108,15 +108,15 @@
     "app": "94f4cc5eadaec22c"
   },
   "change-company-details": {
-    "web": "59cb5803554e1598",
+    "web": "ec55f46c9a5cf6ea",
     "app": "2a8690731eaee003"
   },
   "change-my-email": {
-    "web": "7be4851c2530455d",
+    "web": "43c8a9659e364e84",
     "app": "c443e90db914f05f"
   },
   "change-my-password": {
-    "web": "28ead27df04cdff9",
+    "web": "d8be666445357f2a",
     "app": "86da8fffb92c5b4c"
   },
   "change-or-cancel-a-meeting": {
@@ -156,7 +156,7 @@
     "app": "ab97f12497ee5476"
   },
   "check-reported-content": {
-    "web": "417264ce1967b906",
+    "web": "7f05fe97e2ca83b1",
     "app": "bb44f4023ab82af8"
   },
   "check-the-plan": {
@@ -196,7 +196,7 @@
     "app": "8ff687cd93eafa31"
   },
   "delete-my-account": {
-    "web": "1323b1fea0b9eba6",
+    "web": "bb00963431741c9f",
     "app": "98344bc0d23076d1"
   },
   "export-a-chat": {
@@ -424,7 +424,7 @@
     "app": "389a1518644808f6"
   },
   "open-a-page-without-access": {
-    "web": "d6b551068bc3ce42",
+    "web": "f27da28712c68f75",
     "app": "6055b17cd92838c9"
   },
   "open-a-task-again": {
@@ -475,7 +475,7 @@
     "app": "0a92add4eae6a294"
   },
   "read-my-inbox": {
-    "web": "d080e807520f3188",
+    "web": "dfa63fc87e24e2e7",
     "app": "3744f5773d3d6dc4"
   },
   "read-the-minutes-of-a-meeting": {
@@ -487,7 +487,7 @@
     "app": "0e1dc3159bb7e535"
   },
   "read-the-privacy-policy-and-the-terms": {
-    "web": "1323b1fea0b9eba6",
+    "web": "bb00963431741c9f",
     "app": "0f9ceefc46d322e7"
   },
   "read-the-reports": {
@@ -565,7 +565,7 @@
     "app": "bca2a5f6437b91f0"
   },
   "see-my-storage": {
-    "web": "21ed8944a36095c2",
+    "web": "3069d662cc0d49ae",
     "app": "a64a20303f7c93ca"
   },
   "see-the-company-overview": {
@@ -631,7 +631,7 @@
     "app": "fd43f1c8a4aa7d70"
   },
   "set-quiet-hours": {
-    "web": "bdccb0f19716a9a0",
+    "web": "caa5322dee63c7a0",
     "app": "7dd4d698f3c1dbc0"
   },
   "set-up-a-voice-room": {
@@ -655,7 +655,7 @@
     "app": "87376dbfbf60e6ed"
   },
   "sign-out-a-lost-device": {
-    "web": "189aefbd92cd913f",
+    "web": "736b966802097dd3",
     "app": "c0082bb6175e7ebc"
   },
   "split-into-small-groups": {
@@ -691,7 +691,7 @@
     "app": "ebc921e984bf2217"
   },
   "tell-someone-when-i-do-not-answer": {
-    "web": "bdccb0f19716a9a0",
+    "web": "caa5322dee63c7a0",
     "app": "7dd4d698f3c1dbc0"
   },
   "turn-next-steps-into-tasks": {
@@ -703,11 +703,11 @@
     "app": "3c062b0cc0443d97"
   },
   "turn-on-two-step": {
-    "web": "0128d9f87157b831",
+    "web": "b8820a83b8debbed",
     "app": "ae5b0e37db8996dc"
   },
   "understand-the-roles": {
-    "web": "28ead27df04cdff9",
+    "web": "d8be666445357f2a",
     "app": "74ff1c28c3e4f735"
   },
   "update-the-result-of-a-goal": {
@@ -727,7 +727,7 @@
     "app": "8b53cc43c1f5f9b8"
   },
   "watch-a-recording": {
-    "web": "c0df1826462d579d",
+    "web": "6a0e2809726cc4bb",
     "app": "3c35cfbcf9b35ab2"
   },
   "work-with-a-checklist": {

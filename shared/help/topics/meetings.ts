@@ -721,7 +721,7 @@ export const meetingsHelp: readonly HelpArticle[] = [
       "Only text is kept, no sound. What guests say is not written down.",
       "The notice in the meeting says after how many days the text is deleted.",
       "The computer wrote it and can be wrong. Check names, numbers and dates.",
-      "When the minutes are ready, everybody who took part gets an update, and the chat gets one line.",
+      "When the minutes are ready, everybody who took part gets an update in the Inbox, and the chat gets one line. Press the update to open the minutes.",
       "When the host deletes the minutes or the written record, both are gone for everybody.",
       "Shall one meeting have no minutes? Turn off Take minutes when you plan it.",
       "Company admins turn minutes on for all with Write minutes of every meeting. In the app open a chat, tap its name, then Recordings. On the website open a chat, press Conversation actions, then Call tools.",

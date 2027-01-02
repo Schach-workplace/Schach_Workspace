@@ -60,14 +60,7 @@ import {
 import '../styles/shell.css';
 
 // A large part of the website, loaded when somebody opens the update
-const MeetingMinutesPage = lazy(async () => {
-  const { MeetingReminderDialog, viewerTimeZone } = await import('../communication/MeetingScheduler');
-  return {
-    default: (props: Omit<Parameters<typeof MeetingReminderDialog>[0], 'zone'>) => (
-      <MeetingReminderDialog {...props} zone={viewerTimeZone('UTC')} />
-    ),
-  };
-});
+const MinutesOfMeeting = lazy(() => import('../communication/MinutesOfMeeting'));
 const recordingOf = (n: Notification) => n.kind === RECORDING_EXPIRING_KIND && !!n.conversationId;
 const minutesOf = (n: Notification) => n.kind === MINUTES_READY_KIND && !!n.meetingId && !!n.occurrenceId;
 
@@ -288,16 +281,14 @@ export function InboxPage({
             setPosition({ snapshot, trail: [...trail, nextCursor] })}>Older updates</Button>}
         </div>
       )}
-      {/* The page of the meeting has the button "See minutes" */}
       {minutes?.meetingId && minutes.occurrenceId && (
-        <Suspense fallback={<p role="status">Opening the meeting…</p>}>
-        <MeetingMinutesPage
+        <Suspense fallback={<p role="status">Opening the minutes…</p>}>
+        <MinutesOfMeeting
           key={minutes.id}
           company={data.company.id}
-          userId={data.me.id}
           meetingId={minutes.meetingId}
           occurrenceId={minutes.occurrenceId}
-          names={(id) => data.people.find((person) => person.id === id)?.name ?? 'Member'}
+          people={data.people}
           onClose={() => setMinutes(null)}
         />
         </Suspense>
